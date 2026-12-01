@@ -131,6 +131,11 @@ def _ozon_headers_and_mapping(ws, media_base_url):
         'артикул': lambda book: book.sku or '',
         'название товара': lambda book: book.title or '',
         'цена': lambda book: float(book.price) if book.price else '',
+        # Новый шаблон Ozon (28.11.2026) называет колонку «Предельная цена, руб.*».
+        # После нормализации заголовок превращается в «предельная цена», поэтому
+        # ключ добавлен отдельно. Старые ключи остаются: активные шаблоны разных
+        # лет должны продолжать работать без перезагрузки.
+        'предельная цена': lambda book: float(book.price) if book.price else '',
         'предельная цена без акций': lambda book: float(book.price) if book.price else '',
         'цена до скидки': lambda book: float(book.old_price) if book.old_price else '',
         'зачеркнутая цена': lambda book: float(book.old_price) if book.old_price else '',
