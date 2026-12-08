@@ -702,25 +702,156 @@ Custom admin routes для ручных книг:
 
 В `доки.md` есть пример деплоя на VDS-сервер.
 
-### Локально
+### 15.1. Параметры прода
+
+| Параметр | Значение |
+| --- | --- |
+| Сервер | `semen@v3144166.hosted-by-vdsina.ru` |
+| Каталог проекта | `/home/semen/ready` |
+| Ветка на сервере | `main` (источник правды для прода) |
+| Виртуальное окружение | `/home/semen/ready/venv` |
+| WSGI-сервер | gunicorn, systemd-юнит `gunicorn` |
+| База данных | PostgreSQL, `shop_admin_db` |
+| Шаблоны Ozon | `media/ozon_templates/` (в git не попадают, `*.xlsx` в `.gitignore`) |
+
+### 15.2. Подготовка локально
+
+Фича-ветки не деплоятся напрямую: сначала они вливаются в `main`, сервер тянет `main`.
 
 ```bash
-git add .
-git commit -m "описание изменений"
+cd /Users/rustamismagilov/Desktop/ready
+git checkout main
+git pull origin main
+git merge price            # fast-forward, конфликтов не было
 git push origin main
+git log --oneline -3       # убедиться, что нужные коммиты на месте
 ```
 
-### На сервере
+Не делать `git add .`: в рабочем дереве бывают чужие правки (`READdoki.md`, старые `.xlsx`,
+`.txt`), они не должны попадать в релизный коммит. Добавлять файлы точечно.
+
+### 15.3. Состав релиза «маппинг цены Ozon»
+
+- Коммит `cb3df2d` — маппинг колонки «Предельная цена, руб.» для нового шаблона
+  `Печатная_книга_28.11.2026_1.xlsx` (`admin_panel/views.py`), тесты
+  `admin_panel/tests_ozon_template.py`.
+- Миграций **нет** — модели не менялись, `migrate` пройдёт как «No migrations to apply».
+- Ветка `yaFoto` (Яндекс Object Storage, `boto3`, `PHOTO_S3_ENABLED`) в этот релиз
+  **не входит** и деплоится отдельно.
+
+### 15.4. Бэкап на сервере
+
+Делается до любых изменений на сервере, даже если миграций нет.
 
 ```bash
 ssh semen@v3144166.hosted-by-vdsina.ru
 cd /home/semen/ready
-git pull origin main
+
+git branch --show-current          # ожидаем main
+git status --short                 # если грязно — разобраться, reset --hard не делать
+
+# бэкап БД
+sudo -u postgres pg_dump shop_admin_db > ~/backup_shop_admin_db_$(date +%F_%H%M).sql
+ls -lh ~/backup_shop_admin_db_*.sql | tail -1
+
+# бэкап .env и список активных шаблонов Ozon
+cp .env ~/backup_env_$(date +%F_%H%M)
+ls -la media/ozon_templates/
+```
+
+### 15.5. Обновление кода и рестарт
+
+```bash
+cd /home/semen/ready
+git pull origin main               # ожидаем cb3df2d
 source venv/bin/activate
-python manage.py migrate --noinput
+python manage.py check             # System check identified no issues
+python manage.py migrate --noinput # No migrations to apply
 python manage.py collectstatic --noinput
 sudo systemctl restart gunicorn
 ```
+
+Если деплоится ветка `yaFoto`, **до** `git pull`/рестарта нужен `pip install -r requirements.txt`
+(добавляется `boto3==1.44.7`): `admin_panel/admin.py` импортирует `storage_s3`, иначе gunicorn
+упадёт на импорте.
+
+### 15.6. Загрузить новый шаблон Ozon (обязательно)
+
+Фикс цены работает только вместе с новым шаблоном — файл `Печатная_книга_28.11.2026_1.xlsx`
+в git не лежит, его нужно положить на сервер через админку:
+
+1. Открыть `/admin/admin_panel/ozontemplate/`.
+2. «Добавить шаблон Ozon» → загрузить `Печатная_книга_28.11.2026_1.xlsx`.
+3. Указать `name`, диапазон годов как у прежнего шаблона, `is_active = True`.
+4. Старый шаблон сделать неактивным (`is_active = False`), иначе при ≥2 активных шаблонах
+   экспорт отдаёт ZIP вместо одного файла.
+5. Сохранить — файл окажется в `media/ozon_templates/`.
+
+Альтернатива без браузера: `scp` файла в `/home/semen/ready/media/ozon_templates/` и создать
+запись в админке с указанием этого файла.
+
+### 15.7. Проверка после деплоя
+
+```bash
+cd /home/semen/ready && source venv/bin/activate
+
+# сервис живой, без Traceback в логах
+sudo systemctl status gunicorn --no-pager | head -5
+sudo journalctl -u gunicorn -n 30 --no-pager
+
+# в активном шаблоне новая колонка цены распознаётся
+python manage.py shell -c "
+from django.conf import settings
+from openpyxl import load_workbook
+from admin_panel.models import OzonTemplate
+from admin_panel.views import _ozon_headers_and_mapping
+t = OzonTemplate.objects.filter(is_active=True).order_by('-uploaded_at').first()
+print('активный шаблон:', t.name, '|', t.file.name)
+wb = load_workbook(settings.MEDIA_ROOT / t.file.name)
+cols, res = _ozon_headers_and_mapping(wb['Шаблон'], '')
+print('колонка 4:', cols.get(4), '| маппинг:', 4 in res)
+"
+```
+
+Ожидаемо: `колонка 4: Предельная цена, руб.* | маппинг: True`. Плюс браузерная проверка:
+выбрать 1–2 книги → экспорт в Ozon → в файле заполнены колонки **D «Предельная цена, руб.»**
+и **E «Зачёркнутая цена»**.
+
+Тесты (быстрые, БД не поднимают): `python manage.py test admin_panel -v 1` → `Ran 30 tests ... OK`.
+
+### 15.8. Откат
+
+```bash
+cd /home/semen/ready
+git revert --no-edit cb3df2d
+git push origin main
+source venv/bin/activate && sudo systemctl restart gunicorn
+```
+
+`git reset --hard <хеш-предыдущего-коммита>` — только в крайнем случае и только после бэкапа из
+15.4 (теряется история сервера). Восстановление БД:
+`sudo -u postgres psql -d shop_admin_db < ~/backup_shop_admin_db_<дата>.sql`.
+
+### 15.9. Типовые проблемы
+
+| Симптом | Причина | Действие |
+| --- | --- | --- |
+| `git pull` падает: «local changes would be overwritten» | кто-то правил файлы на сервере | `git status`, сверить, `git stash` / `git checkout -- <файл>`; `reset --hard` не делать |
+| 502, админка не открывается | gunicorn не поднялся | `sudo journalctl -u gunicorn -n 50 --no-pager`, исправить, `restart` |
+| Цена в выгрузке пустая | активен старый шаблон или новый не загружен | повторить 15.6, проверить 15.7 |
+| В выгрузке у первой книги «Ускоренный сбор отзывов = Да» | строка-пример нового шаблона не перезаписывается (известная проблема, отдельная задача) | пока чистить колонку H в xlsx перед загрузкой в Ozon |
+| Статика «поехала» | не выполнен `collectstatic` | `python manage.py collectstatic --noinput` + рестарт |
+| Фото 404 | нет прав на `media/` | сверить владельца/права с остальными файлами |
+
+### 15.10. Чек-лист релиза
+
+- [ ] Фича-ветка влита в `main` и запушена (`git push origin main`).
+- [ ] Бэкап БД и `.env` на сервере сделан.
+- [ ] `git pull` → `check` → `migrate` → `collectstatic` → `restart gunicorn`.
+- [ ] Новый шаблон Ozon загружен, старый деактивирован.
+- [ ] `_ozon_headers_and_mapping` показывает `маппинг: True` для колонки 4.
+- [ ] Тестовый экспорт: цена в колонке D заполнена.
+- [ ] `journalctl -u gunicorn` без ошибок.
 
 ### Проверка количества книг с размерами на сервере
 

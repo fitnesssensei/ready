@@ -123,22 +123,13 @@ sudo -u postgres psql -d shop_admin_db -c "SELECT COUNT(*) FROM admin_panel_book
 # Найти хеш коммита в main (локально на Mac)
 git log --oneline -10
 
-# На сервере
-cd /home/semen/ready
-git fetch origin
-git checkout production
-git cherry-pick <хеш-коммита>
-source venv/bin/activate
-python manage.py migrate --noinput
-python manage.py collectstatic --noinput
-sudo systemctl restart gunicorn
+## Деплой на сервер
 
-## полный шаблон деплоя:
+ssh semen@v3144166.hosted-by-vdsina.ru
 
 cd /home/semen/ready
-git fetch origin
-git checkout production
-git cherry-pick <хеш-коммита>
+
+git pull origin main
 source venv/bin/activate
 python manage.py migrate --noinput
 python manage.py collectstatic --noinput
