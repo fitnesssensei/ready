@@ -531,6 +531,12 @@ select { border-radius: var(--radius); }
 .empty { display: grid; justify-items: center; gap: 10px; padding: 36px 8px; text-align: center; }
 .empty__title { font-family: var(--font-serif); font-size: 1.2rem; }
 
+/* ── Статус каталога и догрузка страниц (режим API, см. assets/js/api.js) ── */
+.catalog__status { margin: 16px 0 0; }
+.catalog__more { display: grid; justify-items: center; margin-top: 24px; }
+.catalog__more[hidden],
+.catalog__status[hidden] { display: none; }
+
 </style>
 <style data-inlined="assets/css/mobile.css">
 /* ============================================================
@@ -940,6 +946,11 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
     </div>
 
     <div class="grid" data-catalog></div>
+    <!-- Статус загрузки и кнопка догрузки: заполняет shop.js при работе через /api/ -->
+    <p class="small muted catalog__status" data-catalog-status hidden></p>
+    <div class="catalog__more" data-catalog-more hidden>
+      <button class="btn btn--ghost btn--sm" type="button" data-load-more>Показать ещё</button>
+    </div>
   </section>
 
   <section class="about shell" id="about">
@@ -1025,15 +1036,8 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m6 9 6 6 6-6" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button>
       <div class="menu-nav__group" id="menu-categories">
-        <div class="menu-chips" role="group" aria-label="Рубрики каталога">
-          <button class="chip" type="button" data-category="all">Все книги</button>
-          <button class="chip" type="button" data-category="Классика">Классика</button>
-          <button class="chip" type="button" data-category="Поэзия">Поэзия</button>
-          <button class="chip" type="button" data-category="История">История</button>
-          <button class="chip" type="button" data-category="Искусство">Искусство</button>
-          <button class="chip" type="button" data-category="Детские">Детские</button>
-          <button class="chip" type="button" data-category="Иностранная">Иностранная</button>
-        </div>
+        <!-- Жанры рисует shop.js: демо-список или реальные жанры из /api/categories/ -->
+        <div class="menu-chips" role="group" aria-label="Рубрики каталога" data-category-list="chips"></div>
       </div>
       <button type="button">Авторы</button>
       <button type="button">Уценённые книги</button>
@@ -1053,9 +1057,8 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
   <div class="drawer__body">
     <div class="filter-group">
       <p class="filter-group__title">Сохранность</p>
-      <label class="check"><input type="checkbox" value="Идеальное" data-condition>Идеальное</label>
-      <label class="check"><input type="checkbox" value="Отличное" data-condition>Отличное</label>
-      <label class="check"><input type="checkbox" value="Хорошее" data-condition>Хорошее</label>
+      <!-- Варианты сохранности приходят из /api/conditions/ (рисует shop.js) -->
+      <div data-condition-list></div>
     </div>
     <div class="filter-group">
       <p class="filter-group__title">Цена до</p>
@@ -1126,6 +1129,200 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
   <p class="small muted" style="padding:0 16px 24px">Для каталога, корзины и избранного нужен JavaScript.</p>
 </noscript>
 
+<script data-inlined="assets/js/api.js">
+/* ============================================================
+   ГОРЫ-КНИГ — обмен с JSON API проекта ready
+   ------------------------------------------------------------
+   Витрина остаётся статической: этот файл только забирает данные
+   из /api/books/ и отправляет заказы в /api/orders/. Если API
+   недоступен (открыли dist/index.html с диска) — shop.js работает
+   на демо-каталоге assets/js/data.js, как раньше.
+
+   Контракт сервера: ready/storefront/api.py (см. planKnigi.md §7).
+   ============================================================ */
+
+(function () {
+  'use strict';
+
+  var BASE = '/api';
+
+  // Сортировки витрины → значения API
+  var SORT_TO_API = {
+    popular: 'popular',
+    'price-asc': 'price-asc',
+    'price-desc': 'price-desc',
+    'year-asc': 'year-asc',
+    'year-desc': 'year-desc'
+  };
+
+  /* ---------- Утилиты ---------- */
+
+  function numberOrZero(value) {
+    var number = Number(value);
+    return isFinite(number) ? number : 0;
+  }
+
+  function csrfToken() {
+    var match = document.cookie ? document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/) : null;
+    return match ? decodeURIComponent(match[1]) : '';
+  }
+
+  function getJSON(url, options) {
+    var config = {
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json' }
+    };
+    if (options) {
+      Object.keys(options).forEach(function (key) { config[key] = options[key]; });
+    }
+
+    return fetch(url, config).then(function (response) {
+      return response.json().catch(function () { return {}; }).then(function (body) {
+        if (!response.ok) {
+          var error = new Error(body.detail || 'HTTP ' + response.status);
+          error.code = body.error || 'http_error';
+          error.status = response.status;
+          throw error;
+        }
+        return body;
+      });
+    });
+  }
+
+  function postJSON(url, payload) {
+    return getJSON(url, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        'X-CSRFToken': csrfToken()
+      },
+      body: JSON.stringify(payload)
+    });
+  }
+
+  // Параметры витрины → query-строка API
+  function buildQuery(state, page, pageSize) {
+    var parts = [];
+    function add(name, value) {
+      if (value === '' || value === null || value === undefined) return;
+      parts.push(encodeURIComponent(name) + '=' + encodeURIComponent(value));
+    }
+
+    add('page', page || 1);
+    add('page_size', pageSize || 60);
+
+    if (state.category && state.category !== 'all') add('category', state.category);
+    if (state.query) add('q', state.query);
+    if (state.sort && SORT_TO_API[state.sort]) add('sort', SORT_TO_API[state.sort]);
+    if (state.maxPrice) add('max_price', state.maxPrice);
+    if (state.conditions && state.conditions.length) add('condition', state.conditions.join(','));
+    if (state.rareOnly) add('rare', 1);
+
+    return parts.join('&');
+  }
+
+  /* ---------- Адаптеры: поля API → формат карточки knigi ---------- */
+
+  function mapBook(row) {
+    var cover = row.cover || {};
+    return {
+      id: String(row.id),
+      title: row.title || '',
+      author: row.author || '',
+      year: row.year === '' || row.year === null || row.year === undefined ? '' : row.year,
+      publisher: row.publisher || '',
+      place: '',
+      pages: row.pages === '' || row.pages === null || row.pages === undefined ? '' : row.pages,
+      binding: row.binding || '',
+      condition: row.condition || '',
+      category: row.genre_label || '',
+      genreCode: row.genre || '',
+      tag: row.tag || '',
+      price: numberOrZero(row.price),
+      oldPrice: numberOrZero(row.old_price),
+      popularity: numberOrZero(row.popularity),
+      desc: row.desc || '',
+      photo: row.photo_url || '',
+      rare: Boolean(row.rare),
+      cover: {
+        bg: cover.bg || '',
+        fg: cover.fg || '',
+        accent: cover.accent || '',
+        pattern: cover.pattern || '',
+        mark: cover.mark || ''
+      }
+    };
+  }
+
+  function mapCategories(list) {
+    var items = [{ value: 'all', label: 'Все книги', count: 0 }];
+    (list || []).forEach(function (row) {
+      items.push({
+        value: row.code,
+        label: row.label || row.code,
+        count: numberOrZero(row.count)
+      });
+    });
+    return items;
+  }
+
+  function mapConditions(list) {
+    return (list || []).map(function (row) {
+      return { value: row.code, label: row.label || row.code, count: numberOrZero(row.count) };
+    });
+  }
+
+  /* ---------- Публичный интерфейс ---------- */
+
+  var api = {
+    base: BASE,
+    mapBook: mapBook,
+    mapCategories: mapCategories,
+    mapConditions: mapConditions,
+    buildQuery: buildQuery,
+    csrfToken: csrfToken,
+
+    // Каталог: возвращает книги в формате карточек knigi
+    loadBooks: function (state, page, pageSize) {
+      var url = BASE + '/books/?' + buildQuery(state, page, pageSize);
+      return getJSON(url).then(function (body) {
+        return {
+          books: (body.results || []).map(mapBook),
+          count: numberOrZero(body.count),
+          page: numberOrZero(body.page) || 1,
+          pages: numberOrZero(body.pages) || 1
+        };
+      });
+    },
+
+    // Жанры и сохранность, которые реально есть на витрине
+    loadFilters: function () {
+      return Promise.all([
+        getJSON(BASE + '/categories/'),
+        getJSON(BASE + '/conditions/')
+      ]).then(function (responses) {
+        return {
+          categories: mapCategories(responses[0]),
+          conditions: mapConditions(responses[1])
+        };
+      });
+    },
+
+    // Заказ: сервер сам пересчитывает сумму по ценам из БД
+    sendOrder: function (payload) {
+      return postJSON(BASE + '/orders/', payload);
+    },
+
+    subscribe: function (email) {
+      return postJSON(BASE + '/subscribe/', { email: email });
+    }
+  };
+
+  window.GORY_KNIG_API = api;
+})();
+
+</script>
 <script data-inlined="assets/js/data.js">
 /* ============================================================
    ГОРЫ-КНИГ — каталог букинистики
@@ -1412,6 +1609,13 @@ window.GORY_KNIG_BOOKS = [
 
   var books = window.GORY_KNIG_BOOKS || [];
   var categories = window.GORY_KNIG_CATEGORIES || [];
+  var conditions = window.GORY_KNIG_CONDITIONS || [];
+  // Слой обмена с Django (/api/). Если его нет (страница открыта с диска) —
+  // витрина работает на демо-каталоге, как раньше.
+  var api = window.GORY_KNIG_API || null;
+  var PAGE_LIMIT = 60;  // столько же, сколько максимум на сервере
+  var catalogMeta = { count: 0, page: 1, pages: 1 };
+  var dataSource = 'demo';  // 'demo' — data.js, 'api' — каталог из БД
   var PRICE_MIN = 5000;
   var PRICE_MAX = 150000;
   var STORAGE = {
@@ -1437,6 +1641,13 @@ window.GORY_KNIG_BOOKS = [
   };
 
   /* ---------- Утилиты ---------- */
+
+  // Замена каталога целиком: книги приходят либо из data.js, либо из /api/books/
+  function setBooks(list) {
+    books = list || [];
+    byId = {};
+    books.forEach(function (book) { byId[book.id] = book; });
+  }
 
   function readJSON(key, fallback) {
     try {
@@ -1486,6 +1697,8 @@ window.GORY_KNIG_BOOKS = [
   }
 
   function isRare(book) {
+    // API считает редкость на сервере (book_type + год издания)
+    if (book.rare) return true;
     return book.tag === 'Редкость' || book.tag === 'Антиквариат';
   }
 
@@ -1523,6 +1736,9 @@ window.GORY_KNIG_BOOKS = [
   }
 
   function filteredBooks() {
+    // Данные из БД уже отфильтрованы и отсортированы сервером (/api/books/)
+    if (dataSource === 'api') return books.slice();
+
     var query = state.query.trim().toLowerCase();
     var list = books.filter(function (book) {
       if (state.category !== 'all' && book.category !== state.category) return false;
@@ -1555,6 +1771,106 @@ window.GORY_KNIG_BOOKS = [
     return state.conditions.length > 0 || state.rareOnly || state.maxPrice !== PRICE_MAX;
   }
 
+  /* ---------- Списки фильтров (из API или из демо-данных) ---------- */
+
+  function categoryCount(value) {
+    for (var index = 0; index < categories.length; index += 1) {
+      if (String(categories[index].value) === String(value) && typeof categories[index].count === 'number') {
+        return categories[index].count;
+      }
+    }
+    return null;
+  }
+
+  function categoryMarkup(item, style) {
+    var label = esc(item.label);
+    var count = dataSource === 'api' && typeof item.count === 'number' ? item.count : null;
+    var counter = count === null ? '' : ' <span data-category-count="' + esc(item.value) + '">' + count + '</span>';
+
+    if (style === 'chips') {
+      return '<button class="chip" type="button" data-category="' + esc(item.value) + '">' + label + '</button>';
+    }
+    return '<li><button type="button" data-category="' + esc(item.value) + '">' + label + counter + '</button></li>';
+  }
+
+  // Разделы рисуются из данных: в режиме API это реальные жанры из БД
+  function renderCategoryLists() {
+    document.querySelectorAll('[data-category-list]').forEach(function (node) {
+      var style = node.getAttribute('data-category-list') || 'side';
+      node.innerHTML = categories.map(function (item) {
+        return categoryMarkup(item, style);
+      }).join('');
+    });
+  }
+
+  // Сохранность: в демо-данных это строки, из API — объекты {value, label}
+  function renderConditionLists() {
+    document.querySelectorAll('[data-condition-list]').forEach(function (node) {
+      node.innerHTML = conditions.map(function (item) {
+        var value = typeof item === 'string' ? item : item.value;
+        var label = typeof item === 'string' ? item : item.label;
+        return '<label class="check"><input type="checkbox" value="' + esc(value) + '" data-condition>' +
+          esc(label) + '</label>';
+      }).join('');
+    });
+  }
+
+  /* ---------- Состояние каталога и загрузка из API ---------- */
+
+  function showCatalogNotice(text) {
+    document.querySelectorAll('[data-catalog-status]').forEach(function (node) {
+      node.textContent = text || '';
+      node.hidden = !text;
+    });
+  }
+
+  function renderCatalogStatus(shown) {
+    if (dataSource !== 'api') {
+      showCatalogNotice('');
+    } else if (catalogMeta.count > shown) {
+      showCatalogNotice('Показано ' + shown + ' из ' + catalogMeta.count + ' — уточните фильтры или нажмите «Показать ещё».');
+    } else {
+      showCatalogNotice('');
+    }
+
+    document.querySelectorAll('[data-catalog-more]').forEach(function (node) {
+      node.hidden = !(dataSource === 'api' && catalogMeta.page < catalogMeta.pages);
+    });
+  }
+
+  function requestCatalog(mode) {
+    if (!api) return;
+
+    var nextPage = mode === 'more' ? catalogMeta.page + 1 : 1;
+    api.loadBooks(state, nextPage, PAGE_LIMIT).then(function (result) {
+      dataSource = 'api';
+      catalogMeta = { count: result.count, page: result.page, pages: result.pages };
+      setBooks(mode === 'more' ? books.concat(result.books) : result.books);
+      renderAll();
+    }).catch(function () {
+      if (dataSource === 'api' && books.length) {
+        // Не смогли догрузить следующую страницу — оставляем то, что уже видно
+        showCatalogNotice('Не удалось загрузить ещё книги. Проверьте связь и попробуйте снова.');
+        return;
+      }
+      // API недоступен: возвращаемся к демо-каталогу, чтобы страница не была пустой
+      dataSource = 'demo';
+      catalogMeta = { count: 0, page: 1, pages: 1 };
+      setBooks(window.GORY_KNIG_BOOKS || []);
+      renderAll();
+      showCatalogNotice('Каталог временно недоступен — показан демонстрационный список.');
+    });
+  }
+
+  // Любое изменение фильтров: в режиме API — новый запрос, иначе — локальная перерисовка
+  function refreshCatalog() {
+    if (api && dataSource === 'api') {
+      requestCatalog('reset');
+      return;
+    }
+    renderCatalog();
+  }
+
   /* ---------- Отрисовка каталога ---------- */
 
   function renderCatalog() {
@@ -1572,7 +1888,8 @@ window.GORY_KNIG_BOOKS = [
         '</div>';
 
     document.querySelectorAll('[data-count]').forEach(function (node) {
-      node.innerHTML = '<b>' + list.length + '</b> ' + booksWord(list.length);
+      var total = dataSource === 'api' ? catalogMeta.count : list.length;
+      node.innerHTML = '<b>' + total + '</b> ' + booksWord(total);
     });
 
     document.querySelectorAll('[data-category]').forEach(function (button) {
@@ -1583,9 +1900,17 @@ window.GORY_KNIG_BOOKS = [
 
     document.querySelectorAll('[data-category-count]').forEach(function (node) {
       var value = node.dataset.categoryCount;
+      // В режиме API количество приходит с сервера (по всей витрине, а не по странице)
+      var fromServer = dataSource === 'api' ? categoryCount(value) : null;
+      if (fromServer !== null) {
+        node.textContent = fromServer;
+        return;
+      }
       node.textContent = value === 'all'
         ? books.length
-        : books.filter(function (book) { return book.category === value; }).length;
+        : books.filter(function (book) {
+            return dataSource === 'api' ? book.genreCode === value : book.category === value;
+          }).length;
     });
 
     document.querySelectorAll('[data-filter-dot]').forEach(function (node) {
@@ -1620,6 +1945,18 @@ window.GORY_KNIG_BOOKS = [
     document.querySelectorAll('[data-search]').forEach(function (input) {
       if (input.value !== state.query) input.value = state.query;
     });
+
+    renderCatalogStatus(list.length);
+  }
+
+  // Полная перерисовка: списки фильтров, каталог, корзина, избранное
+  function renderAll() {
+    renderCategoryLists();
+    renderConditionLists();
+    renderBadges();
+    renderCatalog();
+    renderCart();
+    renderFavorites();
   }
 
 
@@ -1877,7 +2214,7 @@ window.GORY_KNIG_BOOKS = [
           '<p class="book-detail__desc">' + esc(book.desc) + '</p>' +
           '<dl class="specs">' +
             specMarkup('Год издания', book.year) +
-            specMarkup('Издательство', book.publisher + ', ' + book.place) +
+            specMarkup('Издательство', book.publisher + (book.place ? ', ' + book.place : '')) +
             specMarkup('Переплёт', book.binding) +
             specMarkup('Страниц', book.pages) +
             specMarkup('Сохранность', book.condition) +
@@ -2146,7 +2483,7 @@ window.GORY_KNIG_BOOKS = [
     state.rareOnly = false;
     state.maxPrice = PRICE_MAX;
     state.query = '';
-    renderCatalog();
+    refreshCatalog();
   }
 
   function submitCheckout(form) {
@@ -2177,6 +2514,12 @@ window.GORY_KNIG_BOOKS = [
       return;
     }
 
+    // Заказ на сервер: сумма пересчитывается по ценам в БД (/api/orders/)
+    if (api && dataSource === 'api' && canOrderOnServer()) {
+      sendOrderToServer(form);
+      return;
+    }
+
     var total = cartTotal();
     state.order = {
       number: 'ГК-' + String(Math.floor(1000 + Math.random() * 9000)),
@@ -2191,10 +2534,50 @@ window.GORY_KNIG_BOOKS = [
     state.checkout = true;
     saveJSON(STORAGE.cart, state.cart);
 
-    renderCatalog();
-    renderBadges();
-    renderCart();
+    renderAll();
     toast('Заказ принят — ' + money(total));
+  }
+
+  // Все книги корзины пришли из БД (числовые id) — можно отправлять на сервер
+  function canOrderOnServer() {
+    return state.cart.every(function (id) {
+      return String(Number(id)) === String(id) && Number(id) > 0;
+    });
+  }
+
+  function sendOrderToServer(form) {
+    var button = form.querySelector('button[type="submit"]');
+    var payload = {
+      name: form.elements.name.value.trim(),
+      phone: form.elements.phone.value.trim(),
+      email: form.elements.email.value.trim(),
+      delivery: form.elements.delivery.value,
+      comment: '',
+      items: state.cart.map(function (id) { return { id: Number(id), qty: 1 }; })
+    };
+
+    if (button) button.disabled = true;
+    toast('Отправляем заказ…');
+
+    api.sendOrder(payload).then(function (result) {
+      state.order = {
+        number: result.number,
+        name: payload.name,
+        phone: payload.phone,
+        email: payload.email,
+        delivery: payload.delivery,
+        total: Number(result.total) || 0,
+        count: payload.items.length
+      };
+      state.cart = [];
+      state.checkout = true;
+      saveJSON(STORAGE.cart, state.cart);
+      renderAll();
+      toast('Заказ ' + result.number + ' принят — ' + money(result.total));
+    }).catch(function (error) {
+      if (button) button.disabled = false;
+      toast((error && error.message) || 'Не удалось отправить заказ. Попробуйте ещё раз.');
+    });
   }
 
   /* ---------- События ---------- */
@@ -2234,11 +2617,13 @@ window.GORY_KNIG_BOOKS = [
     action = target.closest('[data-category]');
     if (action) {
       state.category = action.dataset.category;
-      renderCatalog();
+      refreshCatalog();
       // Жанр выбран внутри меню — закрываем панель, чтобы был виден отфильтрованный каталог
       if (action.closest('[data-panel]')) closePanels();
       return;
     }
+
+    if (target.closest('[data-load-more]')) { requestCatalog('more'); return; }
 
     if (target.closest('[data-reset-filters]')) { resetFilters(); return; }
 
@@ -2309,7 +2694,7 @@ window.GORY_KNIG_BOOKS = [
       if (input !== source && input.value !== state.query) input.value = state.query;
     });
     window.clearTimeout(searchTimer);
-    searchTimer = window.setTimeout(renderCatalog, 140);
+    searchTimer = window.setTimeout(refreshCatalog, 140);
   }
 
   function onInput(event) {
@@ -2326,7 +2711,7 @@ window.GORY_KNIG_BOOKS = [
       document.querySelectorAll('[data-price-label]').forEach(function (node) {
         node.textContent = money(state.maxPrice);
       });
-      renderCatalog();
+      refreshCatalog();
     }
   }
 
@@ -2338,25 +2723,25 @@ window.GORY_KNIG_BOOKS = [
       var index = state.conditions.indexOf(input.value);
       if (input.checked && index === -1) state.conditions.push(input.value);
       if (!input.checked && index !== -1) state.conditions.splice(index, 1);
-      renderCatalog();
+      refreshCatalog();
       return;
     }
 
     if (input.matches('[data-rare]')) {
       state.rareOnly = input.checked;
-      renderCatalog();
+      refreshCatalog();
       return;
     }
 
     if (input.matches('[data-sort]')) {
       state.sort = input.value;
-      renderCatalog();
+      refreshCatalog();
       return;
     }
 
     if (input.matches('[data-max-price]')) {
       state.maxPrice = Number(input.value);
-      renderCatalog();
+      refreshCatalog();
     }
   }
 
@@ -2371,7 +2756,17 @@ window.GORY_KNIG_BOOKS = [
         toast('Укажите email — и мы напишем первыми');
         return;
       }
-      toast('Заявка принята. Ответим на ' + email.value.trim());
+      var address = email.value.trim();
+      if (api) {
+        api.subscribe(address).then(function () {
+          toast('Заявка принята. Ответим на ' + address);
+          form.reset();
+        }).catch(function (error) {
+          toast((error && error.message) || 'Не удалось отправить. Попробуйте позже.');
+        });
+        return;
+      }
+      toast('Заявка принята. Ответим на ' + address);
       form.reset();
       return;
     }
@@ -2429,10 +2824,7 @@ window.GORY_KNIG_BOOKS = [
   }
 
   function init() {
-    renderBadges();
-    renderCatalog();
-    renderCart();
-    renderFavorites();
+    renderAll();
     initReveal();
     initHeader();
 
@@ -2445,6 +2837,19 @@ window.GORY_KNIG_BOOKS = [
     document.querySelectorAll('[data-year]').forEach(function (node) {
       node.textContent = new Date().getFullYear();
     });
+
+    // Каталог из БД: сначала рисуем демо-данные (страница не пустая),
+    // затем подменяем их ответом API. Фильтры (жанры, сохранность) — тоже из API.
+    if (api) {
+      api.loadFilters().then(function (filters) {
+        if (filters.categories && filters.categories.length) categories = filters.categories;
+        if (filters.conditions && filters.conditions.length) conditions = filters.conditions;
+        renderAll();
+      }).catch(function () {
+        /* списки фильтров остаются демонстрационными */
+      });
+      requestCatalog('reset');
+    }
   }
 
   if (document.readyState === 'loading') {

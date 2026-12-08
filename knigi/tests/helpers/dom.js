@@ -115,6 +115,8 @@ function createSandbox(options = {}) {
     clearTimeout: timers.clearTimeout,
     addEventListener() {},
   };
+  // Дополнительные глобальные объекты страницы (например, GORY_KNIG_API)
+  Object.assign(window, options.window || {});
   window.window = window;
   window.document = document;
 

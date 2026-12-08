@@ -468,3 +468,9 @@ select { border-radius: var(--radius); }
 
 .empty { display: grid; justify-items: center; gap: 10px; padding: 36px 8px; text-align: center; }
 .empty__title { font-family: var(--font-serif); font-size: 1.2rem; }
+
+/* ── Статус каталога и догрузка страниц (режим API, см. assets/js/api.js) ── */
+.catalog__status { margin: 16px 0 0; }
+.catalog__more { display: grid; justify-items: center; margin-top: 24px; }
+.catalog__more[hidden],
+.catalog__status[hidden] { display: none; }

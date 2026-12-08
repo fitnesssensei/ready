@@ -2,21 +2,14 @@
     <aside class="catalog__side" aria-label="Фильтры каталога">
       <div class="side-block">
         <h2 class="side-title">Разделы</h2>
-        <ul class="side-list">
-          <li><button type="button" data-category="all">Все книги <span data-category-count="all">14</span></button></li>
-          <li><button type="button" data-category="Классика">Классика <span data-category-count="Классика">0</span></button></li>
-          <li><button type="button" data-category="Поэзия">Поэзия <span data-category-count="Поэзия">0</span></button></li>
-          <li><button type="button" data-category="История">История <span data-category-count="История">0</span></button></li>
-          <li><button type="button" data-category="Искусство">Искусство <span data-category-count="Искусство">0</span></button></li>
-          <li><button type="button" data-category="Детские">Детские книги <span data-category-count="Детские">0</span></button></li>
-          <li><button type="button" data-category="Иностранная">Иностранная <span data-category-count="Иностранная">0</span></button></li>
-        </ul>
+        <!-- Список разделов рисует shop.js: демо-жанры из data.js или реальные
+             жанры из БД через /api/categories/ (см. assets/js/api.js) -->
+        <ul class="side-list" data-category-list="side"></ul>
       </div>
       <div class="side-block">
         <h2 class="side-title">Сохранность</h2>
-        <label class="check"><input type="checkbox" value="Идеальное" data-condition>Идеальное</label>
-        <label class="check"><input type="checkbox" value="Отличное" data-condition>Отличное</label>
-        <label class="check"><input type="checkbox" value="Хорошее" data-condition>Хорошее</label>
+        <!-- Варианты сохранности тоже приходят из API (/api/conditions/) -->
+        <div data-condition-list></div>
       </div>
       <div class="side-block">
         <h2 class="side-title">Цена до</h2>
@@ -44,5 +37,10 @@
         </label>
       </div>
       <div class="grid" data-catalog></div>
+      <!-- Статус загрузки и кнопка догрузки: заполняет shop.js при работе через /api/ -->
+      <p class="small muted catalog__status" data-catalog-status hidden></p>
+      <div class="catalog__more" data-catalog-more hidden>
+        <button class="btn btn--ghost btn--sm" type="button" data-load-more>Показать ещё</button>
+      </div>
     </div>
   </section>

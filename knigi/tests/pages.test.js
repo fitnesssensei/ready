@@ -102,10 +102,15 @@ test('мобильная: бургер-меню с разделами и жан�
   assert.ok(!menu.includes('Бэстселлеры'), 'остался старый пункт «Бэстселлеры»');
   assert.ok(!menu.includes('Новые книги'), 'остался старый пункт «Новые книги»');
   assert.ok(!menu.includes('href='), 'пункты меню пока пустые — ссылок быть не должно');
+  // Жанры больше не вшиты в разметку: список рисует shop.js из /api/categories/
+  assert.ok(
+    menu.includes('data-category-list="chips"'),
+    'в «Рубриках» нет контейнера для списка жанров'
+  );
   assert.strictEqual(
     (menu.match(/data-category="[^"]*"/g) || []).length,
-    7,
-    'в «Рубриках» должно быть 7 жанров'
+    0,
+    'жанры не должны быть захардкожены — их рисует shop.js'
   );
 
   assert.ok(!html.includes('toolbar__sort'), 'сортировка всё ещё в тулбаре');

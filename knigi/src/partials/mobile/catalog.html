@@ -9,4 +9,9 @@
     </div>
 
     <div class="grid" data-catalog></div>
+    <!-- Статус загрузки и кнопка догрузки: заполняет shop.js при работе через /api/ -->
+    <p class="small muted catalog__status" data-catalog-status hidden></p>
+    <div class="catalog__more" data-catalog-more hidden>
+      <button class="btn btn--ghost btn--sm" type="button" data-load-more>Показать ещё</button>
+    </div>
   </section>

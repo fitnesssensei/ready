@@ -1,0 +1,202 @@
+/* ============================================================
+   Автотесты витрины в режиме API: node --test tests/
+   shop.js + подставной window.GORY_KNIG_API: каталог из «сервера»,
+   перезапрос при смене фильтра, заказ через /api/orders/ и откат
+   на демо-каталог, когда API недоступен.
+   ============================================================ */
+
+const { test } = require('node:test');
+const assert = require('node:assert');
+
+const { createSandbox, makeElement } = require('./helpers/dom');
+
+const CART_KEY = 'gory-knig:cart:v1';
+
+// Подставной слой API: записывает вызовы и отдаёт заранее заданные ответы
+function makeApi(options = {}) {
+  const calls = { books: [], filters: 0, orders: [] };
+  const books = options.books || [
+    {
+      id: '101', title: 'Книга из БД', author: 'Автор', price: 42000, oldPrice: 0,
+      category: 'Поэзия', genreCode: 'poetry', year: 1899, condition: 'Отличная', rare: true,
+    },
+  ];
+
+  return {
+    calls,
+    loadBooks(state, page, pageSize) {
+      calls.books.push({ state: Object.assign({}, state), page, pageSize });
+      if (options.rejectBooks) return Promise.reject(new Error('нет связи'));
+      return Promise.resolve({
+        books: books.slice(), count: options.count || books.length,
+        page: 1, pages: options.pages || 1,
+      });
+    },
+    loadFilters() {
+      calls.filters += 1;
+      if (options.rejectFilters) return Promise.reject(new Error('нет связи'));
+      return Promise.resolve({
+        categories: [
+          { value: 'all', label: 'Все книги', count: books.length },
+          { value: 'poetry', label: 'Поэзия', count: 1 },
+        ],
+        conditions: [{ value: 'veriGood', label: 'Очень хорошая', count: 1 }],
+      });
+    },
+    sendOrder(payload) {
+      calls.orders.push(payload);
+      if (options.rejectOrder) return Promise.reject(new Error('Книга недоступна'));
+      return Promise.resolve({ number: 'GK-000042', total: 42000 });
+    },
+    subscribe(email) {
+      return Promise.resolve({ email, created: true });
+    },
+  };
+}
+
+function createApiEnv(api, extraNodes = {}, storage = {}) {
+  const nodes = {
+    '[data-catalog]': [makeElement()],
+    '[data-count]': [makeElement()],
+    '[data-catalog-status]': [makeElement()],
+    '[data-catalog-more]': [makeElement()],
+    '[data-cart-count]': [makeElement()],
+    '[data-fav-count]': [makeElement()],
+    '[data-cart-body]': [makeElement()],
+    '[data-cart-foot]': [makeElement()],
+    '[data-fav-body]': [makeElement()],
+    '[data-fav-foot]': [makeElement()],
+    '[data-search]': [makeElement()],
+    '[data-sort]': [makeElement()],
+    '[data-condition-list]': [makeElement()],
+    '[data-category-list]': [makeElement({ attrs: { 'data-category-list': 'side' } })],
+    '[data-toasts]': [makeElement()],
+    ...extraNodes,
+  };
+  return createSandbox({ nodes, storage, window: { GORY_KNIG_API: api } });
+}
+
+// Промисы внутри shop.js разрешаются в микрозадачах — ждём их
+function flush() {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
+function clickTarget(selector, dataset) {
+  const el = makeElement({ dataset });
+  el.closest = (sel) => (sel === selector ? el : null);
+  return el;
+}
+
+function lastToast(env) {
+  const stack = env.nodes['[data-toasts]'][0];
+  const last = stack.children[stack.children.length - 1];
+  return last ? last.innerHTML : '';
+}
+
+test('API-режим: каталог и фильтры приходят с сервера', async () => {
+  const api = makeApi({ count: 1, pages: 1 });
+  const env = createApiEnv(api);
+
+  await flush();
+
+  assert.strictEqual(api.calls.books.length, 1, 'каталог не запрошен');
+  assert.strictEqual(api.calls.filters, 1, 'фильтры не запрошены');
+
+  const html = env.nodes['[data-catalog]'][0].innerHTML;
+  assert.ok(html.includes('Книга из БД'), 'книга из API не отрисована');
+  assert.ok(
+    env.nodes['[data-count]'][0].innerHTML.includes('<b>1</b>'),
+    'счётчик показывает не серверное количество'
+  );
+  assert.ok(
+    env.nodes['[data-category-list]'][0].innerHTML.includes('data-category="poetry"'),
+    'жанры из API не нарисованы'
+  );
+  assert.ok(
+    env.nodes['[data-condition-list]'][0].innerHTML.includes('value="veriGood"'),
+    'сохранность из API не нарисована'
+  );
+});
+
+test('API-режим: смена жанра перезапрашивает сервер с новым фильтром', async () => {
+  const api = makeApi();
+  const env = createApiEnv(api);
+  await flush();
+
+  env.click(clickTarget('[data-category]', { category: 'poetry' }));
+  await flush();
+
+  assert.strictEqual(api.calls.books.length, 2, 'новый запрос не ушёл');
+  assert.strictEqual(api.calls.books[1].state.category, 'poetry');
+  assert.strictEqual(api.calls.books[1].page, 1, 'фильтр должен начинать с первой страницы');
+});
+
+test('API-режим: заказ уходит на сервер, номер берётся из ответа', async () => {
+  const api = makeApi();
+  const env = createApiEnv(api, {}, { [CART_KEY]: JSON.stringify(['101']) });
+  await flush();
+
+  const field = (value) => ({ value, focus() {} });
+  const form = makeElement({ matches: ['[data-checkout-form]'] });
+  form.elements = {
+    name: field('Иван'),
+    phone: field('+7 999 123-45-67'),
+    email: field('ivan@example.ru'),
+    agree: { checked: true },
+    delivery: field('courier'),
+  };
+  form.querySelectorAll = () => [];
+  form.querySelector = () => null;
+
+  env.submit(form);
+  await flush();
+
+  assert.strictEqual(api.calls.orders.length, 1, 'заказ не отправлен');
+  assert.strictEqual(JSON.stringify(api.calls.orders[0].items), JSON.stringify([{ id: 101, qty: 1 }]));
+  assert.strictEqual(api.calls.orders[0].phone, '+7 999 123-45-67');
+
+  assert.strictEqual(env.storage.get(CART_KEY), JSON.stringify([]), 'корзина не очищена');
+  assert.ok(
+    env.nodes['[data-cart-body]'][0].innerHTML.includes('GK-000042'),
+    'номер заказа с сервера не показан'
+  );
+});
+
+test('API-режим: ошибка сервера оставляет корзину и показывает причину', async () => {
+  const api = makeApi({ rejectOrder: true });
+  const env = createApiEnv(api, {}, { [CART_KEY]: JSON.stringify(['101']) });
+  await flush();
+
+  const field = (value) => ({ value, focus() {} });
+  const form = makeElement({ matches: ['[data-checkout-form]'] });
+  form.elements = {
+    name: field('Иван'),
+    phone: field('+7 999 123-45-67'),
+    email: field(''),
+    agree: { checked: true },
+    delivery: field('post'),
+  };
+  form.querySelectorAll = () => [];
+  form.querySelector = () => null;
+
+  env.submit(form);
+  await flush();
+
+  assert.strictEqual(env.storage.get(CART_KEY), JSON.stringify(['101']), 'корзина не должна очищаться');
+  assert.ok(lastToast(env).includes('Книга недоступна'), 'причина отказа не показана');
+});
+
+test('API-режим: при недоступном API показывается демо-каталог и плашка', async () => {
+  const api = makeApi({ rejectBooks: true, rejectFilters: true });
+  const env = createApiEnv(api);
+
+  await flush();
+
+  const html = env.nodes['[data-catalog]'][0].innerHTML;
+  assert.ok(html.includes('book-card'), 'каталог пуст — демо-данные не подставлены');
+  assert.ok(
+    env.nodes['[data-catalog-status]'][0].textContent.includes('недоступен'),
+    'нет плашки о недоступности каталога'
+  );
+});
+

@@ -8,9 +8,8 @@
   <div class="drawer__body">
     <div class="filter-group">
       <p class="filter-group__title">Сохранность</p>
-      <label class="check"><input type="checkbox" value="Идеальное" data-condition>Идеальное</label>
-      <label class="check"><input type="checkbox" value="Отличное" data-condition>Отличное</label>
-      <label class="check"><input type="checkbox" value="Хорошее" data-condition>Хорошее</label>
+      <!-- Варианты сохранности приходят из /api/conditions/ (рисует shop.js) -->
+      <div data-condition-list></div>
     </div>
     <div class="filter-group">
       <p class="filter-group__title">Цена до</p>
