@@ -1,0 +1,98 @@
+# ============================================================================
+# Пример конфига nginx для проекта ready: витрина «Горы книг» + админка Django.
+#
+# Это ОБРАЗЕЦ, а не действующий конфиг: на сервере сейчас статика отдаётся
+# иначе, и реальный файл нужно сверить (`nginx -T`, `ss -ltnp`) перед правкой.
+# Порядок применения и откат — planKnigi.md §11.
+#
+# Логика: страницы витрины (собранные в knigi/dist) отдаёт сам nginx,
+# а /admin/, /shop/, /api/ уходят в gunicorn (Django).
+# ============================================================================
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name example.com www.example.com;   # ← заменить на реальный домен
+
+    # Собранная витрина: HTML со встроенными CSS, JS и шрифтами
+    root /home/semen/ready/knigi/dist;
+    index index.html;
+
+    client_max_body_size 12m;   # фото книг из админки
+
+    # ── Витрина ─────────────────────────────────────────────────────────────
+    location = / {
+        try_files /index.html =404;
+        add_header Cache-Control "public, max-age=300";
+    }
+
+    location = /index.html {
+        try_files /index.html =404;
+        add_header Cache-Control "public, max-age=300";
+    }
+
+    location = /desktop.html {
+        try_files /desktop.html =404;
+        add_header Cache-Control "public, max-age=300";
+    }
+
+    location = /mobile.html {
+        try_files /mobile.html =404;
+        add_header Cache-Control "public, max-age=300";
+    }
+
+    # Архив сайта отдавать наружу не нужно
+    location = /gory-knig-site.zip {
+        return 404;
+    }
+
+    # ── Статика и медиа Django ──────────────────────────────────────────────
+    location /static/ {
+        alias /home/semen/ready/staticfiles/;
+        expires 30d;
+        access_log off;
+    }
+
+    location /media/ {
+        alias /home/semen/ready/media/;
+        expires 7d;
+        access_log off;
+    }
+
+    # ── Django: админка, демо-страницы магазина, JSON API ───────────────────
+    location /admin/ {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location /shop/ {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location /api/ {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        # Каталог кэшируется на клиенте недолго: остатки меняются заказами
+        add_header Cache-Control "no-store";
+    }
+
+    location = /robots.txt {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_set_header Host $host;
+    }
+
+    location = /sitemap.xml {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_set_header Host $host;
+    }
+}

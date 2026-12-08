@@ -200,6 +200,24 @@ PAPER_TYPES = [
     ('tipograf', 'Типографская'),
 ]
 
+# --- Статусы заказа витрины («Горы книг») ---
+ORDER_STATUS_NEW = 'new'
+ORDER_STATUS = [
+    (ORDER_STATUS_NEW, 'Новый'),
+    ('confirmed', 'Подтверждён'),
+    ('shipped', 'Отправлен'),
+    ('done', 'Выполнен'),
+    ('cancelled', 'Отменён'),
+]
+
+# --- Способы получения заказа (значения совпадают с select в knigi) ---
+DELIVERY_CHOICES = [
+    ('courier', 'Курьер по Сочи'),
+    ('post', 'Почта России'),
+    ('pickup', 'Самовывоз: Сочи, Дагомыс'),
+]
+
+
 # --- Строковые дефолты полей ---
 DEFAULT_SOURCE = SOURCE_MANUAL
 DEFAULT_GENRE = 'fantastic'

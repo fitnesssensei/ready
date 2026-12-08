@@ -1,0 +1,16 @@
+"""Маршруты JSON API витрины (подключаются в shop_admin/urls.py как /api/)."""
+
+from django.urls import path
+
+from . import api
+
+app_name = 'storefront'
+
+urlpatterns = [
+    path('books/', api.books, name='books'),
+    path('books/<int:pk>/', api.book_detail, name='book'),
+    path('categories/', api.categories, name='categories'),
+    path('conditions/', api.conditions, name='conditions'),
+    path('orders/', api.create_order, name='orders'),
+    path('subscribe/', api.subscribe, name='subscribe'),
+]

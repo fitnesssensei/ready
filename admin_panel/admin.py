@@ -11,7 +11,9 @@ from django.http import JsonResponse
 from django.shortcuts import redirect
 from django.urls import path, reverse
 
-from .models import Book, Category, EksmoBook, ManualBook, OzonTemplate
+from .models import (
+    Book, Category, EksmoBook, ManualBook, Order, OrderItem, OzonTemplate, Subscription,
+)
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin  # ← для кастомной админки пользователей
 from django.contrib.auth.models import User  # ← стандартная модель пользователя
 from .widgets import MultipleImageWidget, TagInputWidget
@@ -426,7 +428,7 @@ class BaseBookAdmin(admin.ModelAdmin):
     change_form_template = 'admin_panel/change_form.html'
 
     # Действия, доступные для выбранных книг
-    actions = ['export_selected_to_ozon']  # 'export_selected_to_excel',  удалил экспорт в ЭКСЕЛЬ
+    actions = ['export_selected_to_ozon', 'publish_selected', 'unpublish_selected']  # 'export_selected_to_excel',  удалил экспорт в ЭКСЕЛЬ
     
     # добавил - автокомплит для категории
     autocomplete_fields = ['category']  # добавил - автокомплит для категории
@@ -434,7 +436,7 @@ class BaseBookAdmin(admin.ModelAdmin):
     list_display = ( 
         'sku', 'author', 'author_oblozh', 'title', 'publisher', 'publication_year', 'series', 'pages', 'isbn',  # 'description',
         'category', 'book_type', 'condition', 'genre', 'cover_type', 'paper_type', 'language', 'translator', 'illustrator',
-        'target_audience', 'age_restrictions', 'is_adult', 'price', 'old_price', 'vat_rate', 'stock',  # 'tnved_code',
+        'target_audience', 'age_restrictions', 'is_adult', 'price', 'old_price', 'vat_rate', 'stock', 'is_published',  # 'tnved_code',
         'hashtags', 'display_dimensions', 'created_at',
     )
     # В боковой панели оставлен только фильтр «Период издания» (задача: убрать
@@ -458,7 +460,7 @@ class BaseBookAdmin(admin.ModelAdmin):
             'fields': (
                 'sku', 'author', 'author_oblozh', 'title', 'publisher', 'publication_year', 'series', 'pages', 'isbn', 'description',
                 'category', 'book_type', 'condition', 'genre', 'cover_type', 'paper_type', 'language', 'translator', 'illustrator', 
-                'target_audience', 'age_restrictions', 'is_adult', 'price', 'old_price', 'vat_rate', 'stock', 'tnved_code',
+                'target_audience', 'age_restrictions', 'is_adult', 'price', 'old_price', 'vat_rate', 'stock', 'is_published', 'tnved_code',
                 'weight', 'length', 'width', 'height', 'hashtags', 'photos',
                 
             )
@@ -565,6 +567,17 @@ class BaseBookAdmin(admin.ModelAdmin):
 
     export_selected_to_ozon.short_description = "Экспортировать выбранные в шаблон Ozon"
 
+    @admin.action(description="Показать на витрине «Горы книг»")
+    def publish_selected(self, request, queryset):
+        """Ставит флаг is_published: книга попадает в каталог /api/books/."""
+        updated = queryset.update(is_published=True)
+        self.message_user(request, f'На витрину добавлено книг: {updated}')
+
+    @admin.action(description="Убрать с витрины «Горы книг»")
+    def unpublish_selected(self, request, queryset):
+        updated = queryset.update(is_published=False)
+        self.message_user(request, f'Убрано с витрины книг: {updated}')
+
     # def export_selected_ozon(self, request, queryset):
     #     from .views import export_ozon_yml
     #     request.ozon_export_queryset = queryset
@@ -591,7 +604,7 @@ class BookRedirectAdmin(admin.ModelAdmin):
         if not book:
             return redirect('admin:admin_panel_manualbook_changelist')
         if book.source == Book.SOURCE_EKSMO:
-            return redirect('admin:admin_panel_eksombook_change', args=[object_id])
+            return redirect('admin:admin_panel_eksmobook_change', args=[object_id])
         return redirect('admin:admin_panel_manualbook_change', args=[object_id])
 
     def delete_view(self, request, object_id, extra_context=None):
@@ -599,7 +612,7 @@ class BookRedirectAdmin(admin.ModelAdmin):
         if not book:
             return redirect('admin:admin_panel_manualbook_changelist')
         if book.source == Book.SOURCE_EKSMO:
-            return redirect('admin:admin_panel_eksombook_delete', args=[object_id])
+            return redirect('admin:admin_panel_eksmobook_delete', args=[object_id])
         return redirect('admin:admin_panel_manualbook_delete', args=[object_id])
 
 
@@ -748,7 +761,7 @@ class EksmoBookAdmin(BaseBookAdmin):
             'fields': (
                 'sku', 'author', 'author_oblozh', 'title', 'publisher', 'publication_year', 'series', 'pages', 'isbn',
                 'category', 'book_type', 'condition', 'genre', 'cover_type', 'paper_type', 'language', 'translator', 'illustrator',  # возраст огран
-                'target_audience', 'age_restrictions', 'is_adult', 'price', 'old_price', 'vat_rate', 'stock', 'tnved_code',
+                'target_audience', 'age_restrictions', 'is_adult', 'price', 'old_price', 'vat_rate', 'stock', 'is_published', 'tnved_code',
                 'weight', 'length', 'width', 'height', 'hashtags', 'photos',
             )
         }),
@@ -770,6 +783,64 @@ class EksmoBookAdmin(BaseBookAdmin):
 
     def _set_source(self, obj):
         obj.source = Book.SOURCE_EKSMO
+
+
+# =============================================================================
+# Заказы и подписки витрины «Горы книг»
+# =============================================================================
+
+class OrderItemInline(admin.TabularInline):
+    """Позиции заказа: название и цена — снимок на момент оформления."""
+
+    model = OrderItem
+    extra = 0
+    can_delete = False
+    fields = ('book', 'title', 'price', 'qty', 'line_total')
+    readonly_fields = ('book', 'title', 'price', 'qty', 'line_total')
+
+    @admin.display(description='Сумма')
+    def line_total(self, obj):
+        return obj.total if obj.pk else '—'
+
+
+@admin.register(Order)
+class OrderAdmin(admin.ModelAdmin):
+    list_display = (
+        'number', 'customer_name', 'phone', 'items_count', 'total', 'delivery', 'status', 'created_at',
+    )
+    list_filter = ('status', 'delivery', ('created_at', admin.DateFieldListFilter))
+    search_fields = ('number', 'customer_name', 'phone', 'email')
+    readonly_fields = ('number', 'total', 'created_at', 'updated_at')
+    date_hierarchy = 'created_at'
+    ordering = ('-created_at',)
+    inlines = (OrderItemInline,)
+    fieldsets = (
+        ('Заказ', {
+            'fields': ('number', 'status', 'total', 'delivery', 'comment'),
+        }),
+        ('Покупатель', {
+            'fields': ('customer_name', 'phone', 'email'),
+        }),
+        ('Служебное', {
+            'fields': ('created_at', 'updated_at'),
+            'classes': ('collapse',),
+        }),
+    )
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).prefetch_related('items')
+
+    @admin.display(description='Позиций')
+    def items_count(self, obj):
+        return sum(item.qty for item in obj.items.all())
+
+
+@admin.register(Subscription)
+class SubscriptionAdmin(admin.ModelAdmin):
+    list_display = ('email', 'is_active', 'created_at')
+    list_filter = ('is_active', ('created_at', admin.DateFieldListFilter))
+    search_fields = ('email',)
+    ordering = ('-created_at',)
 
 
 # =============================================================================

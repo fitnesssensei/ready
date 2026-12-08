@@ -127,6 +127,16 @@ python manage.py runserver
 
 Все основные сущности находятся в `admin_panel/models.py`.
 
+| Модель | Назначение |
+|---|---|
+| `Category` | категории товаров с Ozon category ID |
+| `Book` | книга/товар: ≈60 полей, разделение по `source`, флаг `is_published` («на витрине») |
+| `ManualBook`, `EksmoBook` | proxy-модели `Book` для двух разделов админки |
+| `OzonTemplate` | Excel-шаблоны Ozon для экспорта |
+| `Order` | заказ с витрины «Горы книг»: номер, контакты, сумма, статус |
+| `OrderItem` | позиция заказа: снимок названия и цены |
+| `Subscription` | подписка на письма с витрины |
+
 ### Category
 
 Категории товаров с Ozon category ID.
@@ -627,12 +637,28 @@ media/ozon_templates/
 Основные URL находятся в `shop_admin/urls.py`.
 
 ```txt
-/                 → перенаправление в /admin/
+/                 → витрина «Горы книг» (knigi/dist/index.html)
+/desktop.html     → витрина, настольная версия
+/mobile.html      → витрина, мобильная версия
+/robots.txt       → robots.txt (админка и API закрыты)
+/sitemap.xml      → карта сайта витрины
 /admin/           → Django Admin
 /shop/            → демо-страницы admin_panel
 /shop/products/   → демо-страница товаров
 /shop/orders/     → демо-страница заказов
 /shop/customers/  → демо-страница клиентов
+```
+
+JSON API витрины (приложение `storefront`, без DRF):
+
+```txt
+GET  /api/books/          → каталог: page, page_size (≤60), category, q, sort,
+                            condition, min_price, max_price, rare
+GET  /api/books/<id>/     → одна книга, 404 если снята с витрины
+GET  /api/categories/     → жанры с количеством книг (кэш 300 с)
+GET  /api/conditions/     → варианты сохранности с количеством книг
+POST /api/orders/         → заказ: сумма и остатки пересчитываются на сервере
+POST /api/subscribe/      → подписка на письма
 ```
 
 Custom admin routes для ручных книг:
@@ -936,6 +962,18 @@ python manage.py collectstatic --noinput
 python deploy/measure_admin.py
 # Тюнинг сервера: DEBUG=False, PostgreSQL, gunicorn, составной индекс (сначала dry-run)
 bash deploy/optimize_A.sh --dry-run
+
+# Витрина «Горы книг»: что показывать в каталоге (флаг is_published)
+python manage.py publish_books --source ozon --limit 500 --dry-run
+python manage.py publish_books --source ozon --limit 500
+python manage.py publish_books --genre classic --unpublish --limit 100
+# Демо-каталог для локальной проверки (14 лотов из knigi/assets/js/data.js, нужен node)
+python manage.py seed_demo_books
+python manage.py seed_demo_books --purge
+# Пересобрать статическую витрину (нужен node + системный zip)
+cd knigi && node scripts/build-site.js && node --test && cd ..
+# Тесты витрины и API
+python manage.py test storefront
 ```
 
 ---
@@ -1425,3 +1463,85 @@ python manage.py test admin_panel -v2 # Ran 25 tests ... OK (БД не подн�
 ## 20. Краткое резюме
 
 `ready` — это Django-админка для книжного магазина с упором на импорт каталога Эксмо, ручное управление товарами, загрузку фотографий и экспорт данных для Ozon. Основное рабочее место администратора — Django Admin. Основной источник товаров — модель `Book` с разделением по `source=manual` и `source=eksmo`. Для Ozon реализован безопасный офлайн-экспорт в Excel-шаблон, а прямой API пока отключён.
+
+---
+
+## 21. Витрина «Горы книг» (приложение `storefront`)
+
+Статическая витрина из проекта `knigi` встроена в `ready` как главная страница.
+Исходники и сборка лежат в `knigi/`, Django отдаёт страницы и JSON API.
+
+### Что где
+
+| Что | Где |
+|---|---|
+| Страницы витрины (сборка) | `knigi/dist/{index,desktop,mobile}.html` — CSS/JS/шрифты внутри |
+| Исходники витрины | `knigi/src/` (шаблоны, partials), `knigi/assets/` (css, js, шрифты) |
+| Сборка | `cd knigi && node scripts/build-site.js` (нужен node + системный `zip`) |
+| Тесты витрины | `cd knigi && node --test` |
+| Django-приложение | `storefront/` (`api.py`, `views.py`, `urls.py`, `serializers.py`, `tests.py`) |
+| Маршруты | `/`, `/desktop.html`, `/mobile.html`, `/api/...` — в `shop_admin/urls.py` |
+| Пример конфига nginx | `deploy/nginx-ready.conf.example` |
+
+### Как витрина получает данные
+
+`knigi/assets/js/api.js` забирает каталог из `/api/books/`, жанры и сохранность —
+из `/api/categories/` и `/api/conditions/`, заказ отправляет в `/api/orders/`.
+Если API недоступен (страницу открыли с диска) — `shop.js` работает на демо-каталоге
+`knigi/assets/js/data.js` и показывает плашку «каталог временно недоступен».
+
+### Что попадает в каталог
+
+Только книги с `is_published=True`, `stock > 0` и заполненной ценой. По умолчанию
+флаг выключен: 726 тыс. служебных лотов на витрину не выводятся. Включается
+в админке (действия «Показать на витрине» / «Убрать с витрины») или командой
+`python manage.py publish_books`.
+
+### Заказы
+
+`POST /api/orders/` принимает корзину `{items: [{id, qty}]}` и контакты.
+Сумма считается **по ценам в БД**, а не по присланным из браузера; остаток
+уменьшается в `transaction.atomic()`; книга с нулевым остатком уходит из каталога.
+Заказ получает номер `GK-000123` и виден в админке в разделе «Заказы витрины».
+Есть CSRF-токен, honeypot-поле `website` и лимит 5 заказов с одного IP в минуту
+(`LocMemCache`).
+
+### Поля: `knigi` ↔ `Book`
+
+| Витрина | Модель `Book` | Комментарий |
+|---|---|---|
+| `id` | `id` | в JSON строка — по ней строятся `data-атрибуты` |
+| `title`, `author` | `title`, `author` | 1:1 |
+| `year` | `publication_year` | `null` → `''` |
+| `pages` | `pages` | `null` → `''` |
+| `binding` | `cover_type` | код БД → ярлык (`get_cover_type_display`) |
+| `condition` | `condition` | то же |
+| `category` | `genre` | `genre_label` — ярлык, `genre` — код |
+| `tag` | `book_type` | `Букинистика` / `Б/У` / `Печать по требованию` |
+| `price`, `oldPrice` | `price`, `old_price` | числа, `null` → `0` |
+| `rare` | `book_type` + `publication_year` | букинистика или издание ≤ 1955 |
+| `cover` | — | типографическая обложка, цвета считаются от `id` |
+| `desc` | `description` | в каталоге обрезается до 400 символов |
+| — | `photos[0]` | `photo_url` (префикс `MEDIA_BASE_URL`) |
+
+### Настройки (`shop_admin/settings.py`)
+
+```python
+SHOWCASE_DIST_DIR       # где лежит сборка витрины (по умолчанию knigi/dist)
+SHOWCASE_MAX_AGE        # Cache-Control для страниц; 0 — no-cache
+STOREFRONT_PAGE_SIZE    # 24 — размер страницы по умолчанию
+STOREFRONT_MAX_PAGE_SIZE# 60 — потолок page_size
+STOREFRONT_CACHE_TTL    # 300 с — кэш списков жанров и сохранности
+STOREFRONT_ORDER_RATE_LIMIT  # 5 заказов с одного IP в минуту
+```
+
+### Локальная проверка
+
+```bash
+DB_USER=<локальный пользователь> python manage.py migrate
+DB_USER=<локальный пользователь> python manage.py seed_demo_books   # 14 демо-книг
+DB_USER=<локальный пользователь> python manage.py runserver
+# /            — витрина
+# /api/books/  — каталог из БД
+# /admin/      — заказы витрины, подписки, флаг «На витрине»
+```

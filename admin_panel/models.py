@@ -166,6 +166,15 @@ class Book(models.Model):
     # ✅ FIX: default должен быть кодом из choices ('0'), а не отображаемым текстом ('Без НДС')
     vat_rate = models.CharField(max_length=2, choices=VAT_RATES, verbose_name="Ставка НДС", default=constants.DEFAULT_VAT_RATE)
     stock = models.PositiveIntegerField(verbose_name="Остаток на складе", default=1)
+    # Флаг «на витрине»: в каталог «Гор книг» (/api/books/) попадают только
+    # книги с is_published=True, stock > 0 и заполненной ценой. По умолчанию
+    # False — 726 тыс. служебных лотов не должны светиться на витрине.
+    is_published = models.BooleanField(
+        default=False,
+        db_index=True,
+        verbose_name="На витрине",
+        help_text="Показывать книгу в каталоге витрины «Горы книг».",
+    )
     isbn = models.CharField(max_length=20, verbose_name="ISBN", blank=True, null=True, )
     isbn_digits = models.CharField(   # isbn без дефисов
             max_length=20,
@@ -262,3 +271,97 @@ class EksmoBook(Book):
         proxy = True
         verbose_name = "Книга"
         verbose_name_plural = "База книг"
+
+
+class Order(models.Model):
+    """
+    Заказ с витрины «Горы книг» (/api/orders/).
+
+    Сумма считается на сервере по актуальным ценам Book, браузеру не доверяем.
+    Номер вида `GK-000123` присваивается после сохранения (по первичному ключу).
+    """
+
+    number = models.CharField(
+        max_length=20, unique=True, blank=True, null=True,
+        verbose_name="Номер заказа",
+    )
+    customer_name = models.CharField(max_length=200, verbose_name="Имя")
+    phone = models.CharField(max_length=40, verbose_name="Телефон")
+    email = models.EmailField(blank=True, verbose_name="Email")
+    comment = models.TextField(blank=True, verbose_name="Комментарий")
+    delivery = models.CharField(
+        max_length=20, choices=constants.DELIVERY_CHOICES, default='courier',
+        verbose_name="Как получить",
+    )
+    total = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Сумма")
+    status = models.CharField(
+        max_length=20, choices=constants.ORDER_STATUS,
+        default=constants.ORDER_STATUS_NEW, db_index=True, verbose_name="Статус",
+    )
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name="Дата заказа")
+    updated_at = models.DateTimeField(auto_now=True, verbose_name="Дата обновления")
+
+    class Meta:
+        verbose_name = "Заказ витрины"
+        verbose_name_plural = "Заказы витрины"
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['status', 'created_at'], name='order_status_created_idx'),
+        ]
+
+    def __str__(self):
+        return f"{self.number or '—'} · {self.customer_name} · {self.total} ₽"
+
+    def assign_number(self):
+        """Номер по первичному ключу: GK-000123. Сохраняется отдельным UPDATE."""
+        number = f'GK-{self.pk:06d}'
+        if self.number != number:
+            type(self).objects.filter(pk=self.pk).update(number=number)
+            self.number = number
+        return number
+
+    @property
+    def items_count(self):
+        return sum(item.qty for item in self.items.all())
+
+
+class OrderItem(models.Model):
+    """Позиция заказа: снимок названия и цены на момент оформления."""
+
+    order = models.ForeignKey(
+        Order, on_delete=models.CASCADE, related_name='items', verbose_name="Заказ",
+    )
+    book = models.ForeignKey(
+        Book, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='order_items', verbose_name="Книга",
+    )
+    title = models.CharField(max_length=250, verbose_name="Название на момент заказа")
+    price = models.DecimalField(max_digits=10, decimal_places=2, verbose_name="Цена на момент заказа")
+    qty = models.PositiveIntegerField(default=1, verbose_name="Количество")
+
+    class Meta:
+        verbose_name = "Позиция заказа"
+        verbose_name_plural = "Позиции заказа"
+
+    def __str__(self):
+        return f"{self.title} × {self.qty}"
+
+    @property
+    def total(self):
+        return self.price * self.qty
+
+
+class Subscription(models.Model):
+    """Подписка на письма с витрины («Подписка» в футере)."""
+
+    email = models.EmailField(unique=True, verbose_name="Email")
+    is_active = models.BooleanField(default=True, verbose_name="Активна")
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name="Дата подписки")
+
+    class Meta:
+        verbose_name = "Подписка"
+        verbose_name_plural = "Подписки"
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return self.email

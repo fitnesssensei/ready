@@ -23,6 +23,7 @@ INSTALLED_APPS = [
     'django.contrib.messages',
     'django.contrib.staticfiles',
     'admin_panel',
+    'storefront',  # витрина «Горы книг»: /api/ и страницы из knigi/dist
 ]
 
 MIDDLEWARE = [
@@ -111,6 +112,23 @@ STATIC_ROOT = BASE_DIR / 'staticfiles'
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
 MEDIA_BASE_URL = config('MEDIA_BASE_URL', default=MEDIA_URL)
+
+# ──────────────────────────────────────────────
+# Витрина «Горы книг» (приложение storefront)
+# ──────────────────────────────────────────────
+# Готовая сборка статической витрины: HTML со встроенными CSS/JS/шрифтами.
+# Пересобрать: cd knigi && node scripts/build-site.js
+SHOWCASE_DIST_DIR = config('SHOWCASE_DIST_DIR', default=str(BASE_DIR / 'knigi' / 'dist'))
+# 0 — отдавать с no-cache (разработка); на проде nginx ставит свой max-age.
+SHOWCASE_MAX_AGE = config('SHOWCASE_MAX_AGE', default=0, cast=int)
+
+# Каталог витрины: размер страницы и потолок (сервер слабый — 1 vCPU).
+STOREFRONT_PAGE_SIZE = config('STOREFRONT_PAGE_SIZE', default=24, cast=int)
+STOREFRONT_MAX_PAGE_SIZE = config('STOREFRONT_MAX_PAGE_SIZE', default=60, cast=int)
+# Сколько секунд кэшировать списки жанров/сохранности (LocMemCache, свой у воркера).
+STOREFRONT_CACHE_TTL = config('STOREFRONT_CACHE_TTL', default=300, cast=int)
+# Антиспам: заказов и подписок с одного IP в минуту.
+STOREFRONT_ORDER_RATE_LIMIT = config('STOREFRONT_ORDER_RATE_LIMIT', default=5, cast=int)
 
 # ──────────────────────────────────────────────
 # Ozon (закомментировано — интеграция с Ozon Seller API отключена)

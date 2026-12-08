@@ -16,13 +16,24 @@ Including another URLconf
 """
 from django.contrib import admin
 from django.urls import path, include
-from django.views.generic import RedirectView
 from django.conf import settings
 from django.conf.urls.static import static
 
+from storefront import views as storefront_views
+
 urlpatterns = [
     path('admin/', admin.site.urls),
-    path('', RedirectView.as_view(url='/admin/', permanent=True)),  # Главная -> админка
+    # ── Витрина «Горы книг» на главной ──────────────────────────────
+    # Страницы — готовая сборка knigi/dist (на проде их отдаёт nginx).
+    path('', storefront_views.showcase, name='showcase'),
+    path('index.html', storefront_views.showcase, {'page': 'index.html'}, name='showcase_index'),
+    path('desktop.html', storefront_views.showcase, {'page': 'desktop.html'}, name='showcase_desktop'),
+    path('mobile.html', storefront_views.showcase, {'page': 'mobile.html'}, name='showcase_mobile'),
+    path('robots.txt', storefront_views.robots_txt, name='robots'),
+    path('sitemap.xml', storefront_views.sitemap_xml, name='sitemap'),
+    # JSON API витрины: каталог, заказы, подписки.
+    path('api/', include('storefront.urls')),
+    # ── Админка и демо-страницы магазина ────────────────────────────
     path('shop/', include('admin_panel.urls')),  # Интернет-магазин теперь по /shop/
 ]
 
