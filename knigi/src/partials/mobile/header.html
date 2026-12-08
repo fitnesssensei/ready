@@ -1,0 +1,23 @@
+<header class="header" data-header>
+  <div class="shell header__inner">
+    <a class="logo" href="mobile.html" aria-label="ГОРЫ-КНИГ — на главную">
+      <span class="logo__name">ГОРЫ-КНИГ</span>
+      <span class="logo__sub">Букинистика · Сочи</span>
+    </a>
+    <div class="tools">
+      <!-- Единственная кнопка шапки — крупный бургер.
+           Избранное и корзина переехали в нижнее меню (partials/mobile/tabbar.html). -->
+      <button class="tool tool--burger" type="button" data-open-panel="menu" aria-label="Открыть меню"
+        aria-expanded="false" aria-controls="mobile-menu">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+  </div>
+  <!-- Поиск во всю ширину экрана: под логотипом, отделён линией от верхней строки -->
+  <div class="shell header__search">
+    <label class="search-field">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4" stroke-linecap="round"/></svg>
+      <input type="search" data-search placeholder="Автор, название, год" aria-label="Поиск по каталогу">
+    </label>
+  </div>
+</header>

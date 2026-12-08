@@ -1,0 +1,25 @@
+<!-- Нижнее меню мобильной версии: четыре пункта в один ряд.
+     «Главная» — переход на главную страницу mobile.html (как у логотипа),
+     «Избранные» и «Корзина» открывают существующие панели,
+     «Профиль» пока заглушка без действий. -->
+<nav class="tabbar" aria-label="Основное меню">
+  <a class="tabbar__item" href="mobile.html" aria-current="page">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V20H4v-9.5Z" stroke-linejoin="round"/><path d="M9.5 20v-5h5v5" stroke-linejoin="round"/></svg>
+    <span class="tabbar__label">Главная</span>
+  </a>
+  <button class="tabbar__item" type="button" data-open-panel="favorites" aria-label="Избранные">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M12 20.5s-7.6-4.7-7.6-9.5A4.2 4.2 0 0 1 12 8.1a4.2 4.2 0 0 1 7.6 2.9c0 4.8-7.6 9.5-7.6 9.5Z" stroke-linejoin="round"/></svg>
+    <span class="tabbar__badge" data-fav-count data-empty="true">0</span>
+    <span class="tabbar__label">Избранные</span>
+  </button>
+  <button class="tabbar__item" type="button" data-open-panel="cart" aria-label="Корзина">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M6 8h12l1 12H5L6 8Z" stroke-linejoin="round"/><path d="M9 8V6.6a3 3 0 0 1 6 0V8"/></svg>
+    <span class="tabbar__badge" data-cart-count data-empty="true">0</span>
+    <span class="tabbar__label">Корзина</span>
+  </button>
+  <button class="tabbar__item" type="button">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c0-3.3 3.1-5.5 7-5.5s7 2.2 7 5.5" stroke-linecap="round"/></svg>
+    <span class="tabbar__label">Профиль</span>
+  </button>
+</nav>
+
