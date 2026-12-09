@@ -313,3 +313,38 @@ test('подсказки: на настольной версии другие ц
   // Подсветка на счётчиках в шапке: высота 40 + 12 = 52
   assert.match(desktop.spot.attrs.style, /height: 52px/, 'подсветка не на счётчиках в шапке');
 });
+
+
+test('подсказки: при закрытии снимается обработчик ресайза', () => {
+  // Обработчик подписывается при открытии окна и пересчитывает посадку,
+  // пока окно открыто. После закрытия он не нужен и не должен висеть.
+  const { env } = createMobileEnv();
+  assert.strictEqual(env.windowListeners('resize').length, 1, 'обработчик ресайза не подписан');
+
+  // Пять шагов: пятое нажатие — «Понятно», окно закрывается
+  clickNext(env, 5);
+  assert.strictEqual(env.windowListeners('resize').length, 0, 'обработчик ресайза остался после закрытия');
+});
+
+test('подсказки: если цели шага нет на странице, стрелка не висит в пустоте', () => {
+  // Пустой каталог: карточек книг ещё нет, а первый шаг настольной версии
+  // привязан именно к карточке. Подсветка и стрелка должны исчезнуть,
+  // а не остаться от прошлого шага.
+  const { env, hints, spot, arrow, bubble } = createHintsEnv({
+    innerWidth: 1280,
+    innerHeight: 800,
+    nodes: { '[data-search]': [target(box(60, 700, 200, 44))] },
+  });
+
+  assert.ok(hints.classList.contains('is-open'), 'подсказки не открылись');
+  assert.match(spot.attrs.style, /display: none/, 'подсветка осталась без цели');
+  assert.match(arrow.attrs.style, /display: none/, 'стрелка висит без цели');
+  assert.ok(!arrow.classList.contains('is-top') && !arrow.classList.contains('is-bottom'),
+    'у стрелки остался класс от прошлого шага');
+  assert.match(bubble.attrs.style, /top: 24px/, 'облачко не поднялось наверх');
+
+  // Следующий шаг (поиск) — цель есть: стрелка возвращается
+  clickNext(env, 1);
+  assert.match(arrow.attrs.style, /display: block/, 'стрелка не показана на шаге с целью');
+  assert.doesNotMatch(arrow.attrs.style, /display: none/, 'стрелка осталась скрытой');
+});

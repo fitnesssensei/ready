@@ -91,6 +91,9 @@ function createSandbox(options = {}) {
   const byId = options.byId || {};        // id -> элемент
   const store = new Map(Object.entries(options.storage || {}));
   const handlers = { click: [], input: [], change: [], submit: [], keydown: [] };
+  // Слушатели окна (пока только resize): подсказки подписываются на ресайз
+  // при открытии и обязаны снимать обработчик при закрытии.
+  const windowHandlers = { resize: [] };
   const timers = createTimers();
 
   const find = (selector) => singles[selector] || (nodes[selector] && nodes[selector][0]) || null;
@@ -120,7 +123,15 @@ function createSandbox(options = {}) {
     location: { search: options.search || '' },
     setTimeout: timers.setTimeout,
     clearTimeout: timers.clearTimeout,
-    addEventListener() {},
+    // Подписка как в браузере: один и тот же обработчик дважды не добавляется
+    addEventListener(type, fn) {
+      const list = windowHandlers[type];
+      if (list && !list.includes(fn)) list.push(fn);
+    },
+    removeEventListener(type, fn) {
+      const list = windowHandlers[type];
+      if (list) windowHandlers[type] = list.filter((item) => item !== fn);
+    },
   };
   // Дополнительные глобальные объекты страницы (например, GORY_KNIG_API)
   Object.assign(window, options.window || {});
@@ -154,6 +165,9 @@ function createSandbox(options = {}) {
     change: (target) => handlers.change.forEach((fn) => fn({ target })),
     submit: (target) => handlers.submit.forEach((fn) => fn({ target, preventDefault() {} })),
     keydown: (key) => handlers.keydown.forEach((fn) => fn({ key })),
+    // Слушатели окна: тесты проверяют, что подсказки снимают свой обработчик
+    windowListeners: (type = 'resize') => windowHandlers[type].slice(),
+    resize: () => windowHandlers.resize.forEach((fn) => fn({ target: window })),
   };
 }
 

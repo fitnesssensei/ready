@@ -712,12 +712,25 @@
       '</div>';
   }
 
+  // Подпись того, что уже нарисовано в шторке. Перерисовываем, только когда
+  // сменился пользователь или вкладка: renderAll() зовётся на каждый ответ
+  // каталога и фильтров, и без этой проверки введённые email и пароль
+  // стирались бы прямо во время набора.
+  var profileRendered = null;
+
   function renderProfile() {
     var body = document.querySelector('[data-profile-body]');
     if (!body) return;
 
-    body.innerHTML = state.user ? profileWelcomeMarkup(state.user) : profileFormMarkup();
-    body.scrollTop = 0;
+    var signature = (state.user
+      ? 'user:' + state.user.email + '|' + state.user.name
+      : 'guest') + '|' + state.profileTab;
+
+    if (signature !== profileRendered) {
+      profileRendered = signature;
+      body.innerHTML = state.user ? profileWelcomeMarkup(state.user) : profileFormMarkup();
+      body.scrollTop = 0;
+    }
 
     // Подпись кнопки нижнего меню: скринридер скажет, кто вошёл.
     // Остальные входы («Вход» в меню разделов) сохраняют своё имя.
@@ -1026,7 +1039,14 @@
     var target = document.querySelector(step.target);
 
     if (!target || typeof target.getBoundingClientRect !== 'function') {
+      // Цели нет на странице (например, каталог пуст и карточек ещё нет):
+      // убираем и подсветку, и стрелку — иначе они останутся от прошлого
+      // шага и будут указывать в пустоту
       if (spot) spot.setAttribute('style', 'display: none');
+      if (arrow) {
+        arrow.setAttribute('style', 'display: none');
+        arrow.classList.remove('is-top', 'is-bottom');
+      }
       if (bubble) bubble.setAttribute('style', 'top: 24px; left: 50%; transform: translateX(-50%)');
       return;
     }
@@ -1090,7 +1110,7 @@
 
       var arrowAtTop = (rect.top + rect.height / 2) < (bubbleTop + bubbleH / 2);
 
-      arrow.setAttribute('style', 'left: ' + Math.round(arrowLeft) + 'px');
+      arrow.setAttribute('style', 'display: block; left: ' + Math.round(arrowLeft) + 'px');
       arrow.classList.toggle('is-top', arrowAtTop);
       arrow.classList.toggle('is-bottom', !arrowAtTop);
     }
@@ -1110,7 +1130,9 @@
     closePanels(true);
     state.hints.steps = hintsSteps();
     state.hints.index = 0;
-    state.hints.lastFocus = document.activeElement;
+    state.hints.lastFocus = document.activeElement === document.body
+      ? null
+      : document.activeElement;
 
     // Сначала показываем контейнер, потом считаем место: у скрытого
     // (display: none) облачка offsetWidth/offsetHeight равны нулю,
@@ -1151,6 +1173,7 @@
 
     state.hints.steps = [];
     state.hints.index = 0;
+    window.removeEventListener('resize', onHintsReflow);
     unlockBody();
 
     var last = state.hints.lastFocus;

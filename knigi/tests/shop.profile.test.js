@@ -11,8 +11,10 @@ const { createSandbox, makeElement } = require('./helpers/dom');
 
 const USER_KEY = 'gory-knig:user:v1';
 
-// Окружение: шторка профиля, её тело, подпись кнопки бара и стек уведомлений
-function createProfileEnv(storage = {}) {
+// Окружение: шторка профиля, её тело, подпись кнопки бара и стек уведомлений.
+// api — подставной слой витрины (window.GORY_KNIG_API): с ним после каждого
+// ответа каталога вызывается renderAll(), как на боевой странице.
+function createProfileEnv(storage = {}, api = null) {
   const nodes = {
     '[data-panel="profile"]': [makeElement()],
     '[data-profile-body]': [makeElement()],
@@ -22,13 +24,27 @@ function createProfileEnv(storage = {}) {
     '[data-fav-count]': [makeElement()],
     '[data-toasts]': [makeElement()],
   };
-  const env = createSandbox({ nodes, storage });
+  const env = createSandbox({ nodes, storage, window: api ? { GORY_KNIG_API: api } : undefined });
   return {
     env,
     body: nodes['[data-profile-body]'][0],
     label: nodes['[data-profile-label]'][0],
   };
 }
+
+// Подставной слой API: нужен только чтобы получить renderAll() после
+// «ответа каталога» и фильтров — так же, как в режиме витрины на сервере.
+function apiStub() {
+  return {
+    loadBooks: () => Promise.resolve({ books: [], count: 0, page: 1, pages: 1 }),
+    loadFilters: () => Promise.resolve({ categories: [], conditions: [] }),
+    sendOrder: () => Promise.resolve({ number: 'GK-1', total: 0 }),
+    subscribe: (email) => Promise.resolve({ email, created: true }),
+  };
+}
+
+// Ответ API приходит в микрозадаче: даём ей выполниться
+const tick = () => new Promise((resolve) => setImmediate(resolve));
 
 // Кнопка с data-атрибутом (вкладка, «Забыли пароль?», «Выйти»)
 function clickTarget(selector, dataset) {
@@ -210,3 +226,42 @@ test('профиль: без шторки на странице (настоль�
 
   assert.strictEqual(env.storage.get(USER_KEY), JSON.stringify({ name: '', email: 'reader@example.ru' }));
 });
+
+test('профиль: ответ каталога не стирает введённое в форму', async () => {
+  // Шторку открыли, человек печатает email и пароль — и тут приходит ответ
+  // каталога или фильтров. renderAll() зовётся на каждый такой ответ,
+  // поэтому шторка перерисовывается только при смене пользователя или вкладки.
+  const { env, body } = createProfileEnv({}, apiStub());
+  await tick();
+
+  // В стабе innerHTML не разбирается в элементы, поэтому «введённое»
+  // помечаем подменой разметки: любая перерисовка её затрёт.
+  body.innerHTML = 'пользователь печатает пароль';
+
+  // Смена сортировки в режиме витрины: новый запрос к API → renderAll()
+  env.change(makeElement({ matches: ['[data-sort]'], value: 'price-asc' }));
+  await tick();
+
+  assert.strictEqual(body.innerHTML, 'пользователь печатает пароль',
+    'ответ каталога стёр введённые в форму данные');
+});
+
+test('профиль: смена вкладки и вход всё равно перерисовывают шторку', async () => {
+  // Обратная сторона предыдущей проверки: подпись состояния меняется —
+  // значит разметка обновляется (иначе форма «залипнет» на первой вкладке).
+  const { env, body } = createProfileEnv({}, apiStub());
+  await tick();
+
+  env.click(clickTarget('[data-profile-tab]', { profileTab: 'register' }));
+  assert.ok(body.innerHTML.includes('data-profile-form="register"'), 'вкладка не перерисовалась');
+
+  const name = fieldInput('Анна');
+  const email = fieldInput('anna@mail.ru');
+  const password = fieldInput('secret1');
+  const agree = fieldInput('', '.check', true);
+  env.submit(profileForm('register', { name, email, password, agree }));
+
+  assert.ok(body.innerHTML.includes('Здравствуйте, Анна'), 'приветствие не появилось после входа');
+  assert.ok(!body.innerHTML.includes('data-profile-form'), 'форма осталась после входа');
+});
+
