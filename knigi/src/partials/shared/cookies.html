@@ -1,0 +1,21 @@
+<!-- Плашка согласия на куки — одна на обе версии страниц.
+     Показывается при первом входе и больше не появляется: после «Принять»
+     shop.js пишет флаг 'gory-knig:cookies:v1' в localStorage.
+     «Подробнее» открывает то же модальное окно, что и карточка книги,
+     и перечисляет ключи, которые сайт держит в браузере.
+     Прячет и показывает плашку renderCookies() в assets/js/shop.js;
+     на телефоне она встаёт над нижним меню (mobile.css). -->
+<div class="cookies" data-cookies role="region" aria-label="Файлы cookie" aria-hidden="true">
+  <div class="cookies__inner shell">
+    <p class="cookies__text">
+      <span class="cookies__title">Куки и память браузера</span>
+      Корзина, избранное и вход хранятся в этом браузере — иначе сайт не запомнит
+      ваш выбор. Рекламных и аналитических куки нет: на сервер уходит только заказ,
+      когда вы его оформляете.
+    </p>
+    <div class="cookies__actions">
+      <button class="btn btn--sm btn--primary" type="button" data-cookies-accept>Принять</button>
+      <button class="btn btn--sm btn--ghost" type="button" data-cookies-more>Подробнее</button>
+    </div>
+  </div>
+</div>

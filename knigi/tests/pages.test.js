@@ -532,3 +532,57 @@ test('мобильная: в облачке подсказок крупные к
   assert.match(css, /\.hints__bubble \{[^}]*padding/, 'на телефоне не заданы отступы облачка');
 });
 
+test('обе версии: плашка про куки одна на страницу и полноценна', () => {
+  // Плашка общая (shared/cookies.html) и нужна на обеих версиях: человек
+  // попадает на витрину с любого устройства. Вторая копия молча спорила бы
+  // с первой за нижние пиксели экрана.
+  for (const page of ['desktop.html', 'mobile.html']) {
+    const html = pageHtml(page);
+
+    // Все проверки — по тегу плашки: aria-hidden="true" в собранной странице
+    // есть и у шторок, и у иконок, поэтому поиск по подстроке прошёл бы
+    // и со сломанной плашкой
+    const bar = (html.match(/<div class="cookies"[^>]*>/) || [''])[0];
+    assert.ok(bar, page + ': плашка про куки не найдена');
+    assert.strictEqual((html.match(/<div class="cookies"/g) || []).length, 1, page + ': плашка должна быть одна');
+    assert.match(bar, /data-cookies/, page + ': у плашки нет data-cookies');
+    assert.match(bar, /role="region"/, page + ': плашка без role="region"');
+    assert.match(bar, /aria-label="Файлы cookie"/, page + ': у плашки нет подписи для скринридера');
+    assert.match(bar, /aria-hidden="true"/, page + ': плашка не скрыта до показа');
+    assert.ok(html.includes('data-cookies-accept'), page + ': нет кнопки «Принять»');
+    assert.ok(html.includes('data-cookies-more'), page + ': нет кнопки «Подробнее»');
+    assert.ok(html.includes('Куки и память браузера'), page + ': нет заголовка плашки');
+  }
+});
+
+test('обе версии: модальное окно связано с заголовком, крестик подписан честно', () => {
+  // Окно одно на карточку книги и на плашку про куки: заголовок приходит
+  // из JS (id="modal-title"), поэтому в разметке проверяем связь и подпись
+  for (const page of ['desktop.html', 'mobile.html']) {
+    const html = pageHtml(page);
+
+    assert.match(html, /data-modal[^>]*aria-labelledby="modal-title"/, page + ': окно не связано с заголовком');
+    assert.ok(html.includes('aria-label="Закрыть окно"'), page + ': крестик окна подписан как карточка книги');
+    assert.ok(!html.includes('aria-labelledby="book-detail-title"'), page + ': осталась старая связь заголовка');
+  }
+});
+
+test('обе версии: плашка про куки ниже оверлея, на телефоне — над нижним меню', () => {
+  // Слои: плашка 58 → оверлей 60 → шторки 70 → бар 75. Открытая корзина
+  // должна накрывать плашку, а не спорить с ней за нижние пиксели экрана.
+  const base = fs.readFileSync(path.join(ROOT, 'assets/css/base.css'), 'utf8');
+  const mobile = fs.readFileSync(path.join(ROOT, 'assets/css/mobile.css'), 'utf8');
+
+  const rule = (base.match(/\.cookies\s*\{[^}]*\}/) || [''])[0];
+  assert.match(rule, /position:\s*fixed/, 'плашка не закреплена на экране');
+  const cookiesZ = Number((rule.match(/z-index:\s*(\d+)/) || [])[1]);
+  const overlayZ = Number((base.match(/\.overlay\s*\{[^}]*z-index:\s*(\d+)/) || [])[1]);
+  assert.ok(cookiesZ > 0 && cookiesZ < overlayZ, 'плашка должна быть ниже оверлея: ' + cookiesZ + ' vs ' + overlayZ);
+  assert.match(base, /\.cookies\.is-open\s*\{[^}]*visibility:\s*visible/, 'плашка не показывается классом is-open');
+
+  // На телефоне плашка встаёт над нижним меню, кнопки — в палец
+  const mobileRule = (mobile.match(/\.cookies\s*\{[^}]*\}/) || [''])[0];
+  assert.match(mobileRule, /bottom:\s*calc\(\d+px \+ env\(safe-area-inset-bottom\)\)/, 'плашка накрыла нижнее меню');
+  assert.match(mobile, /\.cookies__actions \.btn \{[^}]*min-height:\s*44px/, 'кнопки плашки мелкие для пальца');
+});
+

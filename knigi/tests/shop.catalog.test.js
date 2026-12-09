@@ -175,3 +175,44 @@ test('каталог: сброс фильтров возвращает все к
   assert.deepStrictEqual(renderedIds(env).sort(), DATA.books.map((book) => book.id).sort());
 });
 
+// Модальное окно: открывается кликом по обложке или названию (data-open-book).
+// Тест появился после того, как общее открытие окна вынесли в openModal() —
+// им пользуются и карточка книги, и окно про куки.
+function createModalEnv() {
+  const nodes = {
+    '[data-modal]': [makeElement({ query: { '.modal__close': makeElement() } })],
+    '[data-modal-content]': [makeElement()],
+  };
+  return { env: createCatalogEnv(nodes), nodes };
+}
+
+test('карточка книги: клик открывает модальное окно с заголовком и ценой', () => {
+  const { env, nodes } = createModalEnv();
+  const book = DATA.books[0];
+  const trigger = makeElement({ dataset: { openBook: book.id } });
+  trigger.closest = (sel) => (sel === '[data-open-book]' ? trigger : null);
+
+  env.click(trigger);
+
+  const modal = nodes['[data-modal]'][0];
+  const content = nodes['[data-modal-content]'][0].innerHTML;
+
+  assert.ok(modal.classList.contains('is-open'), 'окно не открылось');
+  assert.strictEqual(modal.attrs['aria-hidden'], 'false', 'окно осталось скрытым');
+  assert.ok(content.includes('id="modal-title"'), 'нет заголовка окна');
+  assert.ok(content.includes(book.title), 'в окне нет названия книги');
+  assert.ok(content.includes('Сохранность'), 'в окне нет характеристик книги');
+  assert.ok(env.document.body.classList.contains('is-locked'), 'прокрутка не заблокирована');
+});
+
+test('карточка книги: неизвестный id не открывает окно и не роняет скрипт', () => {
+  const { env, nodes } = createModalEnv();
+  const trigger = makeElement({ dataset: { openBook: 'нет-такой-книги' } });
+  trigger.closest = (sel) => (sel === '[data-open-book]' ? trigger : null);
+
+  env.click(trigger);
+
+  assert.ok(!nodes['[data-modal]'][0].classList.contains('is-open'), 'окно открылось без книги');
+  assert.strictEqual(nodes['[data-modal-content]'][0].innerHTML, '', 'в окно попала пустая карточка');
+});
+

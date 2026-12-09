@@ -393,8 +393,8 @@ select { border-radius: var(--radius); }
 /* ---------- Подсказки при первом входе ---------- */
 
 /* Подсказка — облачко, которое выходит из нужного места страницы.
-   Слои: оверлей 60 → шторки 70 → бар 75 → меню 76 → модалка 80 →
-   подсказки 85 → тосты 90.
+   Слои: плашка про куки 58 → оверлей 60 → шторки 70 → бар 75 → меню 76 →
+   модалка 80 → подсказки 85 → тосты 90.
    Устройство: затемнение (spot) — это прозрачная рамка размером с нужный
    элемент; её огромная тень заливает всё вокруг, поэтому элемент остаётся
    «в вырезе». Облачко и стрелку к нему двигает shop.js по замеру элемента. */
@@ -476,6 +476,9 @@ select { border-radius: var(--radius); }
   gap: 8px;
   width: min(360px, calc(100% - 32px));
   transform: translateX(-50%);
+  /* Тосты — только сообщения: клики проходят сквозь них к кнопкам под ними
+     (например, к кнопкам плашки про куки) */
+  pointer-events: none;
 }
 
 .toast {
@@ -495,6 +498,52 @@ select { border-radius: var(--radius); }
 
 @keyframes toast-in { from { opacity: 0; transform: translateY(8px); } }
 @keyframes toast-out { to { opacity: 0; transform: translateY(8px); } }
+
+/* ---------- Плашка про куки ---------- */
+
+/* Прижата к низу экрана и показывается один раз (renderCookies в shop.js).
+   z-index 58 — ниже оверлея (60): открытая корзина затемняет и накрывает
+   плашку, но сама плашка лежит поверх содержимого и подвала страницы.
+   На телефоне она сдвигается над нижним меню — см. mobile.css. */
+.cookies {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 58;
+  padding: 14px 0;
+  background: var(--paper-2);
+  border-top: 1px solid var(--line);
+  box-shadow: 0 -12px 30px rgba(34, 27, 51, 0.1);
+  visibility: hidden;
+  transform: translateY(102%);
+  transition: transform 0.28s var(--ease), visibility 0.28s;
+}
+
+.cookies.is-open { visibility: visible; transform: none; }
+
+.cookies__inner { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 24px; }
+.cookies__text { flex: 1 1 320px; font-size: 12.5px; line-height: 1.55; color: var(--ink-soft); }
+.cookies__title { display: block; margin-bottom: 2px; font-size: 13px; color: var(--ink); }
+.cookies__actions { display: flex; gap: 8px; margin-left: auto; }
+/* Кнопки не мельче 40px: витрину открывают и с планшета */
+.cookies__actions .btn { min-height: 40px; white-space: nowrap; }
+
+/* Пока плашка висит, странице нужен запас снизу: иначе последняя строка
+   подвала закрыта плашкой навсегда. Класс ставит renderCookies(), высоту
+   плашки (она зависит от переноса текста) он же меряет в --cookies-h. */
+body.is-cookies-open { padding-bottom: calc(16px + var(--cookies-h, 92px)); }
+
+/* Низкий экран (телефон в ландшафте): плашка компактнее, но текст не прячем */
+@media (max-height: 480px) {
+  .cookies { padding: 8px 0; }
+  .cookies__text { font-size: 11.5px; line-height: 1.45; }
+}
+
+/* Переходы не нужны, если человек попросил уменьшить движение */
+@media (prefers-reduced-motion: reduce) {
+  .cookies { transition: none; }
+}
 
 /* ---------- Карточка книги в панели ---------- */
 

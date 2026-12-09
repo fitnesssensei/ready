@@ -455,8 +455,8 @@ select { border-radius: var(--radius); }
 /* ---------- Подсказки при первом входе ---------- */
 
 /* Подсказка — облачко, которое выходит из нужного места страницы.
-   Слои: оверлей 60 → шторки 70 → бар 75 → меню 76 → модалка 80 →
-   подсказки 85 → тосты 90.
+   Слои: плашка про куки 58 → оверлей 60 → шторки 70 → бар 75 → меню 76 →
+   модалка 80 → подсказки 85 → тосты 90.
    Устройство: затемнение (spot) — это прозрачная рамка размером с нужный
    элемент; её огромная тень заливает всё вокруг, поэтому элемент остаётся
    «в вырезе». Облачко и стрелку к нему двигает shop.js по замеру элемента. */
@@ -538,6 +538,9 @@ select { border-radius: var(--radius); }
   gap: 8px;
   width: min(360px, calc(100% - 32px));
   transform: translateX(-50%);
+  /* Тосты — только сообщения: клики проходят сквозь них к кнопкам под ними
+     (например, к кнопкам плашки про куки) */
+  pointer-events: none;
 }
 
 .toast {
@@ -557,6 +560,52 @@ select { border-radius: var(--radius); }
 
 @keyframes toast-in { from { opacity: 0; transform: translateY(8px); } }
 @keyframes toast-out { to { opacity: 0; transform: translateY(8px); } }
+
+/* ---------- Плашка про куки ---------- */
+
+/* Прижата к низу экрана и показывается один раз (renderCookies в shop.js).
+   z-index 58 — ниже оверлея (60): открытая корзина затемняет и накрывает
+   плашку, но сама плашка лежит поверх содержимого и подвала страницы.
+   На телефоне она сдвигается над нижним меню — см. mobile.css. */
+.cookies {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 58;
+  padding: 14px 0;
+  background: var(--paper-2);
+  border-top: 1px solid var(--line);
+  box-shadow: 0 -12px 30px rgba(34, 27, 51, 0.1);
+  visibility: hidden;
+  transform: translateY(102%);
+  transition: transform 0.28s var(--ease), visibility 0.28s;
+}
+
+.cookies.is-open { visibility: visible; transform: none; }
+
+.cookies__inner { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 24px; }
+.cookies__text { flex: 1 1 320px; font-size: 12.5px; line-height: 1.55; color: var(--ink-soft); }
+.cookies__title { display: block; margin-bottom: 2px; font-size: 13px; color: var(--ink); }
+.cookies__actions { display: flex; gap: 8px; margin-left: auto; }
+/* Кнопки не мельче 40px: витрину открывают и с планшета */
+.cookies__actions .btn { min-height: 40px; white-space: nowrap; }
+
+/* Пока плашка висит, странице нужен запас снизу: иначе последняя строка
+   подвала закрыта плашкой навсегда. Класс ставит renderCookies(), высоту
+   плашки (она зависит от переноса текста) он же меряет в --cookies-h. */
+body.is-cookies-open { padding-bottom: calc(16px + var(--cookies-h, 92px)); }
+
+/* Низкий экран (телефон в ландшафте): плашка компактнее, но текст не прячем */
+@media (max-height: 480px) {
+  .cookies { padding: 8px 0; }
+  .cookies__text { font-size: 11.5px; line-height: 1.45; }
+}
+
+/* Переходы не нужны, если человек попросил уменьшить движение */
+@media (prefers-reduced-motion: reduce) {
+  .cookies { transition: none; }
+}
 
 /* ---------- Карточка книги в панели ---------- */
 
@@ -1074,10 +1123,32 @@ section[id], footer[id] { scroll-margin-top: 90px; }
   <div class="drawer__foot" data-fav-foot></div>
 </aside>
 
-<div class="modal" data-modal role="dialog" aria-modal="true" aria-labelledby="book-detail-title" aria-hidden="true">
+<!-- Плашка согласия на куки — одна на обе версии страниц.
+     Показывается при первом входе и больше не появляется: после «Принять»
+     shop.js пишет флаг 'gory-knig:cookies:v1' в localStorage.
+     «Подробнее» открывает то же модальное окно, что и карточка книги,
+     и перечисляет ключи, которые сайт держит в браузере.
+     Прячет и показывает плашку renderCookies() в assets/js/shop.js;
+     на телефоне она встаёт над нижним меню (mobile.css). -->
+<div class="cookies" data-cookies role="region" aria-label="Файлы cookie" aria-hidden="true">
+  <div class="cookies__inner shell">
+    <p class="cookies__text">
+      <span class="cookies__title">Куки и память браузера</span>
+      Корзина, избранное и вход хранятся в этом браузере — иначе сайт не запомнит
+      ваш выбор. Рекламных и аналитических куки нет: на сервер уходит только заказ,
+      когда вы его оформляете.
+    </p>
+    <div class="cookies__actions">
+      <button class="btn btn--sm btn--primary" type="button" data-cookies-accept>Принять</button>
+      <button class="btn btn--sm btn--ghost" type="button" data-cookies-more>Подробнее</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" data-modal role="dialog" aria-modal="true" aria-labelledby="modal-title" aria-hidden="true">
   <div class="modal__scrim" data-close-modal></div>
   <div class="modal__panel">
-    <button class="icon-btn modal__close" type="button" data-close-modal aria-label="Закрыть карточку книги">
+    <button class="icon-btn modal__close" type="button" data-close-modal aria-label="Закрыть окно">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" stroke-linecap="round"/></svg>
     </button>
     <div data-modal-content></div>
@@ -1612,7 +1683,9 @@ window.GORY_KNIG_BOOKS = [
     // Флаг «подсказки при первом входе уже показали»
     hints: 'gory-knig:hints:v1',
     // Кто вошёл в профиль: имя и email. Пароль не храним никогда
-    user: 'gory-knig:user:v1'
+    user: 'gory-knig:user:v1',
+    // Флаг «плашку про куки уже закрыли»: показываем её один раз
+    cookies: 'gory-knig:cookies:v1'
   };
 
   var byId = {};
@@ -1701,11 +1774,14 @@ window.GORY_KNIG_BOOKS = [
     }
   }
 
+  // Возвращает true, если флаг удалось записать: в приватном режиме запоминать
+  // негде, и вызывающий должен честно сказать об этом (плашка вернётся).
   function writeFlag(key) {
     try {
       window.localStorage.setItem(key, '1');
+      return true;
     } catch (error) {
-      /* приватный режим — просто не запоминаем, окно покажется снова */
+      return false;  // приватный режим — просто не запоминаем
     }
   }
 
@@ -2000,6 +2076,7 @@ window.GORY_KNIG_BOOKS = [
     renderCart();
     renderFavorites();
     renderProfile();
+    renderCookies();
   }
 
 
@@ -2389,6 +2466,82 @@ window.GORY_KNIG_BOOKS = [
     toast('Вы вышли из профиля');
   }
 
+  /* ---------- Плашка про куки ---------- */
+
+  // Плашка живёт на обеих версиях страниц (shared/cookies.html).
+  // Показываем её, пока в localStorage нет флага согласия: закрыл — не мешаем.
+  function cookiesNode() {
+    return document.querySelector('[data-cookies]');
+  }
+
+  function renderCookies() {
+    var node = cookiesNode();
+    if (!node) return;
+    var accepted = readFlag(STORAGE.cookies);
+    node.classList.toggle('is-open', !accepted);
+    node.setAttribute('aria-hidden', String(accepted));
+
+    // Запас снизу для страницы: плашка висит поверх подвала, поэтому тело
+    // получает класс, а высоту плашки (она зависит от переноса текста) меряем
+    // по факту и отдаём в CSS переменной --cookies-h.
+    if (document.body && document.body.classList) {
+      document.body.classList.toggle('is-cookies-open', !accepted);
+    }
+    if (!accepted && document.body && document.body.style && document.body.style.setProperty) {
+      document.body.style.setProperty('--cookies-h', node.offsetHeight + 'px');
+    }
+  }
+
+  function acceptCookies() {
+    var node = cookiesNode();
+    // Фокус мог стоять на кнопке плашки: она сейчас уедет за экран,
+    // и без переноса фокуса Tab начнётся с начала страницы
+    var focusInside = Boolean(node && document.activeElement &&
+      typeof node.contains === 'function' && node.contains(document.activeElement));
+
+    if (!writeFlag(STORAGE.cookies)) {
+      // Приватный режим: запомнить выбор негде — говорим правду, плашка остаётся
+      toast('Не получилось запомнить выбор — плашка появится снова');
+      return;
+    }
+
+    if (focusInside) {
+      var logo = document.querySelector('.logo');
+      if (logo && typeof logo.focus === 'function') {
+        try { logo.focus({ preventScroll: true }); } catch (error) { logo.focus(); }
+      }
+    }
+
+    renderCookies();
+    toast('Хорошо, плашку больше не показываем');
+  }
+
+  // «Подробнее» — окно с перечнем того, что сайт держит в браузере.
+  // Рекламных и аналитических куки у витрины нет, поэтому список короткий
+  // и совпадает с ключами STORAGE: врать про «партнёров» не нужно.
+  // Про сервер сказано отдельно: каталог и заказы идут в /api/, но куки
+  // и localStorage к этому отношения не имеют.
+  function cookiesInfoMarkup() {
+    return '<h2 class="book-detail__title" id="modal-title">Куки и память браузера</h2>' +
+        '<p class="book-detail__desc">Сайт не ставит рекламных и аналитических куки. Всё, что ' +
+          'нужно для работы витрины, лежит в localStorage этого браузера. На сервер уходит ' +
+          'только оформленный заказ — имя, телефон и состав корзины, которые вы ввели сами.</p>' +
+        '<dl class="specs">' +
+          specMarkup('Корзина', 'gory-knig:cart:v1') +
+          specMarkup('Избранное', 'gory-knig:favs:v1') +
+          specMarkup('Вход', 'gory-knig:user:v1 — имя и почта, пароль не хранится') +
+          specMarkup('Подсказки', 'gory-knig:hints:v1 — что окно уже показали') +
+          specMarkup('Согласие', 'gory-knig:cookies:v1 — что плашку закрыли') +
+        '</dl>' +
+        '<p class="book-detail__note">' + icons.check +
+          'Очистка данных сайта в браузере стирает всё перечисленное: корзина, избранное ' +
+          'и вход начнутся заново.</p>';
+  }
+
+  function openCookiesInfo() {
+    openModal(cookiesInfoMarkup());
+  }
+
   /* ---------- Подробности о книге ---------- */
 
   function specMarkup(term, value) {
@@ -2405,7 +2558,7 @@ window.GORY_KNIG_BOOKS = [
             (book.tag ? '<span class="pill pill--accent">' + esc(book.tag) + '</span>' : '') +
             '<span class="pill">' + esc(book.category) + '</span>' +
           '</div>' +
-          '<h2 class="book-detail__title" id="book-detail-title">' + esc(book.title) + '</h2>' +
+          '<h2 class="book-detail__title" id="modal-title">' + esc(book.title) + '</h2>' +
           '<p class="book-detail__author">' + esc(book.author) + '</p>' +
           '<p class="book-detail__desc">' + esc(book.desc) + '</p>' +
           '<dl class="specs">' +
@@ -2856,15 +3009,16 @@ window.GORY_KNIG_BOOKS = [
     button.setAttribute('aria-expanded', String(open));
   }
 
-  function openBook(id) {
-    var book = byId[id];
+  // Общее открытие модалки: карточка книги и окно про куки пользуются одним
+  // окном разметки (shared/modal.html). Если модалки на странице нет — молчим.
+  function openModal(markup) {
     var modal = document.querySelector('[data-modal]');
     var content = document.querySelector('[data-modal-content]');
-    if (!book || !modal || !content) return;
+    if (!modal || !content) return;
 
     closePanels(true);
     state.lastFocus = document.activeElement;
-    content.innerHTML = bookDetailMarkup(book);
+    content.innerHTML = markup;
     modal.classList.add('is-open');
     modal.setAttribute('aria-hidden', 'false');
     lockBody();
@@ -2875,6 +3029,12 @@ window.GORY_KNIG_BOOKS = [
         try { closeBtn.focus({ preventScroll: true }); } catch (error) { closeBtn.focus(); }
       }, 140);
     }
+  }
+
+  function openBook(id) {
+    var book = byId[id];
+    if (!book) return;
+    openModal(bookDetailMarkup(book));
   }
 
   function closeBookModal() {
@@ -3115,6 +3275,12 @@ window.GORY_KNIG_BOOKS = [
     }
 
     if (target.closest('[data-profile-logout]')) { logoutProfile(); return; }
+
+    // Плашка про куки: «Принять» запоминает согласие, «Подробнее» открывает
+    // окно с перечнем того, что сайт держит в браузере
+    if (target.closest('[data-cookies-accept]')) { acceptCookies(); return; }
+
+    if (target.closest('[data-cookies-more]')) { openCookiesInfo(); return; }
 
     action = target.closest('[data-close-modal]');
     if (action) { closeBookModal(); return; }

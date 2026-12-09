@@ -284,6 +284,30 @@ section[id], footer[id] { scroll-margin-top: 132px; }
 .cart-item__price { grid-column: 2; font-size: 12.5px; }
 .toast-stack { bottom: calc(76px + env(safe-area-inset-bottom)); }
 
+/* ---------- Плашка про куки ---------- */
+
+/* Встаёт над нижним меню, а не поверх него: бар остаётся видимым и рабочим.
+   Кнопки растянуты на всю ширину и не меньше 44px — иначе в них не попасть. */
+.cookies { bottom: calc(62px + env(safe-area-inset-bottom)); padding: 10px 0 12px; }
+.cookies__text { flex: 1 1 100%; font-size: 12px; }
+.cookies__actions { width: 100%; margin-left: 0; }
+.cookies__actions .btn { flex: 1; min-height: 44px; }
+
+/* Запас снизу: высота бара + высота плашки (её меряет renderCookies
+   в --cookies-h), иначе низ страницы закрыт плашкой */
+body.is-cookies-open {
+  padding-bottom: calc(74px + var(--cookies-h, 150px) + env(safe-area-inset-bottom));
+}
+
+/* Низкий экран (телефон в ландшафте): плашка компактнее, но текст не прячем.
+   Правило обязано стоять ЗДЕСЬ, после .cookies этого файла: в base.css оно
+   проигрывает по порядку — font-size из mobile.css перебивает компактный. */
+@media (max-height: 480px) {
+  .cookies { padding: 8px 0; }
+  .cookies__text { font-size: 11.5px; line-height: 1.45; }
+  .cookies__title { font-size: 12px; }
+}
+
 /* ---------- Нижнее меню ---------- */
 
 /* Полоса из четырёх кнопок, закреплённая внизу экрана.
