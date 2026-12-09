@@ -178,6 +178,21 @@ section[id], footer[id] { scroll-margin-top: 132px; }
   padding-bottom: calc(62px + env(safe-area-inset-bottom));
 }
 
+/* Вход и регистрация — тоже на весь экран: в половинной шторке форма
+   не влезает вместе с клавиатурой. Нижнее меню (z-index 75) остаётся
+   поверх, поэтому у прокручиваемого тела шторки отступ под его высоту. */
+.drawer[data-panel="profile"] {
+  top: 0;
+  bottom: 0;
+  height: 100%;
+  max-height: none;
+  border-radius: 0;
+}
+
+.drawer[data-panel="profile"] .drawer__body {
+  padding-bottom: calc(62px + env(safe-area-inset-bottom));
+}
+
 /* Меню разделов открывается на весь экран: панель занимает всю площадь
    устройства, поэтому список разделов и жанров не упирается в узкую колонку.
    Выезжает по-прежнему справа — из-под кнопки «три полоски».
@@ -288,8 +303,8 @@ section[id], footer[id] { scroll-margin-top: 132px; }
   border-top: 1px solid var(--line);
 }
 
-/* Кнопка бара: иконка над подписью. «Избранные» и «Корзина» открывают
-   шторки, «Профиль» — заглушка без действий. */
+/* Кнопка бара: иконка над подписью. «Избранные», «Корзина» и «Профиль»
+   открывают свои шторки: избранное, корзину и вход с регистрацией. */
 .tabbar__item {
   position: relative;
   display: grid;
@@ -358,3 +373,13 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
   .price { font-size: 1.15rem; }
   .add-btn { order: 0; margin-top: 0; width: auto; justify-content: flex-start; padding: 6px 9px; font-size: 11.5px; }
 }
+
+/* ---------- Подсказки при первом входе ---------- */
+
+/* На телефоне облачко чуть компактнее, а кнопки крупнее — целиться пальцем
+   проще. Положение (над или под подсвеченным местом) считает shop.js. */
+.hints__bubble { padding: 16px 16px 14px; }
+.hints__title { font-size: 1.15rem; }
+.hints__text { font-size: 0.95rem; }
+.hints__actions .btn { min-height: 44px; }
+

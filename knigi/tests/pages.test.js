@@ -99,6 +99,8 @@ test('мобильная: бургер-меню с разделами и жан�
   ['Новинки', 'Рубрики', 'Авторы', 'Уценённые книги', 'Скупка', 'Вход'].forEach((label) => {
     assert.ok(menu.includes(label), 'в меню нет пункта «' + label + '»');
   });
+  // «Вход» — не заглушка: открывает ту же шторку, что «Профиль» в нижнем меню
+  assert.ok(menu.includes('data-open-panel="profile"'), '«Вход» в меню не открывает шторку профиля');
   assert.ok(!menu.includes('Бэстселлеры'), 'остался старый пункт «Бэстселлеры»');
   assert.ok(!menu.includes('Новые книги'), 'остался старый пункт «Новые книги»');
   assert.ok(!menu.includes('href='), 'пункты меню пока пустые — ссылок быть не должно');
@@ -196,14 +198,39 @@ test('мобильная: нижнее меню оживлено, в насто�
   const labels = Array.from(mobile.matchAll(/class="tabbar__label">([^<]+)</g), (m) => m[1]);
   assert.deepStrictEqual(labels, ['Главная', 'Избранные', 'Корзина', 'Профиль'], 'подписи кнопок не совпадают');
 
-  // «Профиль» пока заглушка: действий в баре ровно два — избранное и корзина
+  // Действия в баре: избранное, корзина и профиль — других кнопок с панелями нет.
+  // Порядок важен: «Главная» — ссылка, дальше три шторки в порядке подписей.
   const barStart = mobile.indexOf('<nav class="tabbar"');
   const bar = mobile.slice(barStart, mobile.indexOf('</nav>', barStart));
-  const actions = bar.match(/data-open-panel="/g) || [];
-  assert.strictEqual(actions.length, 2, 'действия должны быть только у «Избранные» и «Корзина»');
+  const actions = Array.from(bar.matchAll(/data-open-panel="([^"]+)"/g), (m) => m[1]);
+  assert.deepStrictEqual(actions, ['favorites', 'cart', 'profile'], 'неверный набор действий в баре');
+  // Подпись «Профиля» обновляет renderProfile(): после входа туда попадает имя
+  assert.ok(bar.includes('data-profile-label'), 'у «Профиля» нет подписи для скринридера');
 
   // В настольной версии нижнего меню быть не должно
   assert.ok(!desktop.includes('class="tabbar"'), 'нижнее меню попало в настольную версию');
+});
+
+test('мобильная: шторка входа и регистрации подключена, в настольной её нет', () => {
+  const mobile = pageHtml('mobile.html');
+  const desktop = pageHtml('desktop.html');
+
+  // Панель одна на страницу: openPanel берёт первую, вторая «молчала» бы
+  assert.strictEqual(mobile.split('data-panel="profile"').length - 1, 1, 'шторка профиля должна быть одна');
+  assert.ok(mobile.includes('data-profile-body'), 'у шторки нет тела для формы');
+  assert.ok(mobile.includes('aria-label="Вход и регистрация"'), 'у шторки нет подписи для скринридера');
+  assert.ok(mobile.includes('data-close-panel'), 'из шторки нельзя выйти кнопкой закрытия');
+
+  // Обе точки входа ведут в одну шторку: кнопка бара и пункт меню
+  assert.strictEqual(
+    (mobile.match(/data-open-panel="profile"/g) || []).length,
+    2,
+    'вход в профиль должен быть из нижнего меню и из меню разделов'
+  );
+
+  // На настольной версии кнопки входа нет — и шторка не нужна
+  assert.ok(!desktop.includes('data-panel="profile"'), 'шторка профиля попала в настольную версию');
+  assert.ok(!desktop.includes('data-open-panel="profile"'), 'в настольной появился вход в профиль');
 });
 
 test('мобильная: нижнее меню не перекрывает контент и тосты', () => {
@@ -444,5 +471,64 @@ test('обе версии: каждая кнопка панели связана
     const orphans = [...openers].filter((name) => !panels.has(name));
     assert.deepStrictEqual(orphans, [], page + ': кнопки без панелей: ' + orphans.join(', '));
   }
+});
+
+test('обе версии: облачко подсказок подключено и полно', () => {
+  // Подсказки одни на обе версии (shared/hints.html): затемнение, подсветка,
+  // облачко со стрелкой и кнопками. Тексты шагов и адреса целей — в shop.js.
+  for (const page of ['desktop.html', 'mobile.html']) {
+    const html = pageHtml(page);
+
+    assert.ok(html.includes('data-hints'), page + ': нет подсказок');
+    assert.ok(html.includes('data-hints-scrim') || html.includes('data-close-hints'), page + ': нет затемнения подсказок');
+    assert.ok(html.includes('data-hints-spot'), page + ': нет подсветки элемента');
+    assert.ok(html.includes('data-hints-bubble'), page + ': нет облачка');
+    assert.ok(html.includes('data-hints-arrow'), page + ': нет стрелки облачка');
+    assert.ok(html.includes('role="dialog"'), page + ': облачко без role="dialog"');
+    assert.ok(html.includes('aria-labelledby="hints-title"'), page + ': заголовок облачка не связан');
+    assert.ok(html.includes('id="hints-title"'), page + ': нет заголовка подсказок');
+    assert.ok(html.includes('data-hints-counter'), page + ': нет счётчика шага');
+    assert.ok(html.includes('data-hints-text'), page + ': нет текста шага');
+    assert.ok(html.includes('data-hints-dots'), page + ': нет точек-индикаторов');
+    assert.ok(html.includes('data-hints-next'), page + ': нет кнопки «Дальше»');
+    assert.ok(html.includes('data-hints-skip'), page + ': нет кнопки «Пропустить»');
+  }
+});
+
+test('обе версии: окно подсказок лежит поверх панелей, но ниже тостов', () => {
+  // Слои: оверлей 60 → шторки 70 → нижний бар 75 → меню 76 → модалка 80 →
+  // подсказки 85 → тосты 90. Если подсказки уйдут под шторку, их не увидят.
+  const base = fs.readFileSync(path.join(ROOT, 'assets/css/base.css'), 'utf8');
+  const rule = (base.match(/\.hints\s*\{[^}]*\}/) || [''])[0];
+  const zIndex = Number((rule.match(/z-index:\s*(\d+)/) || [])[1]);
+
+  assert.ok(zIndex > 80, 'подсказки должны быть выше модалки (80), сейчас ' + zIndex);
+  assert.ok(zIndex < 90, 'подсказки не должны перекрывать тосты (90), сейчас ' + zIndex);
+  assert.match(rule, /position:\s*fixed/, 'окно подсказок не фиксировано на экране');
+});
+
+test('обе версии: подсказки — облачко с подсветкой, без окна по центру', () => {
+  // Подсказка привязана к месту: затемнение с «вырезом» (spot) и облачко
+  // со стрелкой. Окна по центру экрана (hints__panel) быть не должно.
+  const base = fs.readFileSync(path.join(ROOT, 'assets/css/base.css'), 'utf8');
+
+  const spot = (base.match(/\.hints__spot\s*\{[^}]*\}/) || [''])[0];
+  assert.match(spot, /box-shadow:\s*0 0 0 9999px/, 'затемнение не вырезает элемент');
+  assert.match(spot, /outline:\s*2px solid var\(--violet\)/, 'элемент не обведён рамкой');
+
+  const bubble = (base.match(/\.hints__bubble\s*\{[^}]*\}/) || [''])[0];
+  assert.match(bubble, /position:\s*absolute/, 'облачко не позиционируется у элемента');
+  assert.match(bubble, /width:\s*min\(320px/, 'у облачка нет ограничения ширины');
+
+  assert.match(base, /\.hints__arrow\s*\{[^}]*rotate\(45deg\)/, 'у облачка нет стрелки');
+  assert.ok(!base.includes('.hints__panel'), 'в base.css осталось окно по центру .hints__panel');
+});
+
+test('мобильная: в облачке подсказок крупные кнопки', () => {
+  // На телефоне кнопки облачка — не меньше 44px, иначе в них трудно попасть
+  const css = fs.readFileSync(path.join(ROOT, 'assets/css/mobile.css'), 'utf8');
+
+  assert.match(css, /\.hints__actions \.btn \{[^}]*min-height:\s*44px/, 'кнопки облачка мелкие для пальца');
+  assert.match(css, /\.hints__bubble \{[^}]*padding/, 'на телефоне не заданы отступы облачка');
 });
 

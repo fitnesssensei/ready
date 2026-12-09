@@ -1,0 +1,26 @@
+<!-- Подсказки при первом входе: облачка, которые выходят из нужных мест страницы.
+     Показываются один раз — после закрытия shop.js ставит флаг
+     'gory-knig:hints:v1' в localStorage и больше окно не открывает.
+     Как устроено: затемнение (hints__spot) с «вырезом» подсвечивает элемент,
+     к которому привязан шаг, облачко (hints__bubble) ставится рядом с ним,
+     а стрелка (hints__arrow) смотрит на элемент. Позиции считает shop.js
+     по getBoundingClientRect — в разметке их нет. Тексты шагов и адреса
+     элементов лежат в shop.js: они разные для мобильной и настольной версий.
+     Общая для обеих версий страниц. -->
+<div class="hints" data-hints aria-hidden="true">
+  <div class="hints__scrim" data-close-hints></div>
+  <div class="hints__spot" data-hints-spot aria-hidden="true"></div>
+  <div class="hints__bubble" data-hints-bubble role="dialog" aria-labelledby="hints-title">
+    <p class="eyebrow hints__eyebrow" data-hints-counter>Шаг 1 из 4</p>
+    <h2 class="hints__title" id="hints-title" data-hints-title>Карточка книги</h2>
+    <p class="hints__text" data-hints-text></p>
+    <!-- Точки-индикаторы рисует JS: одна на шаг -->
+    <div class="hints__dots" data-hints-dots aria-hidden="true"></div>
+    <div class="hints__actions">
+      <button class="btn btn--sm btn--ghost" type="button" data-hints-skip>Пропустить</button>
+      <button class="btn btn--sm btn--primary" type="button" data-hints-next>Дальше</button>
+    </div>
+    <!-- Хвостик облачка: JS ставит его под центр подсвеченного элемента -->
+    <span class="hints__arrow" data-hints-arrow aria-hidden="true"></span>
+  </div>
+</div>

@@ -149,15 +149,30 @@ test('нижнее меню: «Корзина» открывает панель 
   assert.ok(overlay.classList.contains('is-open'), 'оверлей не показан');
 });
 
-test('нижнее меню: «Профиль» пока ничего не открывает', () => {
-  const { env, favorites, cart } = createTabbarEnv();
-  // Заглушка: у кнопки нет data-open-panel, поэтому onClick её не обрабатывает
-  const stub = makeElement();
-  stub.closest = () => null;
+test('нижнее меню: «Профиль» открывает шторку входа и регистрации', () => {
+  const profile = makeElement();
+  const overlay = makeElement();
+  const body = makeElement();
+  const env = createSandbox({
+    nodes: {
+      '[data-panel="profile"]': [profile],
+      '[data-overlay]': [overlay],
+      '[data-profile-body]': [body],
+      '[data-profile-label]': [makeElement({ attrs: { 'aria-label': 'Профиль' } })],
+      '[data-cart-count]': [makeElement()],
+      '[data-fav-count]': [makeElement()],
+      '[data-toasts]': [makeElement()],
+    },
+  });
 
-  env.click(stub);
+  env.click(tabButton('profile'));
 
-  assert.ok(!favorites.classList.contains('is-open'), 'заглушка открыла избранное');
-  assert.ok(!cart.classList.contains('is-open'), 'заглушка открыла корзину');
+  assert.ok(profile.classList.contains('is-open'), 'шторка входа не открылась');
+  assert.strictEqual(profile.attrs['aria-hidden'], 'false', 'шторка осталась скрытой для скринридера');
+  assert.ok(overlay.classList.contains('is-open'), 'оверлей не показан');
+  assert.ok(env.document.body.classList.contains('is-locked'), 'прокрутка не заблокирована');
+  // Содержимое собирает renderProfile(): по умолчанию открыта вкладка «Вход»
+  assert.ok(body.innerHTML.includes('data-profile-form="login"'), 'в шторке нет формы входа');
+  assert.ok(body.innerHTML.includes('data-profile-tab="register"'), 'нет переключателя на регистрацию');
 });
 

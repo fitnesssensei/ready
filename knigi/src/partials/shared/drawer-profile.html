@@ -1,0 +1,14 @@
+<!-- Вход и регистрация — одна шторка на два действия.
+     Открывается кнопкой «Профиль» в нижнем меню и пунктом «Вход» в меню разделов:
+     у обеих кнопок атрибут data-open-panel со значением profile. Содержимое
+     (вкладки «Вход» / «Регистрация», поля, приветствие после входа) собирает
+     renderProfile() в assets/js/shop.js — по той же схеме, что корзина и избранное. -->
+<aside class="drawer" data-panel="profile" role="dialog" aria-modal="true" aria-label="Вход и регистрация" aria-hidden="true">
+  <div class="drawer__head">
+    <h2 class="drawer__title">Вход и регистрация</h2>
+    <button class="icon-btn" type="button" data-close-panel aria-label="Закрыть вход и регистрацию">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+  <div class="drawer__body" data-profile-body></div>
+</aside>

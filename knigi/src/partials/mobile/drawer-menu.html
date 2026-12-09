@@ -22,7 +22,10 @@
       <button type="button">Авторы</button>
       <button type="button">Уценённые книги</button>
       <button type="button">Скупка</button>
-      <button type="button">Вход</button>
+      <!-- «Вход» открывает ту же шторку, что и «Профиль» в нижнем меню.
+           Значение атрибута в комментарии не повторяем: pages.test.js считает
+           вхождения этого атрибута в разметке страницы. -->
+      <button type="button" data-open-panel="profile">Вход</button>
     </nav>
   </div>
 </aside>
