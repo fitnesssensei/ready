@@ -1,24 +1,55 @@
 # ============================================================================
 # Пример конфига nginx для проекта ready: витрина «Горы книг» + админка Django.
 #
-# Это ОБРАЗЕЦ, а не действующий конфиг: на сервере сейчас статика отдаётся
-# иначе, и реальный файл нужно сверить (`nginx -T`, `ss -ltnp`) перед правкой.
+# Это ОБРАЗЕЦ, а не действующий конфиг. Факты с прода (проверено 2026-12-10):
+#   * сайт на https://v3144166.hosted-by-vdsina.ru, сертификат Let's Encrypt
+#     управляется certbot (таймер автопродления активен);
+#   * 80-й порт — только редирект на https (плюс ловушка для обращений по IP);
+#   * Django слушает unix-сокет /home/semen/ready/ready.sock (не 127.0.0.1:8000);
+#   * сейчас ВЕСЬ путь идёт в Django (`location /`), витрину отдаёт FileResponse,
+#     а gzip_proxied не задан — то есть HTML витрины уходит на клиент без сжатия.
+#     Поэтому ниже добавлен gzip_proxied any; альтернатива — отдавать страницы
+#     витрины напрямую из knigi/dist (location = /index.html и т.д.).
+#
+# Перед правкой на сервере: `nginx -T` и `ss -ltnp`, затем сравнить с этим файлом.
 # Порядок применения и откат — planKnigi.md §11.
 #
 # Логика: страницы витрины (собранные в knigi/dist) отдаёт сам nginx,
 # а /admin/, /shop/, /api/ уходят в gunicorn (Django).
 # ============================================================================
 
+# ── HTTP: только редирект на HTTPS ──────────────────────────────────────────
 server {
     listen 80;
     listen [::]:80;
     server_name example.com www.example.com;   # ← заменить на реальный домен
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name example.com www.example.com;   # ← заменить на реальный домен
+
+    # Сертификат Let's Encrypt: эти строки certbot вписывает сам
+    ssl_certificate /etc/letsencrypt/live/example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/example.com/privkey.pem;
+    include /etc/letsencrypt/options-ssl-nginx.conf;
+    ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
 
     # Собранная витрина: HTML со встроенными CSS, JS и шрифтами
     root /home/semen/ready/knigi/dist;
     index index.html;
 
     client_max_body_size 12m;   # фото книг из админки
+
+    # Сжатие: gzip_proxied обязателен, если HTML витрины отдаёт Django,
+    # а не этот блок (иначе ответы из gunicorn уходят несжатыми)
+    gzip on;
+    gzip_comp_level 5;
+    gzip_min_length 1024;
+    gzip_proxied any;
+    gzip_types text/plain text/css application/json application/javascript text/xml application/xml text/javascript;
 
     # ── Витрина ─────────────────────────────────────────────────────────────
     location = / {
@@ -61,7 +92,7 @@ server {
 
     # ── Django: админка, демо-страницы магазина, JSON API ───────────────────
     location /admin/ {
-        proxy_pass http://127.0.0.1:8000;
+        proxy_pass http://unix:/home/semen/ready/ready.sock;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -69,7 +100,7 @@ server {
     }
 
     location /shop/ {
-        proxy_pass http://127.0.0.1:8000;
+        proxy_pass http://unix:/home/semen/ready/ready.sock;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -77,7 +108,7 @@ server {
     }
 
     location /api/ {
-        proxy_pass http://127.0.0.1:8000;
+        proxy_pass http://unix:/home/semen/ready/ready.sock;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -87,12 +118,12 @@ server {
     }
 
     location = /robots.txt {
-        proxy_pass http://127.0.0.1:8000;
+        proxy_pass http://unix:/home/semen/ready/ready.sock;
         proxy_set_header Host $host;
     }
 
     location = /sitemap.xml {
-        proxy_pass http://127.0.0.1:8000;
+        proxy_pass http://unix:/home/semen/ready/ready.sock;
         proxy_set_header Host $host;
     }
 }

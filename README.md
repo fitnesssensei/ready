@@ -80,18 +80,34 @@ ready/
 SECRET_KEY=your-secret-key-here
 DEBUG=True
 ALLOWED_HOSTS=localhost,127.0.0.1
+CSRF_TRUSTED_ORIGINS=
 DB_NAME=shop_admin_db
 DB_USER=postgres
 DB_PASSWORD=your_password_here
 DB_HOST=localhost
 DB_PORT=5432
+MEDIA_BASE_URL=/media/
+SHOWCASE_DIST_DIR=knigi/dist
+SHOWCASE_MAX_AGE=0
+STOREFRONT_PAGE_SIZE=24
+STOREFRONT_MAX_PAGE_SIZE=60
+STOREFRONT_CACHE_TTL=300
+STOREFRONT_ORDER_RATE_LIMIT=5
 # Ozon API сейчас отключён
 # OZON_SHOP_ID=your_ozon_shop_id_here
 ```
 
+Полный список с пояснениями — в `.env.example`. На проде дополнительно заданы
+`CSRF_TRUSTED_ORIGINS=https://…` и `MEDIA_BASE_URL=https://…/media/`.
+
 ## Важные настройки из `shop_admin/settings.py`
 
 - PostgreSQL используется по умолчанию.
+- `SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')` — nginx
+  терминирует TLS и передаёт схему этим заголовком; без настройки Django
+  считает запрос http и ломает CSRF и абсолютные ссылки.
+- `ALLOWED_HOSTS` без переменной окружения пускает только `localhost,127.0.0.1`
+  (никакого `*`): на проде список доменов задан в `.env`.
 - `LANGUAGE_CODE = 'ru-ru'`
 - `TIME_ZONE = 'Europe/Moscow'`
 - `MEDIA_ROOT = BASE_DIR / 'media'`

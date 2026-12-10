@@ -8,9 +8,14 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # ──────────────────────────────────────────────
 SECRET_KEY = config('SECRET_KEY')
 DEBUG = config('DEBUG', default=False, cast=bool)
-#ALLOWED_HOSTS = config('ALLOWED_HOSTS', default='localhost,127.0.0.1', cast=Csv())
-ALLOWED_HOSTS = config('ALLOWED_HOSTS', default='*', cast=Csv())
+# Явный список обязателен: без переменной окружения пускаем только локальные
+# адреса. На проде ALLOWED_HOSTS задан в .env (домен + IP сервера).
+ALLOWED_HOSTS = config('ALLOWED_HOSTS', default='localhost,127.0.0.1', cast=Csv())
 CSRF_TRUSTED_ORIGINS = config('CSRF_TRUSTED_ORIGINS', default='', cast=Csv())
+
+# nginx терминирует TLS и передаёт схему в X-Forwarded-Proto. Без этой строки
+# Django считает запрос http и ломает CSRF-проверку и абсолютные ссылки.
+SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 
 # ──────────────────────────────────────────────
 # Applications
