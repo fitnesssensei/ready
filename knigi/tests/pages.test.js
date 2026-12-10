@@ -586,3 +586,50 @@ test('обе версии: плашка про куки ниже оверлея,
   assert.match(mobile, /\.cookies__actions \.btn \{[^}]*min-height:\s*44px/, 'кнопки плашки мелкие для пальца');
 });
 
+
+test('каталог: страницы берут данные из API, демо-каталога в сборке нет', () => {
+  // Витрина не должна показывать вымышленные лоты: данные каталога приходят
+  // из /api/books/, а фикстура живёт только в tests/ и в сборку не попадает
+  for (const page of PAGES) {
+    const html = pageHtml(page);
+    assert.ok(!html.includes('assets/js/data.js'), page + ': подключён демо-каталог data.js');
+  }
+
+  for (const page of ['desktop.html', 'mobile.html']) {
+    const html = pageHtml(page);
+    assert.ok(html.includes('assets/js/api.js'), page + ': нет подключения api.js');
+  }
+
+  assert.ok(
+    !fs.existsSync(path.join(ROOT, 'assets/js/data.js')),
+    'в assets/js остался демо-каталог data.js — он попадёт в сборку'
+  );
+  assert.ok(
+    fs.existsSync(path.join(ROOT, 'tests/fixtures/catalog.js')),
+    'пропала фикстура каталога tests/fixtures/catalog.js'
+  );
+});
+
+
+test('первый экран: настольный hero без вымышленных книг и без мёртвых правил', () => {
+  // Раньше справа от текста стояли три декоративные обложки с названиями
+  // вымышленных лотов — на пустой витрине они выглядели как товары
+  const hero = fs.readFileSync(path.join(SRC, 'partials', 'desktop', 'hero.html'), 'utf8');
+
+  assert.ok(!hero.includes('hero__covers'), 'в hero вернулись декоративные обложки');
+  assert.ok(!hero.includes('cover__title'), 'в hero остались подписи книг');
+  ['Онегин', 'Мёртвые души', 'Тихий Дон'].forEach((title) => {
+    assert.ok(!hero.includes(title), 'в hero осталась книга: ' + title);
+  });
+
+  // Стили под эти обложки больше не нужны ни одной версии
+  for (const file of ['desktop.css', 'mobile.css', 'base.css']) {
+    const css = fs.readFileSync(path.join(ROOT, 'assets/css', file), 'utf8');
+    assert.ok(!css.includes('hero__covers'), file + ': осталось мёртвое правило .hero__covers');
+  }
+
+  // Карточки каталога по-прежнему рисуют обложку типографикой
+  const shop = fs.readFileSync(path.join(ROOT, 'assets/js/shop.js'), 'utf8');
+  assert.ok(shop.includes('cover__title'), 'пропала типографская обложка в карточке');
+});
+

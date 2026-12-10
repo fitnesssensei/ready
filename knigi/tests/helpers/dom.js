@@ -10,7 +10,9 @@ const path = require('path');
 const vm = require('vm');
 
 const ROOT = path.join(__dirname, '..', '..');
-const DATA_JS = path.join(ROOT, 'assets/js/data.js');
+// Фикстура каталога: вымышленные лоты только для тестов. На витрину они не
+// попадают — страницы берут каталог из /api/books/ (assets/js/api.js).
+const DATA_JS = path.join(ROOT, 'tests/fixtures/catalog.js');
 const SHOP_JS = path.join(ROOT, 'assets/js/shop.js');
 
 // Элемент с минимальным набором свойств DOM
@@ -84,7 +86,7 @@ function createTimers() {
 }
 
 
-// Окружение страницы: document/window/localStorage/таймеры + загрузка data.js и shop.js
+// Окружение страницы: document/window/localStorage/таймеры + загрузка фикстуры каталога и shop.js
 function createSandbox(options = {}) {
   const nodes = options.nodes || {};      // selector -> массив элементов
   const singles = options.singles || {};  // selector -> элемент (приоритетнее nodes)
@@ -149,7 +151,11 @@ function createSandbox(options = {}) {
     console: { log() {}, warn() {}, error: (...args) => console.error(...args) },
   };
 
-  vm.runInNewContext(fs.readFileSync(DATA_JS, 'utf8'), sandbox, { filename: 'data.js' });
+  // Фикстуру каталога можно не подгружать (options.catalog === false):
+  // так проверяется пустая витрина, когда книг ещё нет
+  if (options.catalog !== false) {
+    vm.runInNewContext(fs.readFileSync(DATA_JS, 'utf8'), sandbox, { filename: 'catalog.js' });
+  }
   vm.runInNewContext(fs.readFileSync(SHOP_JS, 'utf8'), sandbox, { filename: 'shop.js' });
 
   return {
@@ -171,12 +177,13 @@ function createSandbox(options = {}) {
   };
 }
 
-// Данные каталога (assets/js/data.js) — для расчёта ожидаемых результатов в тестах.
+// Данные фикстуры каталога (tests/fixtures/catalog.js) — для расчёта ожидаемых
+// результатов в тестах.
 // Копируем через JSON, чтобы объекты и массивы принадлежали хостовому realm
 // (иначе deepStrictEqual ругается на разные прототипы массивов из vm).
 function loadData() {
   const holder = {};
-  vm.runInNewContext(fs.readFileSync(DATA_JS, 'utf8'), { window: holder }, { filename: 'data.js' });
+  vm.runInNewContext(fs.readFileSync(DATA_JS, 'utf8'), { window: holder }, { filename: 'catalog.js' });
   const copy = (value) => JSON.parse(JSON.stringify(value || []));
   return {
     books: copy(holder.GORY_KNIG_BOOKS),

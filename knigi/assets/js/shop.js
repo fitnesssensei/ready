@@ -7,15 +7,17 @@
 (function () {
   'use strict';
 
+  // Каталог приходит только из Django (/api/books/): встроенного демо-каталога
+  // в сборке нет — пустая витрина честнее вымышленных лотов. Массивы ниже может
+  // заполнить страница: так тесты и seed_demo_books подают свои данные.
   var books = window.GORY_KNIG_BOOKS || [];
   var categories = window.GORY_KNIG_CATEGORIES || [];
   var conditions = window.GORY_KNIG_CONDITIONS || [];
-  // Слой обмена с Django (/api/). Если его нет (страница открыта с диска) —
-  // витрина работает на демо-каталоге, как раньше.
   var api = window.GORY_KNIG_API || null;
   var PAGE_LIMIT = 60;  // столько же, сколько максимум на сервере
   var catalogMeta = { count: 0, page: 1, pages: 1 };
-  var dataSource = 'demo';  // 'demo' — data.js, 'api' — каталог из БД
+  // 'api' — каталог из БД, 'local' — данные передала страница, 'offline' — API не ответил
+  var dataSource = books.length ? 'local' : (api ? 'api' : 'offline');
   var PRICE_MIN = 5000;
   var PRICE_MAX = 150000;
   var STORAGE = {
@@ -284,9 +286,10 @@
   }
 
   function renderCatalogStatus(shown) {
-    if (dataSource !== 'api') {
-      showCatalogNotice('');
-    } else if (catalogMeta.count > shown) {
+    if (dataSource === 'offline') {
+      // Каталог не ответил: витрина остаётся пустой — вымышленных лотов в сборке нет
+      showCatalogNotice('Каталог временно недоступен — загляните позже.');
+    } else if (dataSource === 'api' && catalogMeta.count > shown) {
       showCatalogNotice('Показано ' + shown + ' из ' + catalogMeta.count + ' — уточните фильтры или нажмите «Показать ещё».');
     } else {
       showCatalogNotice('');
@@ -312,12 +315,11 @@
         showCatalogNotice('Не удалось загрузить ещё книги. Проверьте связь и попробуйте снова.');
         return;
       }
-      // API недоступен: возвращаемся к демо-каталогу, чтобы страница не была пустой
-      dataSource = 'demo';
+      // API не ответил: витрина остаётся пустой, подставлять вымышленные лоты нельзя
+      dataSource = 'offline';
       catalogMeta = { count: 0, page: 1, pages: 1 };
-      setBooks(window.GORY_KNIG_BOOKS || []);
+      setBooks([]);
       renderAll();
-      showCatalogNotice('Каталог временно недоступен — показан демонстрационный список.');
     });
   }
 
@@ -332,6 +334,22 @@
 
   /* ---------- Отрисовка каталога ---------- */
 
+  // Пустая сетка: либо книг ещё нет (каталог не наполнен), либо фильтры ничего не нашли
+  function emptyCatalogMarkup() {
+    if (!books.length) {
+      return '<div class="empty" style="grid-column:1/-1">' +
+          '<p class="empty__title">Каталог пополняется</p>' +
+          '<p class="small">Книги появятся здесь, как только их опубликуют.</p>' +
+        '</div>';
+    }
+    return '<div class="empty" style="grid-column:1/-1">' +
+        '<p class="empty__title">Ничего не нашлось</p>' +
+        '<p class="small">Попробуйте изменить запрос или сбросить фильтры — в каталоге ' +
+          books.length + ' ' + booksWord(books.length) + '.</p>' +
+        '<button class="btn btn--ghost btn--sm" type="button" data-reset-filters>Сбросить фильтры</button>' +
+      '</div>';
+  }
+
   function renderCatalog() {
     var grid = document.querySelector('[data-catalog]');
     if (!grid) return;
@@ -339,12 +357,7 @@
 
     grid.innerHTML = list.length
       ? list.map(cardMarkup).join('')
-      : '<div class="empty" style="grid-column:1/-1">' +
-          '<p class="empty__title">Ничего не нашлось</p>' +
-          '<p class="small">Попробуйте изменить запрос или сбросить фильтры — в каталоге ' +
-            books.length + ' ' + booksWord(books.length) + '.</p>' +
-          '<button class="btn btn--ghost btn--sm" type="button" data-reset-filters>Сбросить фильтры</button>' +
-        '</div>';
+      : emptyCatalogMarkup();
 
     document.querySelectorAll('[data-count]').forEach(function (node) {
       var total = dataSource === 'api' ? catalogMeta.count : list.length;
@@ -1896,15 +1909,15 @@
       node.textContent = new Date().getFullYear();
     });
 
-    // Каталог из БД: сначала рисуем демо-данные (страница не пустая),
-    // затем подменяем их ответом API. Фильтры (жанры, сохранность) — тоже из API.
+    // Каталог из БД: страница стартует пустой, данные приходят из API.
+    // Фильтры (жанры, сохранность) — тоже из API.
     if (api) {
       api.loadFilters().then(function (filters) {
         if (filters.categories && filters.categories.length) categories = filters.categories;
         if (filters.conditions && filters.conditions.length) conditions = filters.conditions;
         renderAll();
       }).catch(function () {
-        /* списки фильтров остаются демонстрационными */
+        /* фильтры не пришли: остаются только разделы, переданные страницей */
       });
       requestCatalog('reset');
     }

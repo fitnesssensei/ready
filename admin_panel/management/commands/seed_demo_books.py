@@ -1,12 +1,14 @@
 """
 Демо-каталог для локальной проверки витрины (не для прода).
 
-Берёт 14 демонстрационных лотов из ``knigi/assets/js/data.js`` (через node,
-который нужен только на машине разработчика), создаёт их в БД как обычные
-книги с ``is_published=True`` и служебным артикулом ``DEMO-<id>``.
+Берёт 14 демонстрационных лотов из тестовой фикстуры
+``knigi/tests/fixtures/catalog.js`` (через node, он нужен только на машине
+разработчика) и создаёт их в БД как обычные книги с ``is_published=True``
+и служебным артикулом ``DEMO-<id>``.
 
-Зачем: локальная база пустая, а витрину нужно увидеть с данными до того,
-как на прод поедет импорт Ozon (planOzon.md).
+На саму витрину эти лоты не попадают: страницы не подключают фикстуру,
+каталог приходит из ``/api/books/``. Команда нужна, чтобы локальная база
+не была пустой до импорта Ozon (planOzon.md).
 
     python manage.py seed_demo_books --dry-run
     python manage.py seed_demo_books
@@ -92,13 +94,13 @@ class Command(BaseCommand):
 
     def _data_js_path(self):
         root = Path(getattr(settings, 'BASE_DIR', Path.cwd()))
-        path = root / 'knigi' / 'assets' / 'js' / 'data.js'
+        path = root / 'knigi' / 'tests' / 'fixtures' / 'catalog.js'
         if not path.is_file():
             raise CommandError(f'Не найден демо-каталог: {path}')
         return path
 
     def _read_demo_books(self):
-        """data.js — обычный JS с присваиванием в window; читаем через node."""
+        """Фикстура — обычный JS с присваиванием в window; читаем через node."""
         path = self._data_js_path()
         script = (
             'global.window = {};'

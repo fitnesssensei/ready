@@ -186,14 +186,15 @@ test('API-режим: ошибка сервера оставляет корзи�
   assert.ok(lastToast(env).includes('Книга недоступна'), 'причина отказа не показана');
 });
 
-test('API-режим: при недоступном API показывается демо-каталог и плашка', async () => {
+test('API недоступен: витрина остаётся пустой, вымышленные лоты не подставляются', async () => {
   const api = makeApi({ rejectBooks: true, rejectFilters: true });
   const env = createApiEnv(api);
 
   await flush();
 
   const html = env.nodes['[data-catalog]'][0].innerHTML;
-  assert.ok(html.includes('book-card'), 'каталог пуст — демо-данные не подставлены');
+  assert.ok(!html.includes('book-card'), 'в пустой каталог подставлены лоты');
+  assert.ok(html.includes('Каталог пополняется'), 'нет честной заглушки вместо товаров');
   assert.ok(
     env.nodes['[data-catalog-status]'][0].textContent.includes('недоступен'),
     'нет плашки о недоступности каталога'

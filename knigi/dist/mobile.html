@@ -782,7 +782,6 @@ section[id], footer[id] { scroll-margin-top: 132px; }
 .hero { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding-block: 26px 24px; }
 .hero .h1 { font-size: 1.95rem; }
 .hero__text { color: var(--ink-soft); font-size: 14px; }
-.hero__covers { display: none; }
 
 /* ---------- Разделы (чипы) ---------- */
 
@@ -1276,7 +1275,7 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m6 9 6 6 6-6" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button>
       <div class="menu-nav__group" id="menu-categories">
-        <!-- Жанры рисует shop.js: демо-список или реальные жанры из /api/categories/ -->
+        <!-- Жанры рисует shop.js по данным /api/categories/ -->
         <div class="menu-chips" role="group" aria-label="Рубрики каталога" data-category-list="chips"></div>
       </div>
       <button type="button">Авторы</button>
@@ -1630,280 +1629,6 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
 })();
 
 </script>
-<script data-inlined="assets/js/data.js">
-/* ============================================================
-   ГОРЫ-КНИГ — каталог букинистики
-   Демо-данные магазина. Все издания — вымышленные лоты.
-   ============================================================ */
-
-window.GORY_KNIG_CATEGORIES = [
-  { value: 'all', label: 'Все книги' },
-  { value: 'Классика', label: 'Русская классика' },
-  { value: 'Поэзия', label: 'Поэзия' },
-  { value: 'История', label: 'История' },
-  { value: 'Искусство', label: 'Искусство' },
-  { value: 'Детские', label: 'Детские книги' },
-  { value: 'Иностранная', label: 'Иностранная' }
-];
-
-window.GORY_KNIG_CONDITIONS = ['Идеальное', 'Отличное', 'Хорошее'];
-
-window.GORY_KNIG_BOOKS = [
-  {
-    id: 'onegin',
-    title: 'Евгений Онегин',
-    author: 'А. С. Пушкин',
-    year: 1899,
-    publisher: 'Типография И. Глазунова',
-    place: 'Санкт-Петербург',
-    pages: 264,
-    binding: 'Полукожаный переплёт эпохи',
-    condition: 'Отличное',
-    category: 'Классика',
-    tag: 'Редкость',
-    price: 42000,
-    oldPrice: 49000,
-    popularity: 98,
-    desc: 'Прижизненное издание романа в стихах с гравюрой на фронтисписе и владельческим экслибрисом на форзаце. Крышки переплёта сохранены, блок крепкий, страницы без лисьих пятен.',
-    cover: { bg: '#3B2F55', fg: '#EDE4F7', accent: '#B79BD8', pattern: 'frame', mark: 'СПб · 1899' }
-  },
-  {
-    id: 'mertvye',
-    title: 'Мёртвые души',
-    author: 'Н. В. Гоголь',
-    year: 1937,
-    publisher: 'Academia',
-    place: 'Ленинград',
-    pages: 512,
-    binding: 'Издательский ледериновый переплёт',
-    condition: 'Хорошее',
-    category: 'Классика',
-    tag: 'В переплёте эпохи',
-    price: 18500,
-    oldPrice: null,
-    popularity: 91,
-    desc: 'Юбилейное академическое издание к 100-летию со дня смерти автора. Сохранена суперобложка, комплектный экземпляр, комментарии и статьи в полном объёме.',
-    cover: { bg: '#51264B', fg: '#F3E6F4', accent: '#C9A4D6', pattern: 'lines', mark: 'Academia · 1937' }
-  },
-  {
-    id: 'tihiy-don',
-    title: 'Тихий Дон',
-    author: 'М. А. Шолохов',
-    year: 1941,
-    publisher: 'Гослитиздат',
-    place: 'Москва',
-    pages: 1680,
-    binding: 'Коленкоровый переплёт, золотое тиснение',
-    condition: 'Отличное',
-    category: 'Классика',
-    tag: 'Комплект из 4 томов',
-    price: 26000,
-    oldPrice: null,
-    popularity: 84,
-    desc: 'Полный комплект в четырёх томах военного времени. Бумага ровная, без утрат, корешки ровные, тиснение читается полностью.',
-    cover: { bg: '#4A3A66', fg: '#F0E9F8', accent: '#C6AEDF', pattern: 'frame', mark: 'Москва · 1941' }
-  },
-  {
-    id: 'ahmatova',
-    title: 'Стихотворения',
-    author: 'А. А. Ахматова',
-    year: 1921,
-    publisher: 'Петрополис',
-    place: 'Петроград',
-    pages: 128,
-    binding: 'Мягкая издательская обложка',
-    condition: 'Хорошее',
-    category: 'Поэзия',
-    tag: 'Редкость',
-    price: 96000,
-    oldPrice: null,
-    popularity: 96,
-    desc: 'Один из самых востребованных сборников Серебряного века. Обложка сохранена, небольшие потёртости по корешку, блок не распадается.',
-    cover: { bg: '#3A2B44', fg: '#F0E6F7', accent: '#C0A0C6', pattern: 'sun', mark: 'Петроград · 1921' }
-  },
-  {
-    id: 'karamzin',
-    title: 'История государства Российского',
-    author: 'Н. М. Карамзин',
-    year: 1892,
-    publisher: 'Издание Е. Евдокимова',
-    place: 'Санкт-Петербург',
-    pages: 1240,
-    binding: 'Полукожаный переплёт, кожаные уголки',
-    condition: 'Хорошее',
-    category: 'История',
-    tag: 'Антиквариат',
-    price: 120000,
-    oldPrice: null,
-    popularity: 88,
-    desc: 'Великолепно сохранившийся том из собрания купеческой библиотеки. Тройной золотой обрез, мраморные форзацы, владельческий штамп.',
-    cover: { bg: '#2B2F52', fg: '#E9E3F5', accent: '#A99BD6', pattern: 'frame', mark: 'СПб · 1892' }
-  },
-  {
-    id: 'gilyarovsky',
-    title: 'Москва и москвичи',
-    author: 'В. А. Гиляровский',
-    year: 1926,
-    publisher: 'Издание В. В. Думнова',
-    place: 'Москва',
-    pages: 368,
-    binding: 'Владельческий коленкоровый переплёт',
-    condition: 'Хорошее',
-    category: 'История',
-    tag: 'Новое поступление',
-    price: 34000,
-    oldPrice: 38000,
-    popularity: 93,
-    desc: 'Легендарные очерки старой Москвы с иллюстрациями в тексте. Утрачен только свободный лист форзаца, остальное — в прекрасной сохранности.',
-    cover: { bg: '#463458', fg: '#F1EAF8', accent: '#C2A9E0', pattern: 'lines', mark: 'Москва · 1926' }
-  },
-  {
-    id: 'skazki',
-    title: 'Русские народные сказки',
-    author: 'Собрание А. Н. Афанасьева',
-    year: 1903,
-    publisher: 'Товарищество И. Д. Сытина',
-    place: 'Москва',
-    pages: 420,
-    binding: 'Издательский картонаж с хромолитографией',
-    condition: 'Хорошее',
-    category: 'Детские',
-    tag: 'С иллюстрациями',
-    price: 78000,
-    oldPrice: null,
-    popularity: 89,
-    desc: 'Подарочное издание с 12 хромолитографиями и рисунками в тексте. Обложка с потёртостями, страницы чистые, все иллюстрации на местах.',
-    cover: { bg: '#7A3468', fg: '#F9EDF7', accent: '#DDB6E8', pattern: 'sun', mark: 'Москва · 1903' }
-  },
-  {
-    id: 'muratov',
-    title: 'Образы Италии',
-    author: 'П. П. Муратов',
-    year: 1911,
-    publisher: 'Научное слово',
-    place: 'Москва',
-    pages: 590,
-    binding: 'Полукожаный переплёт с золотым тиснением',
-    condition: 'Отличное',
-    category: 'Искусство',
-    tag: 'Редкость',
-    price: 56000,
-    oldPrice: null,
-    popularity: 82,
-    desc: 'Классика русской искусствоведческой прозы. Комплект из двух томов, сохранены издательские обложки, корешки аккуратно отреставрированы.',
-    cover: { bg: '#333D5C', fg: '#EFE9F8', accent: '#B9A6DC', pattern: 'frame', mark: 'Москва · 1911' }
-  },
-  {
-    id: 'turgenev',
-    title: 'Записки охотника',
-    author: 'И. С. Тургенев',
-    year: 1880,
-    publisher: 'Издание Ф. Салаева',
-    place: 'Москва',
-    pages: 480,
-    binding: 'Кожаный переплёт эпохи',
-    condition: 'Хорошее',
-    category: 'Классика',
-    tag: null,
-    price: 47000,
-    oldPrice: null,
-    popularity: 74,
-    desc: 'Раннее московское издание цикла рассказов. Переплёт времени, корешок с потёртостями, текст полностью читается, утрат страниц нет.',
-    cover: { bg: '#4B3050', fg: '#F0E4F2', accent: '#C09BCB', pattern: 'lines', mark: 'Москва · 1880' }
-  },
-  {
-    id: 'slovo',
-    title: 'Слово о полку Игореве',
-    author: 'Под редакцией А. С. Орлова',
-    year: 1938,
-    publisher: 'Academia',
-    place: 'Ленинград',
-    pages: 330,
-    binding: 'Издательский переплёт с тиснением',
-    condition: 'Отличное',
-    category: 'История',
-    tag: 'Юбилейное издание',
-    price: 29000,
-    oldPrice: 33000,
-    popularity: 78,
-    desc: 'Академическое издание памятника древнерусской литературы с факсимиле и комментариями. Полный комплект, суперобложка с небольшими надрывами.',
-    cover: { bg: '#232A4E', fg: '#E9E3F5', accent: '#A99BD6', pattern: 'frame', mark: 'Academia · 1938' }
-  },
-  {
-    id: 'tolstoy',
-    title: 'Детство. Отрочество. Юность',
-    author: 'Л. Н. Толстой',
-    year: 1914,
-    publisher: 'Товарищество И. Д. Сытина',
-    place: 'Москва',
-    pages: 410,
-    binding: 'Издательский картонаж',
-    condition: 'Хорошее',
-    category: 'Классика',
-    tag: null,
-    price: 32000,
-    oldPrice: null,
-    popularity: 71,
-    desc: 'Трилогия в одном томе с портретом автора. Небольшие загрязнения переплёта, блок ровный, страницы без помет.',
-    cover: { bg: '#4F3F72', fg: '#F2ECFA', accent: '#CBB1E6', pattern: 'lines', mark: 'Москва · 1914' }
-  },
-  {
-    id: 'blok',
-    title: 'Двенадцать',
-    author: 'А. А. Блок',
-    year: 1918,
-    publisher: 'Алконост',
-    place: 'Петроград',
-    pages: 84,
-    binding: 'Мягкая издательская обложка',
-    condition: 'Отличное',
-    category: 'Поэзия',
-    tag: 'Редкость',
-    price: 135000,
-    oldPrice: null,
-    popularity: 95,
-    desc: 'Первое отдельное издание поэмы с обложкой Ю. Анненкова. Экземпляр из частного собрания, обложка без реставрации, блок крепкий.',
-    cover: { bg: '#2C2340', fg: '#F2E6F5', accent: '#C08FD0', pattern: 'sun', mark: 'Петроград · 1918' }
-  },
-  {
-    id: 'pickwick',
-    title: 'The Pickwick Papers',
-    author: 'Charles Dickens',
-    year: 1895,
-    publisher: 'Chapman & Hall',
-    place: 'London',
-    pages: 640,
-    binding: 'Half-leather, marbled boards',
-    condition: 'Хорошее',
-    category: 'Иностранная',
-    tag: null,
-    price: 39000,
-    oldPrice: null,
-    popularity: 64,
-    desc: 'Английское издание с 43 гравюрами «Phiz». Мраморная бумага крышек, кожаные корешки с золотым тиснением, блок крепкий.',
-    cover: { bg: '#2E3856', fg: '#EDE6F8', accent: '#B0A0DA', pattern: 'frame', mark: 'London · 1895' }
-  },
-  {
-    id: 'benua',
-    title: 'История русской живописи в XIX веке',
-    author: 'А. Н. Бенуа',
-    year: 1902,
-    publisher: 'Издание Р. Голике и А. Вильборг',
-    place: 'Санкт-Петербург',
-    pages: 340,
-    binding: 'Коленкор с золотым тиснением',
-    condition: 'Отличное',
-    category: 'Искусство',
-    tag: 'Антиквариат',
-    price: 145000,
-    oldPrice: null,
-    popularity: 90,
-    desc: 'Роскошное издание с репродукциями на отдельных листах. Все листы иллюстраций в комплекте, переплёт сохранён без вмешательств.',
-    cover: { bg: '#432C4A', fg: '#F2E6F4', accent: '#CDA6DA', pattern: 'sun', mark: 'СПб · 1902' }
-  }
-];
-
-</script>
 <script data-inlined="assets/js/shop.js">
 /* ============================================================
    ГОРЫ-КНИГ — логика магазина
@@ -1914,15 +1639,17 @@ window.GORY_KNIG_BOOKS = [
 (function () {
   'use strict';
 
+  // Каталог приходит только из Django (/api/books/): встроенного демо-каталога
+  // в сборке нет — пустая витрина честнее вымышленных лотов. Массивы ниже может
+  // заполнить страница: так тесты и seed_demo_books подают свои данные.
   var books = window.GORY_KNIG_BOOKS || [];
   var categories = window.GORY_KNIG_CATEGORIES || [];
   var conditions = window.GORY_KNIG_CONDITIONS || [];
-  // Слой обмена с Django (/api/). Если его нет (страница открыта с диска) —
-  // витрина работает на демо-каталоге, как раньше.
   var api = window.GORY_KNIG_API || null;
   var PAGE_LIMIT = 60;  // столько же, сколько максимум на сервере
   var catalogMeta = { count: 0, page: 1, pages: 1 };
-  var dataSource = 'demo';  // 'demo' — data.js, 'api' — каталог из БД
+  // 'api' — каталог из БД, 'local' — данные передала страница, 'offline' — API не ответил
+  var dataSource = books.length ? 'local' : (api ? 'api' : 'offline');
   var PRICE_MIN = 5000;
   var PRICE_MAX = 150000;
   var STORAGE = {
@@ -2191,9 +1918,10 @@ window.GORY_KNIG_BOOKS = [
   }
 
   function renderCatalogStatus(shown) {
-    if (dataSource !== 'api') {
-      showCatalogNotice('');
-    } else if (catalogMeta.count > shown) {
+    if (dataSource === 'offline') {
+      // Каталог не ответил: витрина остаётся пустой — вымышленных лотов в сборке нет
+      showCatalogNotice('Каталог временно недоступен — загляните позже.');
+    } else if (dataSource === 'api' && catalogMeta.count > shown) {
       showCatalogNotice('Показано ' + shown + ' из ' + catalogMeta.count + ' — уточните фильтры или нажмите «Показать ещё».');
     } else {
       showCatalogNotice('');
@@ -2219,12 +1947,11 @@ window.GORY_KNIG_BOOKS = [
         showCatalogNotice('Не удалось загрузить ещё книги. Проверьте связь и попробуйте снова.');
         return;
       }
-      // API недоступен: возвращаемся к демо-каталогу, чтобы страница не была пустой
-      dataSource = 'demo';
+      // API не ответил: витрина остаётся пустой, подставлять вымышленные лоты нельзя
+      dataSource = 'offline';
       catalogMeta = { count: 0, page: 1, pages: 1 };
-      setBooks(window.GORY_KNIG_BOOKS || []);
+      setBooks([]);
       renderAll();
-      showCatalogNotice('Каталог временно недоступен — показан демонстрационный список.');
     });
   }
 
@@ -2239,6 +1966,22 @@ window.GORY_KNIG_BOOKS = [
 
   /* ---------- Отрисовка каталога ---------- */
 
+  // Пустая сетка: либо книг ещё нет (каталог не наполнен), либо фильтры ничего не нашли
+  function emptyCatalogMarkup() {
+    if (!books.length) {
+      return '<div class="empty" style="grid-column:1/-1">' +
+          '<p class="empty__title">Каталог пополняется</p>' +
+          '<p class="small">Книги появятся здесь, как только их опубликуют.</p>' +
+        '</div>';
+    }
+    return '<div class="empty" style="grid-column:1/-1">' +
+        '<p class="empty__title">Ничего не нашлось</p>' +
+        '<p class="small">Попробуйте изменить запрос или сбросить фильтры — в каталоге ' +
+          books.length + ' ' + booksWord(books.length) + '.</p>' +
+        '<button class="btn btn--ghost btn--sm" type="button" data-reset-filters>Сбросить фильтры</button>' +
+      '</div>';
+  }
+
   function renderCatalog() {
     var grid = document.querySelector('[data-catalog]');
     if (!grid) return;
@@ -2246,12 +1989,7 @@ window.GORY_KNIG_BOOKS = [
 
     grid.innerHTML = list.length
       ? list.map(cardMarkup).join('')
-      : '<div class="empty" style="grid-column:1/-1">' +
-          '<p class="empty__title">Ничего не нашлось</p>' +
-          '<p class="small">Попробуйте изменить запрос или сбросить фильтры — в каталоге ' +
-            books.length + ' ' + booksWord(books.length) + '.</p>' +
-          '<button class="btn btn--ghost btn--sm" type="button" data-reset-filters>Сбросить фильтры</button>' +
-        '</div>';
+      : emptyCatalogMarkup();
 
     document.querySelectorAll('[data-count]').forEach(function (node) {
       var total = dataSource === 'api' ? catalogMeta.count : list.length;
@@ -3803,15 +3541,15 @@ window.GORY_KNIG_BOOKS = [
       node.textContent = new Date().getFullYear();
     });
 
-    // Каталог из БД: сначала рисуем демо-данные (страница не пустая),
-    // затем подменяем их ответом API. Фильтры (жанры, сохранность) — тоже из API.
+    // Каталог из БД: страница стартует пустой, данные приходят из API.
+    // Фильтры (жанры, сохранность) — тоже из API.
     if (api) {
       api.loadFilters().then(function (filters) {
         if (filters.categories && filters.categories.length) categories = filters.categories;
         if (filters.conditions && filters.conditions.length) conditions = filters.conditions;
         renderAll();
       }).catch(function () {
-        /* списки фильтров остаются демонстрационными */
+        /* фильтры не пришли: остаются только разделы, переданные страницей */
       });
       requestCatalog('reset');
     }

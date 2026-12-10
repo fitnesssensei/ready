@@ -1,6 +1,6 @@
 /* ============================================================
    Автотесты каталога: node --test tests/
-   Проверяют assets/js/shop.js на реальных данных assets/js/data.js:
+   Проверяют assets/js/shop.js на фикстуре tests/fixtures/catalog.js:
    рендер, поиск, жанры, цена, редкости, сортировка, сброс фильтров.
    DOM заменён минимальным стабом (tests/helpers/dom.js).
    ============================================================ */
@@ -68,6 +68,19 @@ test('каталог: при загрузке рендерятся все кни
   const env = createCatalogEnv();
   assert.strictEqual(renderedIds(env).length, DATA.books.length);
   assert.ok(env.nodes['[data-count]'][0].innerHTML.includes('<b>' + DATA.books.length + '</b>'));
+});
+
+test('пустой каталог: заглушка «Каталог пополняется», а не «Ничего не нашлось»', () => {
+  // Витрина без книг — обычное состояние до публикации лотов в админке:
+  // подставлять вымышленные товары нельзя, и кнопка «Сбросить фильтры» не нужна
+  const env = createCatalogEnv({}, { catalog: false });
+  const html = env.nodes['[data-catalog]'][0].innerHTML;
+
+  assert.ok(html.includes('Каталог пополняется'), 'нет заглушки пустого каталога');
+  assert.ok(!html.includes('Ничего не нашлось'), 'показан текст «фильтры не дали результата»');
+  assert.ok(!html.includes('data-reset-filters'), 'предложен сброс фильтров в пустом каталоге');
+  assert.ok(!html.includes('book-card'), 'в пустом каталоге появились карточки');
+  assert.ok(env.nodes['[data-count]'][0].innerHTML.includes('<b>0</b>'), 'счётчик не обнулился');
 });
 
 test('каталог: поиск по автору фильтрует книги', () => {

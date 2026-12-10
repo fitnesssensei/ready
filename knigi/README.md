@@ -1,11 +1,12 @@
-ГОРЫ-КНИГ — статический сайт букинистического магазина
-=======================================================
+ГОРЫ-КНИГ — сайт букинистического магазина
+==========================================
 
 ЧТО ЭТО
 Витрина магазина в двух версиях: настольная и мобильная, плюс страница
 выбора версии. Каталог, фильтры, избранное, корзина и оформление заказа
-работают в браузере, без сервера. Данные каталога — статичный массив
-в assets/js/data.js (14 демонстрационных лотов).
+работают в браузере. Каталог приходит из Django-админки проекта ready
+через /api/books/ — встроенного демо-каталога в сборке нет, поэтому
+неопубликованные книги на витрину не попадают.
 
 БЫСТРЫЙ СТАРТ
 1. Соберите сайт: node scripts/build-site.js
@@ -25,10 +26,11 @@ src/partials/desktop/ header, hero, catalog, about, subscribe, footer, noscript
 src/partials/mobile/  header, hero, catalog, about, subscribe, footer,
                       drawer-menu, drawer-filter, noscript
 assets/css/           fonts.css, base.css, desktop.css, mobile.css
-assets/js/            data.js (каталог), shop.js (логика магазина)
+assets/js/            api.js (обмен с /api/), shop.js (логика магазина)
 assets/fonts/         woff2-шрифты и лицензии
 scripts/              build-site.js (CLI), lib/build.js (логика сборки)
-tests/                автотесты на node:test + tests/helpers/dom.js (DOM-стаб)
+tests/                автотесты на node:test + helpers/dom.js (DOM-стаб),
+                      fixtures/catalog.js — вымышленные лоты только для тестов
 dist/                 результат сборки (в git не попадает):
                       index.html, desktop.html, mobile.html, gory-knig-site.zip
 
@@ -36,7 +38,9 @@ dist/                 результат сборки (в git не попада�
 • Вёрстка — в src/partials/. Общие блоки (панели корзины и избранного,
   модальное окно, оверлей, тосты) лежат в src/partials/shared/ и меняются
   сразу для обеих версий.
-• Тексты, цены, лоты — assets/js/data.js.
+• Тексты, цены, книги — в админке Django (проект ready), на витрине
+  их подставляет /api/books/. Фикстура tests/fixtures/catalog.js нужна
+  только автотестам и локальной команде seed_demo_books.
 • Фильтры, корзина, избранное — assets/js/shop.js.
 • После любой правки исходников: node scripts/build-site.js (сборка)
   и node --test (автотесты).
@@ -117,17 +121,19 @@ Cormorant Garamond и Inter, локальные файлы, лицензия SIL
 встроены в HTML в base64.
 
 GIT
-Репозиторий: git@github.com:fitnesssensei/knigi.git, ветка main.
-В .gitignore: .DS_Store, .clinerules, dist/ (сборка не коммитится —
-её запускают перед выкладкой).
+Репозиторий: git@github.com:fitnesssensei/ready.git, ветка knigi
+(витрина — подпапка проекта ready: knigi/). В .gitignore: .DS_Store,
+.clinerules; dist/ коммитится как артефакт для nginx, но пересобирается
+только вручную — node scripts/build-site.js.
 
 ОГРАНИЧЕНИЯ
 • Визуальная часть (CSS, реальная вёрстка в браузере) автотестами не покрыта:
   проверяются структура HTML и логика shop.js, внешний вид — вручную.
 • Телефон, адрес почты и пометки «демонстрационный проект» —
   заменители реальных данных.
-• Подключение к реальной базе (Django-админка) не сделано: вместо
-  assets/js/data.js планируется API.
+• Витрина без опубликованных книг выглядит пустой: заглушка «Каталог
+  пополняется», плашка «Каталог временно недоступен», если упал /api/.
+  Демо-каталога в сборке нет — так на витрину не попадут вымышленные лоты.
 
 ВАЖНО
 • Правки делаются только в src/ и assets/ — содержимое dist/ теряется

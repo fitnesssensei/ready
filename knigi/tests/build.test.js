@@ -91,9 +91,9 @@ test('inlineAssets: встраивает CSS и JS, подменяет шриф�
   assert.ok(css.includes("url('data:font/woff2;base64,"), 'шрифты не встроены');
   assert.ok(!css.includes("url('../fonts/"), 'остались относительные url');
 
-  const js = inlineAssets('<script src="assets/js/data.js"></script>', ROOT);
-  assert.ok(js.startsWith('<script data-inlined="assets/js/data.js">'), 'скрипт не встроен');
-  assert.ok(js.includes('GORY_KNIG_BOOKS'), 'содержимое скрипта потерялось');
+  const js = inlineAssets('<script src="assets/js/api.js"></script>', ROOT);
+  assert.ok(js.startsWith('<script data-inlined="assets/js/api.js">'), 'скрипт не встроен');
+  assert.ok(js.includes('GORY_KNIG_API'), 'содержимое скрипта потерялось');
 });
 
 test('expandIncludes: падает с понятной ошибкой на отсутствующий partial', (t) => {

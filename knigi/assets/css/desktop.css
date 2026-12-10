@@ -45,16 +45,8 @@ section[id], footer[id] { scroll-margin-top: 90px; }
 /* ---------- Первый экран ---------- */
 
 .hero { padding: 62px 0 54px; }
-.hero__inner { display: flex; align-items: flex-end; justify-content: space-between; gap: 56px; }
 .hero__text { display: grid; gap: 16px; max-width: 620px; }
 .hero__actions { display: flex; gap: 10px; margin-top: 8px; }
-.hero__covers { display: flex; align-items: flex-end; gap: 16px; padding-bottom: 6px; }
-.hero__covers .cover { justify-content: center; width: 132px; padding: 13%; --cover-title: 15px; --cover-mark: 7px; }
-.hero__covers .cover:nth-child(2) { width: 150px; margin-bottom: 14px; --cover-title: 17px; }
-.hero__covers .cover:nth-child(3) { width: 120px; --cover-title: 14px; }
-.hero__covers .cover__rule,
-.hero__covers .cover__author,
-.hero__covers .cover__mark { display: none; }
 
 .book-detail__media .cover { --cover-title: 1.25rem; }
 
@@ -178,7 +170,6 @@ section[id], footer[id] { scroll-margin-top: 90px; }
 
 @media (max-width: 1080px) {
   .nav { gap: 16px; }
-  .hero__covers { display: none; }
   .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .about__inner { grid-template-columns: 240px minmax(0, 1fr); gap: 32px; }
 }

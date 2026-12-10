@@ -50,7 +50,6 @@ section[id], footer[id] { scroll-margin-top: 132px; }
 .hero { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding-block: 26px 24px; }
 .hero .h1 { font-size: 1.95rem; }
 .hero__text { color: var(--ink-soft); font-size: 14px; }
-.hero__covers { display: none; }
 
 /* ---------- Разделы (чипы) ---------- */
 
