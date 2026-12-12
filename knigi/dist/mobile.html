@@ -280,12 +280,28 @@ select { border-radius: var(--radius); }
 .cover__title { font-family: var(--font-serif); font-size: var(--cover-title); font-weight: 500; line-height: 1.1; }
 .cover__mark { margin-top: auto; font-size: var(--cover-mark); letter-spacing: 0.1em; text-transform: uppercase; opacity: 0.68; }
 
+/* ---------- Фото книги ---------- */
+
+/* Пропорции и рамка те же, что у типографской обложки: сетка каталога
+   не «прыгает», когда вместо рисунка приходит фотография из облака. */
+.book-photo {
+  display: block;
+  width: 100%;
+  aspect-ratio: 3 / 4.3;
+  object-fit: cover;
+  border-radius: 2px;
+  background: #EDE4F7;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14);
+  transition: transform 0.4s var(--ease);
+}
+
 /* ---------- Карточка книги ---------- */
 
 .book-card { display: flex; flex-direction: column; }
 .book-card__media { position: relative; display: block; margin-bottom: 14px; }
 .book-card__open { display: block; width: 100%; }
 .book-card:hover .cover { transform: translateY(-3px); }
+.book-card:hover .book-photo { transform: translateY(-3px); }
 
 .book-card__tag {
   position: absolute;
@@ -1118,6 +1134,7 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
   }
   .book-card__media { margin-bottom: 0; }
   .book-card .cover { aspect-ratio: 3 / 4; }
+  .book-card .book-photo { aspect-ratio: 3 / 4; }
   .book-card__body { gap: 4px; }
   /* Возвращаем привычный порядок: автор, название, цена и кнопка в одной строке */
   .book-card__foot { display: flex; flex-direction: row; flex-wrap: nowrap; gap: 8px; padding-top: 10px; }
@@ -2080,6 +2097,24 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
       '</div>';
   }
 
+  // Фото книги приходит с сервера как book.photo (photos[0] в облаке).
+  // Принимаем только http(s) и локальные пути: javascript:/data: в src нельзя.
+  function photoSrc(book) {
+    var src = book && book.photo ? String(book.photo) : '';
+    return /^(https?:\/\/|\/)[^\s]*$/i.test(src) ? src : '';
+  }
+
+  function photoMarkup(book) {
+    return '<img class="book-photo" src="' + esc(photoSrc(book)) + '" ' +
+      'alt="' + esc('Обложка книги «' + book.title + '»') + '" ' +
+      'loading="lazy" decoding="async">';
+  }
+
+  // Есть фото — показываем его, нет — рисуем типографскую обложку.
+  function mediaMarkup(book) {
+    return photoSrc(book) ? photoMarkup(book) : coverMarkup(book);
+  }
+
   function cardMarkup(book) {
     var fav = isFav(book.id);
     var added = inCart(book.id);
@@ -2088,7 +2123,7 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
         '<div class="book-card__media">' +
           '<button class="book-card__open" type="button" data-open-book="' + esc(book.id) + '" ' +
             'aria-label="Подробнее о книге «' + esc(book.title) + '»">' +
-            coverMarkup(book) +
+            mediaMarkup(book) +
           '</button>' +
           (book.tag ? '<span class="book-card__tag">' + esc(book.tag) + '</span>' : '') +
           '<button class="book-card__fav" type="button" data-fav="' + esc(book.id) + '" ' +
@@ -2538,7 +2573,7 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
     var fav = isFav(book.id);
     var added = inCart(book.id);
     return '<div class="book-detail">' +
-        '<div class="book-detail__media">' + coverMarkup(book) + '</div>' +
+        '<div class="book-detail__media">' + mediaMarkup(book) + '</div>' +
         '<div class="book-detail__info">' +
           '<div class="book-detail__eyebrow">' +
             (book.tag ? '<span class="pill pill--accent">' + esc(book.tag) + '</span>' : '') +

@@ -156,6 +156,11 @@ function createSandbox(options = {}) {
   if (options.catalog !== false) {
     vm.runInNewContext(fs.readFileSync(DATA_JS, 'utf8'), sandbox, { filename: 'catalog.js' });
   }
+  // Свой каталог вместо фикстуры: тесты фото подставляют лоты с полем photo.
+  // Подменяем до загрузки shop.js — он читает window.GORY_KNIG_BOOKS при старте.
+  if (options.catalogBooks) {
+    window.GORY_KNIG_BOOKS = JSON.parse(JSON.stringify(options.catalogBooks));
+  }
   vm.runInNewContext(fs.readFileSync(SHOP_JS, 'utf8'), sandbox, { filename: 'shop.js' });
 
   return {

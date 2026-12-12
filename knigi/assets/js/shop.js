@@ -448,6 +448,24 @@
       '</div>';
   }
 
+  // Фото книги приходит с сервера как book.photo (photos[0] в облаке).
+  // Принимаем только http(s) и локальные пути: javascript:/data: в src нельзя.
+  function photoSrc(book) {
+    var src = book && book.photo ? String(book.photo) : '';
+    return /^(https?:\/\/|\/)[^\s]*$/i.test(src) ? src : '';
+  }
+
+  function photoMarkup(book) {
+    return '<img class="book-photo" src="' + esc(photoSrc(book)) + '" ' +
+      'alt="' + esc('Обложка книги «' + book.title + '»') + '" ' +
+      'loading="lazy" decoding="async">';
+  }
+
+  // Есть фото — показываем его, нет — рисуем типографскую обложку.
+  function mediaMarkup(book) {
+    return photoSrc(book) ? photoMarkup(book) : coverMarkup(book);
+  }
+
   function cardMarkup(book) {
     var fav = isFav(book.id);
     var added = inCart(book.id);
@@ -456,7 +474,7 @@
         '<div class="book-card__media">' +
           '<button class="book-card__open" type="button" data-open-book="' + esc(book.id) + '" ' +
             'aria-label="Подробнее о книге «' + esc(book.title) + '»">' +
-            coverMarkup(book) +
+            mediaMarkup(book) +
           '</button>' +
           (book.tag ? '<span class="book-card__tag">' + esc(book.tag) + '</span>' : '') +
           '<button class="book-card__fav" type="button" data-fav="' + esc(book.id) + '" ' +
@@ -906,7 +924,7 @@
     var fav = isFav(book.id);
     var added = inCart(book.id);
     return '<div class="book-detail">' +
-        '<div class="book-detail__media">' + coverMarkup(book) + '</div>' +
+        '<div class="book-detail__media">' + mediaMarkup(book) + '</div>' +
         '<div class="book-detail__info">' +
           '<div class="book-detail__eyebrow">' +
             (book.tag ? '<span class="pill pill--accent">' + esc(book.tag) + '</span>' : '') +

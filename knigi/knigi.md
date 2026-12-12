@@ -150,8 +150,12 @@ tests/helpers/dom.js           DOM-стаб: элементы, localStorage, ф�
 category, genreCode, tag, price, oldPrice, popularity, desc, photo, rare,
 cover {bg, fg, accent, pattern, mark}`.
 
-Обложки нарисованы типографикой (CSS-переменные из `cover`), изображений
-в сборке нет; фотография книги приходит как `row.photo_url` (`media/book_photos`).
+Обложки нарисованы типографикой (CSS-переменные из `cover`), но это фолбэк:
+если у книги есть снимок (`row.photo_url` с сервера → `photo`), карточка каталога
+и модальное окно показывают его (`img.book-photo`, пропорции 3/4.3, `loading="lazy"`).
+Принимаются только `http(s)://` и локальные пути вида `/media/…` — остальные схемы
+(`javascript:`, `data:`) отбрасываются и остаётся типографская обложка.
+Фото из админки лежат в облаке (`book_photos/id-<pk>/…`), поэтому витрина тянет их напрямую.
 Признак редкости — `rare` с сервера (год издания ≤ 1955), локально `isRare()`.
 
 Встроенного демо-каталога в витрине больше нет: 14 вымышленных лотов
@@ -572,7 +576,7 @@ checkout, order, lastFocus, user, profileTab, hints {index, steps, lastFocus}`.
 
 ```bash
 node scripts/build-site.js     # собрать dist/ и архив
-node --test                    # все автотесты (54)
+node --test                    # все автотесты (128)
 node --test tests/shop.cart.test.js   # один файл тестов
 node --check assets/js/shop.js  # синтаксис JS
 git status --short             # что изменено

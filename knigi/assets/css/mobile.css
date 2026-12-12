@@ -386,6 +386,7 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
   }
   .book-card__media { margin-bottom: 0; }
   .book-card .cover { aspect-ratio: 3 / 4; }
+  .book-card .book-photo { aspect-ratio: 3 / 4; }
   .book-card__body { gap: 4px; }
   /* Возвращаем привычный порядок: автор, название, цена и кнопка в одной строке */
   .book-card__foot { display: flex; flex-direction: row; flex-wrap: nowrap; gap: 8px; padding-top: 10px; }
