@@ -3,6 +3,7 @@ from django import forms
 from django.template.loader import render_to_string
 from django.utils.safestring import mark_safe
 
+from .constants import MAX_BOOK_PHOTOS
 from .storage_s3 import resolve_photo_url
 
 
@@ -68,6 +69,8 @@ class MultipleImageWidget(forms.Widget):
             ],
             'photos': value,
             'photos_json': json.dumps(value),
+            # Лимит берём из constants: шаблон и его JS не дублируют число.
+            'max_photos': MAX_BOOK_PHOTOS,
             'widget': self,
         }
         return mark_safe(render_to_string(self.template_name, context))

@@ -17,6 +17,7 @@ from unittest.mock import MagicMock, patch
 from botocore.exceptions import ClientError
 from django.test import SimpleTestCase, override_settings
 
+from admin_panel.constants import MAX_BOOK_PHOTOS
 from admin_panel.storage_s3 import (
     CACHE_CONTROL,
     PhotoStorageError,
@@ -280,3 +281,10 @@ class WidgetPhotoUrlTests(SimpleTestCase):
     def test_empty_list_renders_placeholder(self):
         html = MultipleImageWidget().render('photos', [])
         self.assertIn('Нет загруженных фотографий', html)
+
+    def test_widget_renders_photo_limit_from_constants(self):
+        # Лимит приходит из constants.MAX_BOOK_PHOTOS, а не хардкодится в шаблоне:
+        # иначе текст и JS разъедутся с реальным ограничением в админке.
+        html = MultipleImageWidget().render('photos', [])
+        self.assertIn('до %d файлов' % MAX_BOOK_PHOTOS, html)
+        self.assertIn('var MAX_PHOTOS = %d;' % MAX_BOOK_PHOTOS, html)

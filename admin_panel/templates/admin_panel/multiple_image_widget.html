@@ -15,13 +15,13 @@
     </div>
 
     <div class="upload-section">
-        <h4>Добавить фотографии (до 10 файлов):</h4>
+        <h4>Добавить фотографии (до {{ max_photos }} файлов):</h4>
         <input type="file"
                name="{{ name }}"
                multiple
                accept="image/*"
                class="multiple-file-input">
-        <p class="hint">💡 Ctrl/Cmd — выбор нескольких. Всего не более 10 фото.</p>
+        <p class="hint">💡 Ctrl/Cmd — выбор нескольких. Всего не более {{ max_photos }} фото.</p>
         <div class="selected-files-preview" id="preview-{{ name }}"></div>
     </div>
 
@@ -53,6 +53,8 @@
     var fileInput  = widgetEl.querySelector('input[type="file"]');
     var preview    = document.getElementById('preview-{{ name }}');
     var hiddenFld  = document.getElementById('existing-{{ name }}');
+    // Лимит приходит из виджета (constants.MAX_BOOK_PHOTOS) — число не дублируем.
+    var MAX_PHOTOS = {{ max_photos }};
 
     // Удаление существующего фото
     widgetEl.addEventListener('click', function(e) {
@@ -76,10 +78,10 @@
             span.textContent = (i + 1) + '. ' + f.name + ' (' + fmtSize(f.size) + ')';
             preview.appendChild(span);
         });
-        if (files.length > 10) {
+        if (files.length > MAX_PHOTOS) {
             var warn = document.createElement('div');
             warn.style.cssText = 'color:#dc3545;font-weight:bold;margin-top:4px';
-            warn.textContent = '⚠️ Будут загружены только первые 10 файлов';
+            warn.textContent = '⚠️ Будут загружены только первые ' + MAX_PHOTOS + ' файлов';
             preview.appendChild(warn);
         }
     });

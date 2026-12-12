@@ -15,6 +15,7 @@ from .models import (
     Book, Category, EksmoBook, ManualBook, Order, OrderItem, OzonTemplate, Subscription,
 )
 from . import storage_s3  # загрузка фото в Яндекс Облако (S3)
+from .constants import MAX_BOOK_PHOTOS  # лимит числа фото у книги
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin  # ← для кастомной админки пользователей
 from django.contrib.auth.models import User  # ← стандартная модель пользователя
 from .widgets import MultipleImageWidget, TagInputWidget
@@ -527,13 +528,13 @@ class BaseBookAdmin(admin.ModelAdmin):
         super().save_model(request, obj, form, change)
 
         files = request.FILES.getlist('photos') if 'photos' in request.FILES else []
-        # Лимит 10 фото проверяем ДО загрузки: иначе «лишние» файлы улетят
+        # Лимит MAX_BOOK_PHOTOS проверяем ДО загрузки: иначе «лишние» файлы улетят
         # в облако и останутся там мусором, так и не попав в карточку.
-        free_slots = max(0, 10 - len(existing_photos))
+        free_slots = max(0, MAX_BOOK_PHOTOS - len(existing_photos))
         new_photo_paths = self._save_uploaded_photos(request, obj, files[:free_slots])
         if new_photo_paths:
             # Второй write только когда фото реально добавлены.
-            obj.photos = (existing_photos + new_photo_paths)[:10]
+            obj.photos = (existing_photos + new_photo_paths)[:MAX_BOOK_PHOTOS]
             obj.save(update_fields=['photos'])
 
     def _save_uploaded_photos(self, request, obj, files):

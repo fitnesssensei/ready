@@ -6,7 +6,7 @@
 - при ошибке облака или выключенном флаге файл сохраняется локально,
   а администратор видит предупреждение;
 - без новых файлов в облако не ходим и лишний раз книгу не сохраняем;
-- лимит 10 фото соблюдается ДО загрузки (без «мусора» в бакете).
+- лимит MAX_BOOK_PHOTOS (30) фото соблюдается ДО загрузки (без «мусора» в бакете).
 
 База данных нужна: `Book` при создании обращается к категории по умолчанию,
 а админка делает реальные `save()`. Сеть не используется — облако замокано.
@@ -23,6 +23,7 @@ from django.test import RequestFactory, TestCase
 
 from admin_panel.admin import ManualBookAdmin
 from admin_panel.models import ManualBook
+from admin_panel.constants import MAX_BOOK_PHOTOS
 from admin_panel.storage_s3 import PhotoStorageError
 
 CLOUD_URL = 'https://storage.yandexcloud.net/gory-knig/book_photos/T-1/abc.jpg'
@@ -129,9 +130,9 @@ class SaveModelPhotoTests(TestCase):
         upload.assert_not_called()
         self.assertEqual(self.book.photos, ['book_photos/old.jpg'])
 
-    def test_ten_photo_limit_checks_before_upload(self):
-        # 9 уже есть + 2 новых файла → в облако уходит только один.
-        existing = [f'book_photos/{i}.jpg' for i in range(9)]
+    def test_photo_limit_checks_before_upload(self):
+        # На один слот меньше лимита + 2 новых файла → в облако уходит только один.
+        existing = [f'book_photos/{i}.jpg' for i in range(MAX_BOOK_PHOTOS - 1)]
         request = make_request(self.user, {'photos': make_files(count=2)})
 
         with patch('admin_panel.admin.storage_s3.is_enabled', return_value=True), \
@@ -141,11 +142,24 @@ class SaveModelPhotoTests(TestCase):
 
         self.book.refresh_from_db()
         self.assertEqual(upload.call_count, 1)
-        self.assertEqual(len(self.book.photos), 10)
+        self.assertEqual(len(self.book.photos), MAX_BOOK_PHOTOS)
+
+    def test_photo_limit_truncates_bulk_upload(self):
+        # Файлов на один больше лимита: сохраняем ровно MAX_BOOK_PHOTOS, лишний не грузим.
+        request = make_request(self.user, {'photos': make_files(count=MAX_BOOK_PHOTOS + 1)})
+
+        with patch('admin_panel.admin.storage_s3.is_enabled', return_value=True), \
+                patch('admin_panel.admin.storage_s3.upload_book_photo',
+                      return_value=CLOUD_URL) as upload:
+            self.admin.save_model(request, self.book, make_form(), change=False)
+
+        self.book.refresh_from_db()
+        self.assertEqual(upload.call_count, MAX_BOOK_PHOTOS)
+        self.assertEqual(len(self.book.photos), MAX_BOOK_PHOTOS)
 
     def test_no_free_slots_skips_upload(self):
-        # У книги уже 10 фото — загружать нечего, в облако не ходим.
-        existing = [f'book_photos/{i}.jpg' for i in range(10)]
+        # У книги уже MAX_BOOK_PHOTOS фото — загружать нечего, в облако не ходим.
+        existing = [f'book_photos/{i}.jpg' for i in range(MAX_BOOK_PHOTOS)]
         request = make_request(self.user, {'photos': make_files(count=2)})
 
         with patch('admin_panel.admin.storage_s3.is_enabled', return_value=True), \

@@ -536,7 +536,7 @@ checkout, order, lastFocus, user, profileTab, hints {index, steps, lastFocus}`.
 - модели: `Category`, `Book` (~60 полей: `title, author, genre, category,
   series, publisher, publication_year, condition, cover_type, book_type,
   language, pages, description, price, old_price, stock, isbn, photos
-  (JSONField, до 10 путей в `media/book_photos`), created_at/updated_at,
+  (JSONField, до 30 путей в `media/book_photos`), created_at/updated_at,
   created_by`), `OzonTemplate`, прокси `ManualBook`/`EksmoBook`;
 - админка `django.contrib.admin`, страницы `/shop/` (dashboard, products,
   orders, customers — пока шаблоны без данных);
