@@ -856,8 +856,8 @@ git log --oneline -3       # убедиться, что нужные комми�
   `Печатная_книга_28.11.2026_1.xlsx` (`admin_panel/views.py`), тесты
   `admin_panel/tests_ozon_template.py`.
 - Миграций **нет** — модели не менялись, `migrate` пройдёт как «No migrations to apply».
-- Ветка `yaFoto` (Яндекс Object Storage, `boto3`, `PHOTO_S3_ENABLED`) в этот релиз
-  **не входит** и деплоится отдельно.
+- Ветка `yaFoto` (Яндекс Object Storage, `boto3`, `PHOTO_S3_ENABLED`) **влита** в
+  ветку `knigi` коммитом `347aed2` и деплоится вместе с ней.
 
 ### 15.4. Бэкап на сервере
 
@@ -891,9 +891,9 @@ python manage.py collectstatic --noinput
 sudo systemctl restart gunicorn
 ```
 
-Если деплоится ветка `yaFoto`, **до** `git pull`/рестарта нужен `pip install -r requirements.txt`
-(добавляется `boto3==1.44.7`): `admin_panel/admin.py` импортирует `storage_s3`, иначе gunicorn
-упадёт на импорте.
+В ветке `knigi` (после мержа `yaFoto`) `admin_panel/admin.py` импортирует `storage_s3`,
+поэтому **до** `git pull`/рестарта нужен `pip install -r requirements.txt`
+(в нём появился `boto3==1.44.7`), иначе gunicorn упадёт на импорте.
 
 ### 15.6. Загрузить новый шаблон Ozon (обязательно)
 
