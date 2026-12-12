@@ -916,3 +916,13 @@ class CustomUserAdmin(BaseUserAdmin):
 # Отключаем стандартную регистрацию User и регистрируем нашу кастомную
 admin.site.unregister(User)
 admin.site.register(User, CustomUserAdmin)
+
+# ──────────────────────────────────────────────
+# Отдельная группа «Магазин» в индексе админки
+# ──────────────────────────────────────────────
+# «Заказы витрины» и «Подписки» выносим из общей группы admin_panel, чтобы они
+# не терялись среди книг. Реализация — в admin_panel/shop_group.py, миграций не требует.
+from .shop_group import install as _install_shop_group  # noqa: E402
+
+_install_shop_group()
+
