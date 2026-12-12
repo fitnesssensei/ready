@@ -100,6 +100,9 @@ section[id], footer[id] { scroll-margin-top: 132px; }
 
 .book-card__media { margin-bottom: 10px; }
 .book-card .cover > * { display: none; }
+/* Стрелки карусели фотографий на телефоне не нужны: листаем свайпом,
+   точки-индикаторы остаются (решение человека 2026-12-12). */
+.book-carousel__nav { display: none; }
 .book-card .price--old { display: none; }
 .book-card__body { gap: 3px; }
 

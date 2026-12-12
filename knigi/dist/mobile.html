@@ -338,7 +338,8 @@ select { border-radius: var(--radius); }
 .book-carousel__nav:hover { background: rgba(34, 27, 51, 0.82); }
 .book-carousel__nav--prev { left: 8px; }
 .book-carousel__nav--next { right: 8px; }
-/* На тач-экранах наведения нет — стрелки видны всегда */
+/* На тач-экранах наведения нет — стрелки видны всегда.
+   В мобильной версии (mobile.css) стрелки скрыты целиком: листаем свайпом и точками. */
 @media (hover: none) {
   .book-carousel__nav { opacity: 1; }
 }
@@ -932,6 +933,9 @@ section[id], footer[id] { scroll-margin-top: 132px; }
 
 .book-card__media { margin-bottom: 10px; }
 .book-card .cover > * { display: none; }
+/* Стрелки карусели фотографий на телефоне не нужны: листаем свайпом,
+   точки-индикаторы остаются (решение человека 2026-12-12). */
+.book-carousel__nav { display: none; }
 .book-card .price--old { display: none; }
 .book-card__body { gap: 3px; }
 

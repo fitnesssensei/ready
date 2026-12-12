@@ -633,3 +633,25 @@ test('первый экран: настольный hero без вымышлен
   assert.ok(shop.includes('cover__title'), 'пропала типографская обложка в карточке');
 });
 
+
+test('карусель фото: на телефоне без стрелок, на настольном — со стрелками', () => {
+  // Решение человека 2026-12-12: в мобильной версии листаем свайпом и точками,
+  // стрелки ‹ › оставляем только на настольной версии
+  const mobile = fs.readFileSync(path.join(ROOT, 'assets/css/mobile.css'), 'utf8');
+  const base = fs.readFileSync(path.join(ROOT, 'assets/css/base.css'), 'utf8');
+  const shop = fs.readFileSync(path.join(ROOT, 'assets/js/shop.js'), 'utf8');
+
+  assert.match(
+    mobile,
+    /\.book-carousel__nav\s*\{[^}]*display:\s*none/,
+    'mobile.css: стрелки карусели не скрыты'
+  );
+  assert.ok(
+    !/\.book-carousel__nav\s*\{[^}]*display:\s*none/.test(base),
+    'base.css: стрелки скрыты для всех версий — сломался настольный вид'
+  );
+  // Разметка стрелок остаётся в шаблоне: их рисует общая карусель
+  assert.ok(shop.includes('data-carousel-prev'), 'из шаблона пропала стрелка «назад»');
+  assert.ok(shop.includes('data-carousel-dot'), 'из шаблона пропали точки карусели');
+});
+
