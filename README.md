@@ -61,6 +61,7 @@ ready/
 ├── import_ast.py                     # импорт книг издательства АСТ (source='ast')
 ├── import_eksmo_books.py             # импорт книг Эксмо (source='eksmo')
 ├── import_ozon_books.py              # импорт книг Ozon (source='ozon') в «Книги из Ozon»
+├── attach_ozon_photos.py             # массовая привязка фото из shops/ к книгам Ozon
 ├── merge_json.py                     # объединение JSON-файлов
 ├── extract_dims.py                   # извлечение размеров из JSON
 ├── deploy/                           # скрипты оптимизации и замеров прода (см. раздел 19)
@@ -623,6 +624,22 @@ python import_ozon_books.py --force                    # повторный пр
   и первые три готовые записи.
 
 Решения и порядок работ — `planOzon.md` §3–§6.
+
+### `attach_ozon_photos.py`
+
+Массовая привязка фото из выгрузки магазинов (`shops/<магазин>/<папка книги>/01.jpg…`)
+к книгам раздела «Книги из Ozon»: файлы уходят в Yandex Object Storage, ссылки — в `Book.photos`.
+Книга ищется по названию из `info.json` среди `source='ozon'`, поэтому импорт должен быть уже сделан.
+
+```bash
+python attach_ozon_photos.py --dry-run     # посчитать, ничего не заливая
+python attach_ozon_photos.py --limit 3     # пробная партия
+python attach_ozon_photos.py               # все найденные папки
+```
+
+Повторный запуск перезаписывает те же объекты (`book_photos/<папка книги>/<имя файла>`),
+поэтому копий в бакете не появляется. Одна сломанная папка не роняет прогон — ошибка
+попадает в отчёт.
 
 ### `import_eksmo_books.py`
 
