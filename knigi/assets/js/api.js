@@ -69,6 +69,69 @@
     });
   }
 
+  /* ---------- Кэш ответов в браузере (слой 3) ----------
+     Повторный заход рисует каталог из localStorage, пока свежие данные едут
+     по сети (stale-while-revalidate). На списание старая цена не влияет —
+     сумму и остатки сервер считает сам (storefront/api.py::create_order), —
+     но экран может врать, поэтому shop.js обновляет каталог перед оформлением
+     заказа и сбрасывает кэш после него. */
+
+  var CACHE_VERSION = 'v1';
+  var CACHE_PREFIX = 'gory-knig:cache:' + CACHE_VERSION + ':';
+  var CACHE_TTL = 10 * 60 * 1000;      // 10 минут: старше — не показываем вовсе
+  var CACHE_MAX_CHARS = 300 * 1024;    // localStorage не резиновый (5 МБ)
+
+  function storage() {
+    try {
+      return window.localStorage || null;
+    } catch (e) {
+      return null;  // приватный режим: обращение к storage кидает исключение
+    }
+  }
+
+  function readCache(name) {
+    var store = storage();
+    if (!store) return null;
+    try {
+      var raw = store.getItem(CACHE_PREFIX + name);
+      if (!raw) return null;
+      var entry = JSON.parse(raw);
+      if (!entry || typeof entry.ts !== 'number' || !entry.data) return null;
+      if (Date.now() - entry.ts > CACHE_TTL) return null;
+      return entry.data;
+    } catch (e) {
+      return null;  // битая запись — грузим заново, витрина не падает
+    }
+  }
+
+  function writeCache(name, data) {
+    var store = storage();
+    if (!store) return;
+    try {
+      var raw = JSON.stringify({ ts: Date.now(), data: data });
+      if (raw.length > CACHE_MAX_CHARS) return;
+      store.setItem(CACHE_PREFIX + name, raw);
+    } catch (e) {
+      /* переполнение или запрет записи: работаем без кэша */
+    }
+  }
+
+  function clearCache() {
+    var store = storage();
+    if (!store) return;
+    try {
+      var keys = [];
+      var total = typeof store.length === 'number' ? store.length : 0;
+      for (var index = 0; index < total; index += 1) {
+        var key = store.key(index);
+        if (key && key.indexOf(CACHE_PREFIX) === 0) keys.push(key);
+      }
+      keys.forEach(function (key) { store.removeItem(key); });
+    } catch (e) {
+      /* чистить нечего */
+    }
+  }
+
   // Параметры витрины → query-строка API
   function buildQuery(state, page, pageSize) {
     var parts = [];
@@ -153,30 +216,76 @@
     mapConditions: mapConditions,
     buildQuery: buildQuery,
     csrfToken: csrfToken,
+    // Принудительно забыть кэш каталога (например, после крупной правки данных)
+    clearCache: clearCache,
 
-    // Каталог: возвращает книги в формате карточек knigi
-    loadBooks: function (state, page, pageSize) {
+    // Каталог: возвращает книги в формате карточек knigi.
+    // Кэш отдаёт первую страницу мгновенно, свежие данные приходят в onUpdate.
+    loadBooks: function (state, page, pageSize, onUpdate) {
       var url = BASE + '/books/?' + buildQuery(state, page, pageSize);
-      return getJSON(url).then(function (body) {
-        return {
+      var name = 'books:' + url;
+      // Вторую и следующие страницы не кэшируем: их дописывают к уже видимому
+      var useCache = numberOrZero(page || 1) <= 1;
+
+      var network = getJSON(url).then(function (body) {
+        var result = {
           books: (body.results || []).map(mapBook),
           count: numberOrZero(body.count),
           page: numberOrZero(body.page) || 1,
           pages: numberOrZero(body.pages) || 1
         };
+        if (useCache) writeCache(name, result);
+        return result;
+      });
+
+      var cached = useCache ? readCache(name) : null;
+      if (!cached) return network;
+
+      // Свежие данные догоняют кэш: витрина перерисуется без «мигания»
+      network.then(function (fresh) {
+        if (typeof onUpdate === 'function') onUpdate(fresh);
+      }).catch(function () {
+        /* сеть упала — остаёмся на кэше, ошибку не показываем */
+      });
+
+      return Promise.resolve({
+        books: cached.books,
+        count: cached.count,
+        page: cached.page,
+        pages: cached.pages,
+        cached: true
       });
     },
 
     // Жанры и сохранность, которые реально есть на витрине
-    loadFilters: function () {
-      return Promise.all([
+    loadFilters: function (onUpdate) {
+      var name = 'filters';
+
+      var network = Promise.all([
         getJSON(BASE + '/categories/'),
         getJSON(BASE + '/conditions/')
       ]).then(function (responses) {
-        return {
+        var result = {
           categories: mapCategories(responses[0]),
           conditions: mapConditions(responses[1])
         };
+        writeCache(name, result);
+        return result;
+      });
+
+      var cached = readCache(name);
+      if (!cached) return network;
+
+      network.then(function (fresh) {
+        if (typeof onUpdate === 'function') onUpdate(fresh);
+      }).catch(function () {
+        /* остаёмся на кэше */
+      });
+
+      return Promise.resolve({
+        categories: cached.categories,
+        conditions: cached.conditions,
+        cached: true
       });
     },
 

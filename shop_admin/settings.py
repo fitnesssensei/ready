@@ -33,6 +33,8 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    # gzip только для витрины и /api/: в админке CSRF-токены, сжимать их лишний риск
+    'storefront.middleware.StorefrontGZipMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -156,6 +158,10 @@ STOREFRONT_PAGE_SIZE = config('STOREFRONT_PAGE_SIZE', default=24, cast=int)
 STOREFRONT_MAX_PAGE_SIZE = config('STOREFRONT_MAX_PAGE_SIZE', default=60, cast=int)
 # Сколько секунд кэшировать списки жанров/сохранности (LocMemCache, свой у воркера).
 STOREFRONT_CACHE_TTL = config('STOREFRONT_CACHE_TTL', default=300, cast=int)
+# Кэш готовых ответов каталога. Ключ привязан к отпечатку каталога
+# (число видимых книг + max(updated_at)), так что правка в админке сбрасывает
+# кэш сразу; TTL — предохранитель для массовых queryset.update().
+STOREFRONT_CATALOG_CACHE_TTL = config('STOREFRONT_CATALOG_CACHE_TTL', default=120, cast=int)
 # Антиспам: заказов и подписок с одного IP в минуту.
 STOREFRONT_ORDER_RATE_LIMIT = config('STOREFRONT_ORDER_RATE_LIMIT', default=5, cast=int)
 

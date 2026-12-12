@@ -16,6 +16,8 @@
   var api = window.GORY_KNIG_API || null;
   var PAGE_LIMIT = 60;  // столько же, сколько максимум на сервере
   var catalogMeta = { count: 0, page: 1, pages: 1 };
+  // Номер последнего запроса каталога: ответ на устаревший фильтр не рисуем
+  var catalogRequestId = 0;
   // 'api' — каталог из БД, 'local' — данные передала страница, 'offline' — API не ответил
   var dataSource = books.length ? 'local' : (api ? 'api' : 'offline');
   var PRICE_MIN = 5000;
@@ -304,12 +306,23 @@
     if (!api) return;
 
     var nextPage = mode === 'more' ? catalogMeta.page + 1 : 1;
-    api.loadBooks(state, nextPage, PAGE_LIMIT).then(function (result) {
+    var requestId = ++catalogRequestId;
+
+    function apply(result) {
       dataSource = 'api';
       catalogMeta = { count: result.count, page: result.page, pages: result.pages };
       setBooks(mode === 'more' ? books.concat(result.books) : result.books);
       renderAll();
+    }
+
+    api.loadBooks(state, nextPage, PAGE_LIMIT, function (fresh) {
+      // Кэш показали сразу, свежие данные догнали — перерисовываем без «мигания»
+      if (requestId === catalogRequestId) apply(fresh);
+    }).then(function (result) {
+      if (requestId !== catalogRequestId) return;  // фильтры успели смениться
+      apply(result);
     }).catch(function () {
+      if (requestId !== catalogRequestId) return;
       if (dataSource === 'api' && books.length) {
         // Не смогли догрузить следующую страницу — оставляем то, что уже видно
         showCatalogNotice('Не удалось загрузить ещё книги. Проверьте связь и попробуйте снова.');
@@ -1704,7 +1717,10 @@
       state.cart = [];
       state.checkout = true;
       saveJSON(STORAGE.cart, state.cart);
+      // Заказ списал остатки: кэш каталога устарел, показываем свежие данные
+      if (api && api.clearCache) api.clearCache();
       renderAll();
+      if (api && dataSource === 'api') requestCatalog('reset');
       toast('Заказ ' + result.number + ' принят — ' + money(result.total));
     }).catch(function (error) {
       if (button) button.disabled = false;
@@ -1810,6 +1826,9 @@
       state.checkout = true;
       state.order = null;
       renderCart();
+      // Цены и остатки могли устареть в кэше: перед вводом данных тянем свежий
+      // каталог. Ответ обычно 304, так что это дешёво.
+      if (api && dataSource === 'api') requestCatalog('reset');
       return;
     }
 
@@ -2048,11 +2067,13 @@
     // Каталог из БД: страница стартует пустой, данные приходят из API.
     // Фильтры (жанры, сохранность) — тоже из API.
     if (api) {
-      api.loadFilters().then(function (filters) {
+      // Кэш отдаёт фильтры сразу, свежие приходят вторым вызовом
+      function applyFilters(filters) {
         if (filters.categories && filters.categories.length) categories = filters.categories;
         if (filters.conditions && filters.conditions.length) conditions = filters.conditions;
         renderAll();
-      }).catch(function () {
+      }
+      api.loadFilters(applyFilters).then(applyFilters).catch(function () {
         /* фильтры не пришли: остаются только разделы, переданные страницей */
       });
       requestCatalog('reset');
