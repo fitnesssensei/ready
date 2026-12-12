@@ -15,7 +15,7 @@ from django.contrib import admin
 SHOP_SECTION_TITLE = 'Магазин'
 
 # Модели, которые переезжают в «Магазин» (сравнение по object_name).
-SHOP_MODEL_NAMES = ('Order', 'Subscription')
+SHOP_MODEL_NAMES = ('Order', 'Subscription', 'OzonBook')
 
 # Исходный метод сайта: храним ссылку, чтобы обёртка вызывала именно его.
 _original_get_app_list = admin.site.get_app_list

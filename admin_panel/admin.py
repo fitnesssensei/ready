@@ -12,7 +12,7 @@ from django.shortcuts import redirect
 from django.urls import path, reverse
 
 from .models import (
-    Book, Category, EksmoBook, ManualBook, Order, OrderItem, OzonTemplate, Subscription,
+    Book, Category, EksmoBook, ManualBook, Order, OrderItem, OzonBook, OzonTemplate, Subscription,
 )
 from . import storage_s3  # загрузка фото в Яндекс Облако (S3)
 from .constants import MAX_BOOK_PHOTOS  # лимит числа фото у книги
@@ -436,7 +436,7 @@ class BaseBookAdmin(admin.ModelAdmin):
     autocomplete_fields = ['category']  # добавил - автокомплит для категории
 
     list_display = ( 
-        'sku', 'author', 'author_oblozh', 'title', 'publisher', 'publication_year', 'series', 'pages', 'isbn',  # 'description',
+        'sku', 'author', 'author_oblozh', 'title', 'publisher', 'publication_year', 'series', 'pages', 'isbn', 'isbn_2',  # 'description',
         'category', 'book_type', 'condition', 'genre', 'cover_type', 'paper_type', 'language', 'translator', 'illustrator',
         'target_audience', 'age_restrictions', 'is_adult', 'price', 'old_price', 'vat_rate', 'stock', 'is_published',  # 'tnved_code',
         'hashtags', 'display_dimensions', 'created_at',
@@ -451,7 +451,7 @@ class BaseBookAdmin(admin.ModelAdmin):
     )
     search_fields = (
         'sku', 'title', 'author', 'author_oblozh', 'illustrator', 'translator', 'genre',
-        'publisher', 'series', 'language', 'isbn', 'isbn_digits', 'hashtags',  # добавил хештеги
+        'publisher', 'series', 'language', 'isbn', 'isbn_2', 'isbn_digits', 'hashtags',  # добавил хештеги
     )
     ordering = ('-created_at',)
     show_full_result_count = False 
@@ -460,7 +460,7 @@ class BaseBookAdmin(admin.ModelAdmin):
     fieldsets = (
         ('Основная информация', {
             'fields': (
-                'sku', 'author', 'author_oblozh', 'title', 'publisher', 'publication_year', 'series', 'pages', 'isbn', 'description',
+                'sku', 'author', 'author_oblozh', 'title', 'publisher', 'publication_year', 'series', 'pages', 'isbn', 'isbn_2', 'description',
                 'category', 'book_type', 'condition', 'genre', 'cover_type', 'paper_type', 'language', 'translator', 'illustrator', 
                 'target_audience', 'age_restrictions', 'is_adult', 'price', 'old_price', 'vat_rate', 'stock', 'is_published', 'tnved_code',
                 'weight', 'length', 'width', 'height', 'hashtags', 'photos',
@@ -642,17 +642,23 @@ class BookRedirectAdmin(admin.ModelAdmin):
         book = Book.objects.filter(pk=object_id).only('source').first()
         if not book:
             return redirect('admin:admin_panel_manualbook_changelist')
+        # object_id передаём позиционно: redirect(to, *args) иначе уходит в
+        # reverse как kwargs и падает с NoReverseMatch.
+        if book.source == Book.SOURCE_OZON:
+            return redirect('admin:admin_panel_ozonbook_change', object_id)
         if book.source == Book.SOURCE_EKSMO:
-            return redirect('admin:admin_panel_eksmobook_change', args=[object_id])
-        return redirect('admin:admin_panel_manualbook_change', args=[object_id])
+            return redirect('admin:admin_panel_eksmobook_change', object_id)
+        return redirect('admin:admin_panel_manualbook_change', object_id)
 
     def delete_view(self, request, object_id, extra_context=None):
         book = Book.objects.filter(pk=object_id).only('source').first()
         if not book:
             return redirect('admin:admin_panel_manualbook_changelist')
+        if book.source == Book.SOURCE_OZON:
+            return redirect('admin:admin_panel_ozonbook_delete', object_id)
         if book.source == Book.SOURCE_EKSMO:
-            return redirect('admin:admin_panel_eksmobook_delete', args=[object_id])
-        return redirect('admin:admin_panel_manualbook_delete', args=[object_id])
+            return redirect('admin:admin_panel_eksmobook_delete', object_id)
+        return redirect('admin:admin_panel_manualbook_delete', object_id)
 
 
 @admin.register(ManualBook)
@@ -822,6 +828,17 @@ class EksmoBookAdmin(BaseBookAdmin):
 
     def _set_source(self, obj):
         obj.source = Book.SOURCE_EKSMO
+
+
+@admin.register(OzonBook)
+class OzonBookAdmin(BaseBookAdmin):
+    """Раздел «Книги из Ozon»: только книги с source='ozon'."""
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).filter(source=Book.SOURCE_OZON)
+
+    def _set_source(self, obj):
+        obj.source = Book.SOURCE_OZON
 
 
 # =============================================================================

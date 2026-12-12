@@ -10,11 +10,13 @@
 SOURCE_MANUAL = 'manual'
 SOURCE_EKSMO = 'eksmo'
 SOURCE_AST = 'ast'
+SOURCE_OZON = 'ozon'
 
 SOURCE_CHOICES = [
     (SOURCE_MANUAL, 'Админка'),
     (SOURCE_EKSMO, 'Импорт Эксмо'),
     (SOURCE_AST, 'Импорт АСТ'),
+    (SOURCE_OZON, 'Импорт Ozon'),
 ]
 
 # --- Типы переплёта ---

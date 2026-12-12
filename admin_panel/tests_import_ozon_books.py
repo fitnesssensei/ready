@@ -1,0 +1,263 @@
+"""Тесты импортёра Ozon (`admin_panel.ozon_import`) — без сети и без реального файла.
+
+Фикстура — 7 записей, повторяющих крайние случаи books.json: два ISBN через
+запятую, мусорный ISBN `'0'`, неизвестный язык, «Антикварная книга», категория
+издательства, одинаковые ISBN у двух книг (дедупликации нет).
+"""
+
+import json
+import os
+import tempfile
+
+from django.core.management.base import CommandError
+from django.test import SimpleTestCase, TestCase
+
+from admin_panel import constants
+from admin_panel.models import Book
+from admin_panel.ozon_import import (
+    GENRE_BY_CATEGORY,
+    import_rows,
+    load_rows,
+    map_row,
+    split_isbn,
+)
+
+
+def row(**overrides):
+    """Запись books.json с типичными значениями; поля переопределяются по вкусу."""
+    base = {
+        'category': 'Проза',
+        'author': 'Лифшиц Галина',
+        'title': '10 шагов к 100%-й женственности',
+        'publisher': 'Центрполиграф',
+        'binding': 'Мягкая обложка',
+        'pages': '160',
+        'year': '2010',
+        'dimensions': None,
+        'weight': None,
+        'isbn': '978-5-9524-4811-7',
+        'language': 'Русский',
+        'annotation': 'Аннотация',
+        'price': '489.00',
+        'description': 'Описание',
+        'author_oblozh': 'Лифшиц Галина',
+        'paper_type': 'Газетная',
+        'condition': 'Хорошая',
+        'age_restrictions': '16+',
+        'series': 'Серия',
+        'book_type': 'Букинистика',
+    }
+    base.update(overrides)
+    return base
+
+
+FIXTURE = [
+    row(),
+    row(title='Две ISBN', isbn='978-5-699-1, 978-5-699-2'),
+    row(title='Мусорный ISBN', isbn='0'),
+    row(title='Неизвестный язык', isbn='978-5-111-1', language='Старорусский'),
+    row(title='Антикварная книга', isbn='978-5-222-2', book_type='Антикварная книга'),
+    row(title='Издательство вместо категории', isbn='978-5-333-3', category='АСТ'),
+    row(title='Дубль ISBN', isbn='978-5-9524-4811-7'),
+]
+
+
+class SplitIsbnTests(SimpleTestCase):
+    """ISBN из файла: две части через запятую и мусорные значения."""
+
+    def test_two_isbn_split(self):
+        self.assertEqual(
+            split_isbn('978-5-9524-4811-7, 978-5-9524-4812-4'),
+            ('978-5-9524-4811-7', '978-5-9524-4812-4'),
+        )
+
+    def test_single_isbn(self):
+        self.assertEqual(split_isbn('978-5-9524-4811-7'), ('978-5-9524-4811-7', None))
+
+    def test_junk_is_kept_as_is(self):
+        self.assertEqual(split_isbn('0'), ('0', None))
+
+    def test_empty(self):
+        self.assertEqual(split_isbn(None), (None, None))
+        self.assertEqual(split_isbn('   '), (None, None))
+
+
+class MapRowTests(SimpleTestCase):
+    """Ярлыки → коды модели, числа и особые решения плана."""
+
+    def test_labels_mapped_to_codes(self):
+        kwargs, problems = map_row(row())
+
+        self.assertEqual(kwargs['cover_type'], 'soft')
+        self.assertEqual(kwargs['paper_type'], 'newsprint')
+        self.assertEqual(kwargs['condition'], 'good')
+        self.assertEqual(kwargs['book_type'], 'bookinist')
+        self.assertEqual(kwargs['language'], 'russian')
+        self.assertEqual(kwargs['genre'], 'prose')
+        self.assertEqual(kwargs['source'], constants.SOURCE_OZON)
+        self.assertEqual(problems, {})
+
+    def test_numbers_parsed(self):
+        kwargs, _ = map_row(row(pages='160', year='2010', price='489.00', weight='320'))
+
+        self.assertEqual(kwargs['pages'], 160)
+        self.assertEqual(kwargs['publication_year'], 2010)
+        self.assertEqual(str(kwargs['price']), '489.00')
+        self.assertEqual(str(kwargs['weight']), '320')
+
+    def test_two_isbn_go_to_both_fields(self):
+        kwargs, _ = map_row(row(isbn='978-5-699-1, 978-5-699-2'))
+
+        self.assertEqual(kwargs['isbn'], '978-5-699-1')
+        self.assertEqual(kwargs['isbn_2'], '978-5-699-2')
+
+    def test_isbn_digits_computed(self):
+        kwargs, _ = map_row(row(isbn='978-5-9524-4811-7'))
+
+        self.assertEqual(kwargs['isbn_digits'], '9785952448117')
+
+    def test_unknown_language_becomes_other(self):
+        kwargs, problems = map_row(row(language='Старорусский'))
+
+        self.assertEqual(kwargs['language'], 'other')
+        self.assertEqual(problems['language'], 'Старорусский')
+
+    def test_empty_language_stays_empty(self):
+        kwargs, problems = map_row(row(language=''))
+
+        self.assertEqual(kwargs['language'], '')
+        self.assertNotIn('language', problems)
+
+    def test_antique_book_type_is_empty(self):
+        kwargs, problems = map_row(row(book_type='Антикварная книга'))
+
+        self.assertEqual(kwargs['book_type'], '')
+        self.assertNotIn('book_type', problems)
+
+    def test_publisher_in_category_gives_empty_genre(self):
+        kwargs, problems = map_row(row(category='АСТ'))
+
+        # Издательство в поле категории — ожидаемая пустота, в отчёт не идёт.
+        self.assertEqual(kwargs['genre'], '')
+        self.assertEqual(problems, {})
+
+    def test_unknown_age_restrictions_reported(self):
+        kwargs, problems = map_row(row(age_restrictions='21+'))
+
+        self.assertEqual(kwargs['age_restrictions'], '')
+        self.assertEqual(problems['age_restrictions'], '21+')
+
+    def test_description_falls_back_to_annotation(self):
+        kwargs, _ = map_row(row(description='', annotation='Только аннотация'))
+
+        self.assertEqual(kwargs['description'], 'Только аннотация')
+
+
+class ImportRowsTests(TestCase):
+    """Запись в БД: dry-run, --limit, повторный прогон, дубли ISBN."""
+
+    def test_dry_run_creates_nothing(self):
+        stats = import_rows(FIXTURE, dry_run=True)
+
+        self.assertEqual(Book.objects.count(), 0)
+        self.assertEqual(stats['prepared'], len(FIXTURE))
+        self.assertEqual(stats['created'], 0)
+        self.assertEqual(len(stats['sample']), 3)
+        self.assertTrue(stats['dry_run'])
+
+    def test_limit_takes_first_rows_only(self):
+        stats = import_rows(FIXTURE, limit=2)
+
+        self.assertEqual(stats['created'], 2)
+        self.assertEqual(Book.objects.filter(source=constants.SOURCE_OZON).count(), 2)
+        self.assertEqual(stats['total_in_file'], len(FIXTURE))
+
+    def test_full_run_fills_ozon_source(self):
+        stats = import_rows(FIXTURE)
+
+        self.assertEqual(stats['created'], len(FIXTURE))
+        self.assertEqual(Book.objects.filter(source=constants.SOURCE_OZON).count(), len(FIXTURE))
+        book = Book.objects.get(title='Две ISBN')
+        self.assertEqual(book.isbn, '978-5-699-1')
+        self.assertEqual(book.isbn_2, '978-5-699-2')
+        self.assertEqual(book.stock, 1)
+        self.assertIsNone(book.created_by)
+
+    def test_duplicate_isbn_creates_both_books(self):
+        import_rows(FIXTURE)
+
+        self.assertEqual(Book.objects.filter(isbn='978-5-9524-4811-7').count(), 2)
+
+    def test_second_run_without_force_is_refused(self):
+        import_rows(FIXTURE)
+
+        with self.assertRaises(CommandError):
+            import_rows(FIXTURE)
+
+        self.assertEqual(Book.objects.count(), len(FIXTURE))
+
+    def test_force_allows_second_run(self):
+        import_rows(FIXTURE)
+        stats = import_rows(FIXTURE, force=True)
+
+        self.assertEqual(stats['created'], len(FIXTURE))
+        self.assertEqual(Book.objects.count(), len(FIXTURE) * 2)
+
+    def test_dry_run_ignores_existing_books(self):
+        import_rows(FIXTURE)
+
+        stats = import_rows(FIXTURE, dry_run=True)
+
+        self.assertEqual(stats['existing_before'], len(FIXTURE))
+        self.assertEqual(stats['created'], 0)
+        self.assertEqual(Book.objects.count(), len(FIXTURE))
+
+    def test_problems_aggregated_by_field(self):
+        rows = [row(language='Старорусский'), row(language='Старорусский'), row(category='Космос')]
+
+        stats = import_rows(rows, dry_run=True)
+
+        self.assertEqual(stats['problems']['language'], {'Старорусский': 2})
+        self.assertEqual(stats['problems']['category'], {'Космос': 1})
+
+
+class LoadRowsTests(SimpleTestCase):
+    """Чтение выгрузки: список записей и защита от неверного формата."""
+
+    def _write(self, payload):
+        handle, path = tempfile.mkstemp(suffix='.json')
+        with os.fdopen(handle, 'w', encoding='utf-8') as target:
+            json.dump(payload, target, ensure_ascii=False)
+        self.addCleanup(os.remove, path)
+        return path
+
+    def test_list_is_loaded(self):
+        path = self._write(FIXTURE[:2])
+
+        self.assertEqual(len(load_rows(path)), 2)
+
+    def test_dict_payload_is_refused(self):
+        path = self._write({'rows': []})
+
+        with self.assertRaises(CommandError):
+            load_rows(path)
+
+
+class GenreMapTests(SimpleTestCase):
+    """Карта жанров: все коды — из справочника модели, категории файла покрыты."""
+
+    def test_all_codes_exist_in_constants(self):
+        genre_codes = {code for code, _ in constants.GENRE}
+
+        unknown = {code for code in GENRE_BY_CATEGORY.values() if code} - genre_codes
+
+        self.assertEqual(unknown, set())
+
+    def test_file_categories_covered(self):
+        """48 значений из books.json — все есть в карте (иначе уйдут в отчёт)."""
+        self.assertEqual(len(GENRE_BY_CATEGORY), 48)
+
+        kwargs, problems = map_row(row(category='Проза'))
+        self.assertEqual(kwargs['genre'], 'prose')
+        self.assertNotIn('category', problems)
+

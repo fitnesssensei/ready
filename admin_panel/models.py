@@ -87,6 +87,7 @@ class Book(models.Model):
     SOURCE_MANUAL = constants.SOURCE_MANUAL
     SOURCE_EKSMO = constants.SOURCE_EKSMO
     SOURCE_AST = constants.SOURCE_AST
+    SOURCE_OZON = constants.SOURCE_OZON
 
     SOURCE_CHOICES = constants.SOURCE_CHOICES
 
@@ -175,7 +176,10 @@ class Book(models.Model):
         verbose_name="На витрине",
         help_text="Показывать книгу в каталоге витрины «Горы книг».",
     )
-    isbn = models.CharField(max_length=20, verbose_name="ISBN", blank=True, null=True, )
+    isbn = models.CharField(max_length=60, verbose_name="ISBN", blank=True, null=True, )
+    isbn_2 = models.CharField(  # второй ISBN: в выгрузке Ozon 23 записи с двумя через запятую
+        max_length=60, verbose_name="ISBN (второй)", blank=True, null=True,
+    )
     isbn_digits = models.CharField(   # isbn без дефисов
             max_length=20,
             blank=True,
@@ -271,6 +275,15 @@ class EksmoBook(Book):
         proxy = True
         verbose_name = "Книга"
         verbose_name_plural = "База книг"
+
+
+class OzonBook(Book):
+    """Книги, залитые импортёром Ozon (source='ozon')."""
+
+    class Meta:
+        proxy = True
+        verbose_name = "Книга из Ozon"
+        verbose_name_plural = "Книги из Ozon"
 
 
 class Order(models.Model):

@@ -54,11 +54,13 @@ ready/
 │   ├── widgets.py                    # виджет загрузки нескольких фото
 │   ├── ozon_api.py                   # закомментированный Ozon API-клиент
 │   ├── storage_s3.py                 # загрузка фото книг в Яндекс Object Storage (S3)
+│   ├── ozon_import.py                # логика импорта Ozon: маппинг books.json → Book
 │   ├── management/commands/          # Django-команды импорта/обработки
 │   └── templates/admin_panel/        # шаблоны админки и демо-страниц
 ├── import_books.py                   # legacy-скрипт импорта книг (source='eksmo')
 ├── import_ast.py                     # импорт книг издательства АСТ (source='ast')
 ├── import_eksmo_books.py             # импорт книг Эксмо (source='eksmo')
+├── import_ozon_books.py              # импорт книг Ozon (source='ozon') в «Книги из Ozon»
 ├── merge_json.py                     # объединение JSON-файлов
 ├── extract_dims.py                   # извлечение размеров из JSON
 ├── deploy/                           # скрипты оптимизации и замеров прода (см. раздел 19)
@@ -160,7 +162,7 @@ python manage.py runserver
 |---|---|
 | `Category` | категории товаров с Ozon category ID |
 | `Book` | книга/товар: ≈60 полей, разделение по `source`, флаг `is_published` («на витрине») |
-| `ManualBook`, `EksmoBook` | proxy-модели `Book` для двух разделов админки |
+| `ManualBook`, `EksmoBook`, `OzonBook` | proxy-модели `Book` для трёх разделов админки («Каталог — админка», «База книг», «Книги из Ozon») |
 | `OzonTemplate` | Excel-шаблоны Ozon для экспорта |
 | `Order` | заказ с витрины «Горы книг»: номер, контакты, сумма, статус |
 | `OrderItem` | позиция заказа: снимок названия и цены |
@@ -218,19 +220,21 @@ python manage.py runserver
 Что вынесено:
 
 - списки`choices`:`SOURCE_CHOICES`,`COVER_TYPES`,`VAT_RATES`,`GENRE`,`TARGET_AUDIENCE`,`AGE_RESTRICTIONS`,`IS_ADULT`,`LANGUAGE_CHOICES`,`CONDITION_CHOICES`,`BOOK_TYPE`,`PAPER_TYPES`;
-- строковые источники: `SOURCE_MANUAL`, `SOURCE_EKSMO`, `SOURCE_AST`;
+- строковые источники: `SOURCE_MANUAL`, `SOURCE_EKSMO`, `SOURCE_AST`, `SOURCE_OZON`;
 - строковые дефолты полей: `DEFAULT_SOURCE`, `DEFAULT_GENRE`, `DEFAULT_COVER_TYPE`, `DEFAULT_BOOK_TYPE`, `DEFAULT_PAPER_TYPE`, `DEFAULT_LANGUAGE`, `DEFAULT_CONDITION`, `DEFAULT_IS_ADULT`, `DEFAULT_AGE_RESTRICTION`, `DEFAULT_VAT_RATE`, `DEFAULT_TNVED_CODE`.
 
-В классе `Book` значения ссылаются на константы модуля. Для обратной совместимости `Book.SOURCE_MANUAL / SOURCE_EKSMO / SOURCE_AST` сохранены как атрибуты-ссылки — код (`admin.py`, `import_*.py`, management-команды), использующий `Book.SOURCE_*`, работает без изменений. Миграции не потребовались (наборы значений не менялись).
-
-### ⚠️ Замечание по `admin.py` (`OzonTemplateAdmin`)
-
-При добавлении админки VK (`VkIntegrationAdmin`) в `admin_panel/admin.py` у `OzonTemplateAdmin` были удалены `readonly_fields = ('uploaded_at',)` и блок `fieldsets` (поля `name, file, description, is_active, year_from, year_to`). Код намеренно **не восстанавливали** — это требует проверки/доработки при следующем изменении VK- или Ozon-интеграции.
+В классе `Book` значения ссылаются на константы модуля. Для обратной совместимости `Book.SOURCE_MANUAL / SOURCE_EKSMO / SOURCE_AST / SOURCE_OZON` сохранены как атрибуты-ссылки — код (`admin.py`, `import_*.py`, management-команды), использующий `Book.SOURCE_*`, работает без изменений.
 
 ### Proxy-модели
 
 - `ManualBook(Book)` — ручные книги магазина.
 - `EksmoBook(Book)` — каталог Эксмо.
+- `OzonBook(Book)` — раздел «Книги из Ozon»: книги с `source='ozon'` из выгрузки Ozon
+  (группа «Магазин» в индексе админки, `/admin/admin_panel/ozonbook/`).
+
+### ⚠️ Замечание по `admin.py` (`OzonTemplateAdmin`)
+
+При добавлении админки VK (`VkIntegrationAdmin`) в `admin_panel/admin.py` у `OzonTemplateAdmin` были удалены `readonly_fields = ('uploaded_at',)` и блок `fieldsets` (поля `name, file, description, is_active, year_from, year_to`). Код намеренно **не восстанавливали** — это требует проверки/доработки при следующем изменении VK- или Ozon-интеграции.
 
 ## Proxy-модели позволяют разделять книги в админке по источнику, не создавая отдельные таблицы
 
@@ -264,11 +268,26 @@ python manage.py runserver
 
 ### Разделы
 
+Индекс `/admin/` сгруппирован: «Магазин» — витрина, «Admin_Panel» — каталог,
+«Пользователи и группы» — auth.
+
+**Магазин:**
+
+- `Заказы витрины` — заказы с витрины «Горы книг»
+- `Книги из Ozon` — книги с `source='ozon'` (наполняются `import_ozon_books.py`)
+- `Подписки` — подписки на письма с витрины
+
+**Admin_Panel:**
+
 - `Category` — категории
 - `OzonTemplate` — шаблоны Ozon
 - `Каталог — админка` — ручные книги
 - `База книг` — книги Эксмо
 - `Book` — скрытый общий список, перенаправляет в proxy-разделы
+
+Группа «Магазин» собирается в `admin_panel/shop_group.py` (обёртка
+`AdminSite.get_app_list`): Django группирует разделы по приложению, а заказы,
+подписки и книги Ozon живут в `admin_panel` вместе с каталогом.
 
 ### Возможности админки
 
@@ -576,6 +595,34 @@ Legacy-скрипт для импорта книг из `JSON/13000_libex.json`.
 - вес из текста аннотации
 
 Импортирует книги с `source='eksmo'` батчами по 500 записей.
+
+### `import_ozon_books.py`
+
+Импорт выгрузки Ozon (`JSONSS/books.json`) в раздел **«Книги из Ozon»**
+(`source='ozon'`, админка: группа «Магазин» → «Книги из Ozon»).
+Маппинг ярлыков в коды — `admin_panel/ozon_import.py` (обратные словари строятся
+из `constants.py`, карта `category → genre` — там же).
+
+```bash
+python import_ozon_books.py --dry-run                  # отчёт по маппингу, БД не трогаем
+python import_ozon_books.py --limit 5                  # пробная партия
+python import_ozon_books.py --file JSONSS/books.json   # боевой прогон
+python import_ozon_books.py --force                    # повторный прогон
+```
+
+Особенности:
+
+- файл по умолчанию — `JSONSS/books.json` (в git не попадает);
+- без `--force` импорт отказывает, если книги с `source='ozon'` уже есть;
+- дедупликации нет: две книги с одинаковым ISBN создаются обе;
+- два ISBN через запятую → `isbn` и `isbn_2`, `isbn_digits` считается при импорте;
+- мусорный ISBN (`'0'`) сохраняется как есть — данные остаются сверяемыми с файлом;
+- неизвестный язык → `other`, пустой остаётся пустым; `book_type='Антикварная книга'` → пусто;
+- `category` в файле — это жанр (`Book.genre`), FK-категория (`Book.category`) не заполняется;
+- `--dry-run` ничего не пишет, печатает отчёт «не смаппилось: <значение> — N»
+  и первые три готовые записи.
+
+Решения и порядок работ — `planOzon.md` §3–§6.
 
 ### `import_eksmo_books.py`
 
@@ -1471,8 +1518,9 @@ CREATE INDEX CONCURRENTLY book_title_trgm
 | `PublicationPeriodFilter` | кастомный | в сайдбаре | **оставлен** |
 
 Правка одна на обе страницы: `BaseBookAdmin.list_filter` в `admin_panel/admin.py`.
-Наследники — `EksmoBookAdmin` («База книг», `/admin/admin_panel/eksmobook/`)
-и `ManualBookAdmin` («Каталог — админка», `/admin/admin_panel/manualbook/`).
+Наследники — `EksmoBookAdmin` («База книг», `/admin/admin_panel/eksmobook/`),
+`ManualBookAdmin` («Каталог — админка», `/admin/admin_panel/manualbook/`)
+и `OzonBookAdmin` («Книги из Ozon», `/admin/admin_panel/ozonbook/`).
 
 Классы `PublicationPeriodFilter` и `TopPublisherFilter` **в коде оставлены**:
 `TopPublisherFilter` импортирует `deploy/measure_admin.py` (без него падают замеры)
