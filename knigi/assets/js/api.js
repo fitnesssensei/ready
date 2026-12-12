@@ -112,6 +112,9 @@
       popularity: numberOrZero(row.popularity),
       desc: row.desc || '',
       photo: row.photo_url || '',
+      photos: Array.isArray(row.photos)
+        ? row.photos.filter(function (url) { return typeof url === 'string' && url; })
+        : [],
       rare: Boolean(row.rare),
       cover: {
         bg: cover.bg || '',

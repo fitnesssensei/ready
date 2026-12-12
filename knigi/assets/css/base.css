@@ -233,11 +233,80 @@ select { border-radius: var(--radius); }
   transition: transform 0.4s var(--ease);
 }
 
+/* ---------- Карусель фотографий ---------- */
+
+.book-carousel { position: relative; }
+
+.book-carousel__track {
+  display: flex;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scroll-behavior: smooth;
+  overscroll-behavior-x: contain;
+  border-radius: 2px;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.book-carousel__track::-webkit-scrollbar { display: none; }
+
+/* Каждый снимок занимает всю ширину и «прилипает» по центру */
+.book-carousel__slide { flex: 0 0 100%; scroll-snap-align: center; scroll-snap-stop: always; }
+.book-carousel__slide-btn { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: pointer; }
+
+.book-carousel__nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(34, 27, 51, 0.6);
+  color: #fff;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.2s ease, background 0.2s ease;
+}
+.book-carousel:hover .book-carousel__nav,
+.book-carousel__nav:focus-visible { opacity: 1; }
+.book-carousel__nav:hover { background: rgba(34, 27, 51, 0.82); }
+.book-carousel__nav--prev { left: 8px; }
+.book-carousel__nav--next { right: 8px; }
+/* На тач-экранах наведения нет — стрелки видны всегда */
+@media (hover: none) {
+  .book-carousel__nav { opacity: 1; }
+}
+
+.book-carousel__dots {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 8px;
+  display: flex;
+  justify-content: center;
+  gap: 5px;
+}
+.book-carousel__dot {
+  width: 7px;
+  height: 7px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.7);
+  box-shadow: 0 0 0 1px rgba(34, 27, 51, 0.3);
+  cursor: pointer;
+  transition: width 0.2s ease, background 0.2s ease;
+}
+.book-carousel__dot.is-active { width: 18px; border-radius: 4px; background: #fff; }
+
 /* ---------- Карточка книги ---------- */
 
 .book-card { display: flex; flex-direction: column; }
 .book-card__media { position: relative; display: block; margin-bottom: 14px; }
-.book-card__open { display: block; width: 100%; }
 .book-card:hover .cover { transform: translateY(-3px); }
 .book-card:hover .book-photo { transform: translateY(-3px); }
 
@@ -563,7 +632,22 @@ body.is-cookies-open { padding-bottom: calc(16px + var(--cookies-h, 92px)); }
 
 /* ---------- Карточка книги в панели ---------- */
 
-.book-detail { display: grid; grid-template-columns: minmax(0, 240px) minmax(0, 1fr); gap: 32px; }
+.book-detail { display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 1fr); gap: 32px; }
+
+/* Детальная страница: фото занимает 2/3 высоты экрана, карусель
+   листается по одному снимку с центровкой. */
+.book-detail__media { position: relative; height: 66vh; }
+.book-detail__media .book-carousel,
+.book-detail__media .book-carousel__track,
+.book-detail__media .book-carousel__slide { height: 100%; }
+.book-detail__media .book-photo {
+  height: 100%;
+  aspect-ratio: auto;
+  object-fit: contain;
+  background: #F3EDE6;
+  box-shadow: none;
+}
+.book-detail__media .cover { height: 100%; aspect-ratio: auto; }
 .book-detail__eyebrow { display: flex; gap: 8px; margin-bottom: 12px; }
 .book-detail__title { font-size: 1.7rem; margin-bottom: 6px; }
 .book-detail__author { margin-bottom: 14px; color: var(--muted); }

@@ -1695,6 +1695,7 @@ python manage.py test admin_panel -v2 # Ran 25 tests ... OK (БД не подн�
 | `cover` | — | типографическая обложка, цвета считаются от `id` |
 | `desc` | `description` | в каталоге обрезается до 400 символов |
 | — | `photos[0]` | `photo_url` (префикс `MEDIA_BASE_URL`) |
+| — | `photos` | `photos` — все фото книги для карусели витрины (порядок админки) |
 
 ### Настройки (`shop_admin/settings.py`)
 

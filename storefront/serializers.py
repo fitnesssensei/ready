@@ -13,6 +13,10 @@
     cover  — цвета типографической обложки (детерминированно от id книги);
     rare   — «редкость» для фильтра «Только редкости».
 
+И одно расширение для карусели фотографий:
+
+    photos — список всех фото книги (`photo_url` = первое, для совместимости).
+
 Правило редкости простое и объяснимое: букинистика (``book_type='bookinist'``)
 или издание не позже 1955 года. Это производное значение, а не поле в БД.
 """
@@ -73,20 +77,31 @@ def _number(value):
     return float(value)
 
 
-def _first_photo(book):
-    photos = book.photos or []
-    if not isinstance(photos, list) or not photos:
+def _photo_url(photo):
+    """Один элемент ``Book.photos`` → абсолютная ссылка ('' для мусора)."""
+    if isinstance(photo, dict):
+        photo = photo.get('url') or photo.get('src') or ''
+    url = str(photo or '')
+    if not url:
         return ''
-    first = photos[0]
-    if isinstance(first, dict):
-        first = first.get('url') or first.get('src') or ''
-    first = str(first or '')
-    if not first:
-        return ''
-    if first.startswith(('http://', 'https://', '/')):
-        return first
+    if url.startswith(('http://', 'https://', '/')):
+        return url
     base = str(getattr(settings, 'MEDIA_BASE_URL', '') or '').rstrip('/')
-    return f'{base}/{first.lstrip("/")}'
+    return f'{base}/{url.lstrip("/")}'
+
+
+def _photo_urls(book):
+    """Все фото книги для карусели витрины: порядок как в админке."""
+    photos = book.photos or []
+    if not isinstance(photos, list):
+        return []
+    return [url for url in (_photo_url(photo) for photo in photos) if url]
+
+
+def _first_photo(book):
+    """Первое фото: обложка карточки и запасной путь к карусели."""
+    urls = _photo_urls(book)
+    return urls[0] if urls else ''
 
 
 def is_rare(book):
@@ -121,6 +136,7 @@ def book_to_dict(book, detailed=False):
         'popularity': 0,
         'desc': (book.description or '').strip()[:400],
         'photo_url': _first_photo(book),
+        'photos': _photo_urls(book),
         'stock': book.stock,
         'rare': is_rare(book),
         'cover': cover_for(book),

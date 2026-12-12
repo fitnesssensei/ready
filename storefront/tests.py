@@ -9,6 +9,7 @@
 
 import json
 
+from django.conf import settings
 from django.core.cache import cache
 from django.test import Client, TestCase
 
@@ -73,6 +74,32 @@ class CatalogApiTests(TestCase):
         self.assertEqual(card['year'], 1899)
         self.assertIsInstance(card['price'], int)
         self.assertEqual(card['tag'], 'Букинистика')
+
+    def test_photos_list_keeps_all_photos(self):
+        """Карусель на витрине: API отдаёт все фото книги, а не только первое."""
+        cloud = 'https://storage.yandexcloud.net/magaz-prod-2026/book_photos/id-1/'
+        make_book(photos=[cloud + 'a.jpg', cloud + 'b.jpg', cloud + 'c.jpg'])
+
+        card = self.client.get('/api/books/').json()['results'][0]
+
+        self.assertEqual(len(card['photos']), 3, 'в карусель попали не все фото')
+        self.assertEqual(card['photos'][0], cloud + 'a.jpg')
+        self.assertEqual(card['photo_url'], card['photos'][0], 'photo_url — это первое фото')
+
+    def test_photos_empty_when_book_has_none(self):
+        make_book()
+        card = self.client.get('/api/books/').json()['results'][0]
+
+        self.assertEqual(card['photos'], [])
+        self.assertEqual(card['photo_url'], '')
+
+    def test_local_photo_paths_get_media_prefix(self):
+        make_book(photos=['book_photos/local.jpg'])
+
+        card = self.client.get('/api/books/').json()['results'][0]
+
+        expected = settings.MEDIA_BASE_URL.rstrip('/') + '/book_photos/local.jpg'
+        self.assertEqual(card['photos'], [expected])
 
     def test_empty_values_are_not_null(self):
         make_book(pages=None, publication_year=None, old_price=None, description='')

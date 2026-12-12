@@ -448,22 +448,132 @@
       '</div>';
   }
 
-  // Фото книги приходит с сервера как book.photo (photos[0] в облаке).
+  // Фото книги приходят с сервера как book.photos (все) и book.photo (первое).
   // Принимаем только http(s) и локальные пути: javascript:/data: в src нельзя.
-  function photoSrc(book) {
-    var src = book && book.photo ? String(book.photo) : '';
+  function cleanPhoto(url) {
+    var src = url ? String(url) : '';
     return /^(https?:\/\/|\/)[^\s]*$/i.test(src) ? src : '';
   }
 
-  function photoMarkup(book) {
-    return '<img class="book-photo" src="' + esc(photoSrc(book)) + '" ' +
-      'alt="' + esc('Обложка книги «' + book.title + '»') + '" ' +
-      'loading="lazy" decoding="async">';
+  // Все годные ссылки книги: сначала список photos, иначе одиночное photo.
+  function photoList(book) {
+    var source = book && Array.isArray(book.photos) ? book.photos : [];
+    var list = [];
+    source.forEach(function (url) {
+      var clean = cleanPhoto(url);
+      if (clean) list.push(clean);
+    });
+    if (!list.length) {
+      var single = cleanPhoto(book && book.photo);
+      if (single) list.push(single);
+    }
+    return list;
   }
 
-  // Есть фото — показываем его, нет — рисуем типографскую обложку.
-  function mediaMarkup(book) {
-    return photoSrc(book) ? photoMarkup(book) : coverMarkup(book);
+  // Карусель фото: свайп/скролл с прилипанием к каждому снимку, стрелки и точки.
+  // Нет фото — остаётся типографская обложка.
+  function carouselMarkup(book, options) {
+    var photos = photoList(book);
+    if (!photos.length) return coverMarkup(book);
+
+    var detail = Boolean(options && options.detail);
+    var multi = photos.length > 1;
+    var slides = photos.map(function (src, index) {
+      var img = '<img class="book-photo" src="' + esc(src) + '" alt="' +
+        esc('Фото ' + (index + 1) + ' из ' + photos.length + ': «' + book.title + '»') + '" ' +
+        'loading="lazy" decoding="async">';
+      // В каталоге снимок открывает карточку книги — поэтому слайд делаем кнопкой.
+      return '<div class="book-carousel__slide" data-carousel-slide="' + index + '">' +
+        (detail
+          ? img
+          : '<button class="book-carousel__slide-btn" type="button" data-open-book="' +
+              esc(book.id) + '" aria-label="Подробнее о книге «' + esc(book.title) + '»">' +
+              img + '</button>') +
+      '</div>';
+    }).join('');
+
+    var controls = multi
+      ? '<button class="book-carousel__nav book-carousel__nav--prev" type="button" ' +
+          'data-carousel-prev aria-label="Предыдущее фото">‹</button>' +
+        '<button class="book-carousel__nav book-carousel__nav--next" type="button" ' +
+          'data-carousel-next aria-label="Следующее фото">›</button>' +
+        '<div class="book-carousel__dots" data-carousel-dots>' +
+          photos.map(function (src, index) {
+            return '<button class="book-carousel__dot' + (index === 0 ? ' is-active' : '') + '" ' +
+              'type="button" data-carousel-dot="' + index + '" ' +
+              'aria-label="Фото ' + (index + 1) + '"></button>';
+          }).join('') +
+        '</div>'
+      : '';
+
+    return '<div class="book-carousel' + (detail ? ' book-carousel--detail' : '') + '" ' +
+        'data-carousel data-carousel-count="' + photos.length + '">' +
+        '<div class="book-carousel__track" data-carousel-track>' + slides + '</div>' +
+        controls +
+      '</div>';
+  }
+
+  /* ---------- Карусель: стрелки, точки, синхронизация ---------- */
+
+  function carouselParts(node) {
+    var carousel = node && node.closest ? node.closest('[data-carousel]') : null;
+    if (!carousel) return null;
+    return { carousel: carousel, track: carousel.querySelector('[data-carousel-track]') };
+  }
+
+  function carouselIndex(track) {
+    if (!track || !track.clientWidth) return 0;
+    return Math.round(track.scrollLeft / track.clientWidth);
+  }
+
+  function markCarouselDot(track, index) {
+    var carousel = track && track.closest ? track.closest('[data-carousel]') : null;
+    if (!carousel || typeof carousel.querySelectorAll !== 'function') return;
+    carousel.querySelectorAll('[data-carousel-dot]').forEach(function (dot) {
+      dot.classList.toggle('is-active', Number(dot.dataset.carouselDot) === index);
+    });
+  }
+
+  function carouselScrollTo(track, index) {
+    if (!track) return;
+    var step = track.clientWidth || 0;
+    if (!step) return;
+    if (typeof track.scrollTo === 'function') {
+      track.scrollTo({ left: index * step, behavior: 'smooth' });
+    } else {
+      track.scrollLeft = index * step;
+    }
+  }
+
+  // Стрелка: шаг на один снимок, не выходя за границы карусели.
+  function carouselStep(button, delta) {
+    var parts = carouselParts(button);
+    if (!parts || !parts.track) return;
+    var count = Number(parts.carousel.dataset.carouselCount) || 0;
+    var next = carouselIndex(parts.track) + delta;
+    if (next < 0) next = 0;
+    if (count && next > count - 1) next = count - 1;
+    carouselScrollTo(parts.track, next);
+    markCarouselDot(parts.track, next);
+  }
+
+  // Точка: сразу к нужному снимку.
+  function carouselGoTo(dot) {
+    var parts = carouselParts(dot);
+    if (!parts || !parts.track) return;
+    var index = Number(dot.dataset.carouselDot) || 0;
+    carouselScrollTo(parts.track, index);
+    markCarouselDot(parts.track, index);
+  }
+
+  // Свайп/скролл: активная точка следует за видимым снимком.
+  function bindCarouselScroll() {
+    document.addEventListener('scroll', function (event) {
+      var track = event && event.target;
+      if (track && track.getAttribute && track.getAttribute('data-carousel-track') !== null) {
+        markCarouselDot(track, carouselIndex(track));
+      }
+    }, true);
   }
 
   function cardMarkup(book) {
@@ -472,10 +582,7 @@
     return '' +
       '<article class="book-card" data-card="' + esc(book.id) + '">' +
         '<div class="book-card__media">' +
-          '<button class="book-card__open" type="button" data-open-book="' + esc(book.id) + '" ' +
-            'aria-label="Подробнее о книге «' + esc(book.title) + '»">' +
-            mediaMarkup(book) +
-          '</button>' +
+          carouselMarkup(book) +
           (book.tag ? '<span class="book-card__tag">' + esc(book.tag) + '</span>' : '') +
           '<button class="book-card__fav" type="button" data-fav="' + esc(book.id) + '" ' +
             'aria-pressed="' + fav + '" aria-label="' +
@@ -924,7 +1031,7 @@
     var fav = isFav(book.id);
     var added = inCart(book.id);
     return '<div class="book-detail">' +
-        '<div class="book-detail__media">' + mediaMarkup(book) + '</div>' +
+        '<div class="book-detail__media">' + carouselMarkup(book, { detail: true }) + '</div>' +
         '<div class="book-detail__info">' +
           '<div class="book-detail__eyebrow">' +
             (book.tag ? '<span class="pill pill--accent">' + esc(book.tag) + '</span>' : '') +
@@ -1618,6 +1725,16 @@
     action = target.closest('[data-fav]');
     if (action) { toggleFav(action.dataset.fav); return; }
 
+    // Карусель фото: стрелки и точки не должны открывать карточку книги.
+    action = target.closest('[data-carousel-prev]');
+    if (action) { carouselStep(action, -1); return; }
+
+    action = target.closest('[data-carousel-next]');
+    if (action) { carouselStep(action, 1); return; }
+
+    action = target.closest('[data-carousel-dot]');
+    if (action) { carouselGoTo(action); return; }
+
     action = target.closest('[data-open-book]');
     if (action) { openBook(action.dataset.openBook); return; }
 
@@ -1922,6 +2039,7 @@
     document.addEventListener('change', onChange);
     document.addEventListener('submit', onSubmit);
     document.addEventListener('keydown', onKeydown);
+    bindCarouselScroll();
 
     document.querySelectorAll('[data-year]').forEach(function (node) {
       node.textContent = new Date().getFullYear();

@@ -260,7 +260,9 @@ section[id], footer[id] { scroll-margin-top: 132px; }
 .modal { padding: 0; align-items: end; }
 .modal__panel { width: 100%; max-height: 92vh; padding: 24px 16px calc(24px + env(safe-area-inset-bottom)); border-radius: 12px 12px 0 0; }
 .modal__close { top: 10px; right: 10px; }
-.book-detail { grid-template-columns: 110px minmax(0, 1fr); gap: 16px; }
+/* Детальная страница на телефоне: сначала крупное фото (2/3 экрана), текст ниже */
+.book-detail { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.book-detail__media { height: 62vh; }
 .book-detail__media .cover { --cover-title: 12px; padding: 10px; }
 .book-detail__media .cover__rule,
 .book-detail__media .cover__author,
@@ -387,6 +389,9 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
   .book-card__media { margin-bottom: 0; }
   .book-card .cover { aspect-ratio: 3 / 4; }
   .book-card .book-photo { aspect-ratio: 3 / 4; }
+  /* Планшет: фото слева, текст справа */
+  .book-detail { grid-template-columns: 200px minmax(0, 1fr); }
+  .book-detail__media { height: 52vh; }
   .book-card__body { gap: 4px; }
   /* Возвращаем привычный порядок: автор, название, цена и кнопка в одной строке */
   .book-card__foot { display: flex; flex-direction: row; flex-wrap: nowrap; gap: 8px; padding-top: 10px; }
