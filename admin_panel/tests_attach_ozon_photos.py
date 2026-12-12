@@ -75,6 +75,19 @@ class ScanShopsTests(SimpleTestCase):
     def test_missing_root_returns_empty(self):
         self.assertEqual(scan_shops(Path(self.root) / 'нет-такой'), [])
 
+    def test_macos_apple_double_files_ignored(self):
+        """`._01.jpg` из архива macOS — служебный файл, а не фото (баг на проде 12.12)."""
+        book_dir = make_book_folder(self.root, 'ShopA', 'book', BOOK_TITLE, photos=2)
+        (book_dir / '._01.jpg').write_bytes(b'\x00\x05\x16\x07junk')
+        (book_dir / '._02.jpg').write_bytes(b'\x00\x05\x16\x07junk')
+
+        entries = scan_shops(self.root)
+
+        self.assertEqual(
+            [os.path.basename(path) for path in entries[0]['photos']],
+            ['01.jpg', '02.jpg'],
+        )
+
 
 class AttachPhotosTests(TestCase):
     """Запись ссылок в `Book.photos` и отчёт по прогону."""

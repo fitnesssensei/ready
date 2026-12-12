@@ -46,7 +46,11 @@ def scan_shops(root='shops'):
             name = (info.get('name') or '').strip()
             photos = sorted(
                 str(path) for path in folder.iterdir()
-                if path.is_file() and path.suffix.lower() in PHOTO_EXTENSIONS
+                if path.is_file()
+                and path.suffix.lower() in PHOTO_EXTENSIONS
+                # Скрытые файлы — служебные (macOS кладёт рядом «._01.jpg»):
+                # это не картинки, в облако их отправлять нельзя.
+                and not path.name.startswith('.')
             )
             if not name or not photos:
                 continue
