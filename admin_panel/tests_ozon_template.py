@@ -127,3 +127,57 @@ class OzonPriceColumnTests(SimpleTestCase):
         for header, norm in expected.items():
             with self.subTest(header=header):
                 self.assertEqual(_normalize_ozon_header(header), norm)
+
+
+class OzonPhotoLinksTests(SimpleTestCase):
+    """Ссылки на фото: главное — одна, дополнительные — через пробел.
+
+    Подсказка в шаблоне Ozon (строка 4, колонка «Ссылки на дополнительные
+    фото») требует разделять ссылки пробелом или переносом строки; раньше
+    экспорт склеивал их через «, », и доп. фото не распознавались.
+    """
+
+    HEADERS = ['№', 'Ссылка на главное фото*', 'Ссылки на дополнительные фото']
+
+    def _fill(self, book):
+        """Заполняет шаблон одной книгой и возвращает лист с данными."""
+        path = _make_template(self.HEADERS)
+        self.addCleanup(os.unlink, path)
+        ws = load_workbook(path)['Шаблон']
+        columns, resolved = _ozon_headers_and_mapping(ws, MEDIA_BASE)
+        _fill_ozon_sheet(ws, [book], columns, resolved)
+        return ws
+
+    def test_extra_links_are_space_separated(self):
+        """Доп. ссылки разделены пробелом, главное фото — одна ссылка."""
+        ws = self._fill(_book(photos=[
+            'book_photos/q0007/a.jpg',
+            'book_photos/q0007/b.jpg',
+            'book_photos/q0007/c.jpg',
+        ]))
+        self.assertEqual(
+            ws.cell(row=FIRST_DATA_ROW, column=2).value,
+            MEDIA_BASE + 'book_photos/q0007/a.jpg',
+        )
+        self.assertEqual(
+            ws.cell(row=FIRST_DATA_ROW, column=3).value,
+            ' '.join(MEDIA_BASE + f'book_photos/q0007/{name}.jpg' for name in ('b', 'c')),
+        )
+        # Запятой в ячейке быть не должно — иначе Ozon снова не распарсит ссылки.
+        self.assertNotIn(',', ws.cell(row=FIRST_DATA_ROW, column=3).value)
+
+    def test_absolute_urls_kept_and_space_separated(self):
+        """Абсолютные ссылки (фото в Object Storage) не префиксуются media."""
+        cloud = [
+            'https://storage.yandexcloud.net/bucket/book_photos/id-729901/aaa.jpg',
+            'https://storage.yandexcloud.net/bucket/book_photos/id-729901/bbb.jpg',
+        ]
+        ws = self._fill(_book(photos=cloud))
+        self.assertEqual(ws.cell(row=FIRST_DATA_ROW, column=2).value, cloud[0])
+        self.assertEqual(ws.cell(row=FIRST_DATA_ROW, column=3).value, cloud[1])
+
+    def test_single_photo_leaves_extra_column_empty(self):
+        """Одно фото — колонка доп. ссылок пустая (а не пустая ссылка)."""
+        ws = self._fill(_book(photos=['book_photos/q0007/a.jpg']))
+        self.assertEqual(ws.cell(row=FIRST_DATA_ROW, column=3).value, '')
+
