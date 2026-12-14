@@ -150,8 +150,12 @@ def _ozon_headers_and_mapping(ws, media_base_url):
         'ссылка на главное фото': lambda book: (
             resolve_photo_url(book.photos[0], media_base_url) if book.photos else ''
         ),
+        # Ozon (подсказка в шаблоне, строка 4) требует разделять доп. ссылки
+        # пробелом или переносом строки; запятая не подходит — доп. фото
+        # не распознаются. Пробел выбран, чтобы не зависеть от того, как
+        # Excel и Ozon обрабатывают переводы строк внутри ячейки.
         'ссылки на дополнительные фото': lambda book: (
-            ', '.join(resolve_photo_url(photo, media_base_url) for photo in book.photos[1:])
+            ' '.join(resolve_photo_url(photo, media_base_url) for photo in book.photos[1:])
             if len(book.photos) > 1 else ''
         ),
         'артикул фото': lambda book: book.sku or '',
