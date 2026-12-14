@@ -15,6 +15,9 @@
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+import io
+import zipfile
+
 from django.contrib.admin.sites import AdminSite
 from django.contrib.auth.models import User
 from django.contrib.messages.storage.fallback import FallbackStorage
@@ -56,6 +59,15 @@ def make_files(count=1, name='photo.jpg'):
     """Набор «загруженных» файлов формы (содержимое не важно — облако замокано)."""
     return [SimpleUploadedFile(name, b'\xff\xd8\xff\xe0test', content_type='image/jpeg')
             for _ in range(count)]
+
+
+def make_zip_files(entries, name='photos.zip'):
+    """ZIP-архив в памяти как файл формы: entries — [(имя внутри, байты)]."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, 'w') as archive:
+        for entry_name, data in entries:
+            archive.writestr(entry_name, data)
+    return [SimpleUploadedFile(name, buffer.getvalue(), content_type='application/zip')]
 
 
 def make_form(existing_photos=None):
@@ -511,7 +523,8 @@ class PhotoFormatValidationTests(TestCase):
         self.admin = ManualBookAdmin(ManualBook, AdminSite())
         self.book = ManualBook(sku='T-5', title='Книга')
 
-    def test_zip_is_rejected_before_cloud_and_local(self):
+    def test_broken_zip_is_rejected_before_cloud_and_local(self):
+        # .zip принимается, но битый архив не должен ни в облако, ни в media/.
         request = make_request(self.user, {'photos': make_files(name='archive.zip')})
         with patch('admin_panel.admin.storage_s3.is_enabled', return_value=True), \
                 patch('admin_panel.admin.storage_s3.upload_book_photo') as upload, \
@@ -522,11 +535,11 @@ class PhotoFormatValidationTests(TestCase):
         storage.save.assert_not_called()
         self.book.refresh_from_db()
         self.assertEqual(self.book.photos, [])
-        warnings = [m.message for m in request._messages]
-        self.assertTrue(any('не сохранено' in str(m) for m in warnings), warnings)
+        warnings = [str(m.message) for m in request._messages]
+        self.assertTrue(any('не распакован' in w for w in warnings), warnings)
 
-    def test_zip_is_rejected_when_cloud_disabled(self):
-        # Локальный режим тоже не должен принимать произвольные форматы.
+    def test_broken_zip_is_rejected_when_cloud_disabled(self):
+        # Локальный режим тоже не должен сохранять архив как «фото».
         request = make_request(self.user, {'photos': make_files(name='archive.zip')})
         with patch('admin_panel.admin.storage_s3.is_enabled', return_value=False), \
                 patch('admin_panel.admin.default_storage') as storage:
@@ -547,3 +560,121 @@ class PhotoFormatValidationTests(TestCase):
         self.assertEqual(upload.call_count, 1)
         self.book.refresh_from_db()
         self.assertEqual(self.book.photos, [CLOUD_URL])
+
+class ZipUploadTests(TestCase):
+    """ZIP с фотографиями: распаковка перед облаком, лимит и предупреждения."""
+
+    def setUp(self):
+        self.user = User.objects.create_user('tester', password='secret')
+        self.admin = ManualBookAdmin(ManualBook, AdminSite())
+        self.book = ManualBook(sku='T-6', title='Книга с архивом')
+
+    def test_zip_images_uploaded_to_cloud_as_separate_files(self):
+        files = make_zip_files([
+            ('image-2.jpeg', b'second'),
+            ('image-1.jpeg', b'first'),
+        ])
+        request = make_request(self.user, {'photos': files})
+
+        with patch('admin_panel.admin.storage_s3.is_enabled', return_value=True), \
+                patch('admin_panel.admin.storage_s3.upload_book_photo',
+                      side_effect=[CLOUD_URL, OTHER_URL]) as upload:
+            self.admin.save_model(request, self.book, make_form(), change=False)
+
+        self.book.refresh_from_db()
+        self.assertEqual(self.book.photos, [CLOUD_URL, OTHER_URL])
+        # В облако уходили картинки из архива (в естественном порядке имён),
+        # а не сам .zip; ссылок на zip в photos нет.
+        self.assertEqual(
+            [call.args[0].name for call in upload.call_args_list],
+            ['image-1.jpeg', 'image-2.jpeg'],
+        )
+        self.assertFalse(any(str(p).endswith('.zip') for p in self.book.photos))
+
+    def test_zip_respects_free_slots_and_warns(self):
+        existing = [f'book_photos/{i}.jpg' for i in range(MAX_BOOK_PHOTOS - 1)]
+        files = make_zip_files([
+            ('image-1.jpg', b'a'),
+            ('image-2.jpg', b'b'),
+            ('image-3.jpg', b'c'),
+        ])
+        request = make_request(self.user, {'photos': files})
+
+        with patch('admin_panel.admin.storage_s3.is_enabled', return_value=True), \
+                patch('admin_panel.admin.storage_s3.upload_book_photo',
+                      return_value=CLOUD_URL) as upload:
+            self.admin.save_model(request, self.book, make_form(existing), change=False)
+
+        self.book.refresh_from_db()
+        self.assertEqual(upload.call_count, 1)
+        self.assertEqual(len(self.book.photos), MAX_BOOK_PHOTOS)
+        warnings = [str(m.message) for m in request._messages]
+        self.assertTrue(any('первые 1 из 3' in w for w in warnings), warnings)
+
+    def test_zip_falls_back_to_local_when_cloud_disabled(self):
+        files = make_zip_files([('a.jpg', b'a'), ('b.png', b'b')])
+        request = make_request(self.user, {'photos': files})
+
+        with patch('admin_panel.admin.storage_s3.is_enabled', return_value=False), \
+                patch('admin_panel.admin.storage_s3.upload_book_photo') as upload, \
+                patch('admin_panel.admin.default_storage') as storage:
+            storage.save.side_effect = ['book_photos/l1.jpg', 'book_photos/l2.png']
+            self.admin.save_model(request, self.book, make_form(), change=False)
+
+        upload.assert_not_called()
+        self.assertEqual(storage.save.call_count, 2)
+        # Локально сохраняются картинки с их расширениями, а не архив.
+        saved_paths = [call.args[0] for call in storage.save.call_args_list]
+        self.assertTrue(saved_paths[0].endswith('.jpg'))
+        self.assertTrue(saved_paths[1].endswith('.png'))
+        self.book.refresh_from_db()
+        self.assertEqual(self.book.photos, ['book_photos/l1.jpg', 'book_photos/l2.png'])
+
+    def test_zip_with_non_images_warns_and_uploads_images(self):
+        files = make_zip_files([('photo.jpg', b'img'), ('readme.txt', b'text')])
+        request = make_request(self.user, {'photos': files})
+
+        with patch('admin_panel.admin.storage_s3.is_enabled', return_value=True), \
+                patch('admin_panel.admin.storage_s3.upload_book_photo',
+                      return_value=CLOUD_URL) as upload:
+            self.admin.save_model(request, self.book, make_form(), change=False)
+
+        upload.assert_called_once()
+        warnings = [str(m.message) for m in request._messages]
+        self.assertTrue(any('не-изображений' in w for w in warnings), warnings)
+
+    def test_zip_without_images_shows_warning_and_uploads_nothing(self):
+        files = make_zip_files([('readme.txt', b'text')])
+        request = make_request(self.user, {'photos': files})
+
+        with patch('admin_panel.admin.storage_s3.is_enabled', return_value=True), \
+                patch('admin_panel.admin.storage_s3.upload_book_photo') as upload, \
+                patch('admin_panel.admin.default_storage') as storage:
+            self.admin.save_model(request, self.book, make_form(), change=False)
+
+        upload.assert_not_called()
+        storage.save.assert_not_called()
+        warnings = [str(m.message) for m in request._messages]
+        self.assertTrue(
+            any('не распакован' in w and 'нет изображений' in w for w in warnings),
+            warnings,
+        )
+
+    def test_zip_and_plain_photo_are_both_uploaded(self):
+        files = make_zip_files([('a.jpg', b'a')]) + make_files(name='plain.jpg')
+        request = make_request(self.user, {'photos': files})
+
+        with patch('admin_panel.admin.storage_s3.is_enabled', return_value=True), \
+                patch('admin_panel.admin.storage_s3.upload_book_photo',
+                      side_effect=[CLOUD_URL, OTHER_URL]) as upload:
+            self.admin.save_model(request, self.book, make_form(), change=False)
+
+        self.assertEqual(upload.call_count, 2)
+        # Архив разворачивается на своём месте: сначала его фото, потом обычный файл.
+        self.assertEqual(
+            [call.args[0].name for call in upload.call_args_list],
+            ['a.jpg', 'plain.jpg'],
+        )
+        self.book.refresh_from_db()
+        self.assertEqual(self.book.photos, [CLOUD_URL, OTHER_URL])
+

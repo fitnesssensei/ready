@@ -19,9 +19,9 @@
         <input type="file"
                name="{{ name }}"
                multiple
-               accept="image/*"
+               accept="image/*,.zip"
                class="multiple-file-input">
-        <p class="hint">💡 Ctrl/Cmd — выбор нескольких. Всего не более {{ max_photos }} фото.</p>
+        <p class="hint">💡 Ctrl/Cmd — выбор нескольких. Можно выбрать .zip с фотографиями — архив распакуется. Всего не более {{ max_photos }} фото.</p>
         <div class="selected-files-preview" id="preview-{{ name }}"></div>
     </div>
 
@@ -75,7 +75,9 @@
         files.forEach(function(f, i) {
             var span = document.createElement('span');
             span.className = 'file-preview-item';
-            span.textContent = (i + 1) + '. ' + f.name + ' (' + fmtSize(f.size) + ')';
+            var isZip = /\.zip$/i.test(f.name);
+            span.textContent = (i + 1) + '. ' + f.name + ' (' + fmtSize(f.size) + ')'
+                + (isZip ? ' — архив, фото распакуются при сохранении' : '');
             preview.appendChild(span);
         });
         if (files.length > MAX_PHOTOS) {

@@ -15,7 +15,7 @@ from django.urls import path, reverse
 from .models import (
     Book, Category, EksmoBook, ManualBook, Order, OrderItem, OzonBook, OzonTemplate, Subscription,
 )
-from . import storage_s3  # загрузка фото в Яндекс Облако (S3)
+from . import photo_zip, storage_s3  # фото: облако (S3) и распаковка .zip
 from .constants import MAX_BOOK_PHOTOS, MAX_CLOUD_PHOTO_DELETES  # лимиты фото
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin  # ← для кастомной админки пользователей
 from django.contrib.auth.models import User  # ← стандартная модель пользователя
@@ -562,8 +562,9 @@ class BaseBookAdmin(admin.ModelAdmin):
         files = request.FILES.getlist('photos') if 'photos' in request.FILES else []
         # Лимит MAX_BOOK_PHOTOS проверяем ДО загрузки: иначе «лишние» файлы улетят
         # в облако и останутся там мусором, так и не попав в карточку.
+        # Лимит передаём числом, а не срезом files: из .zip картинок больше, чем файлов.
         free_slots = max(0, MAX_BOOK_PHOTOS - len(existing_photos))
-        new_photo_paths = self._save_uploaded_photos(request, obj, files[:free_slots])
+        new_photo_paths = self._save_uploaded_photos(request, obj, files, free_slots)
         if new_photo_paths:
             # Второй write только когда фото реально добавлены.
             final_photos = (existing_photos + new_photo_paths)[:MAX_BOOK_PHOTOS]
@@ -586,7 +587,7 @@ class BaseBookAdmin(admin.ModelAdmin):
                 lambda: self._delete_cloud_photos(request, removed_photos)
             )
 
-    def _save_uploaded_photos(self, request, obj, files):
+    def _save_uploaded_photos(self, request, obj, files, limit=None):
         """Сохраняет загруженные фото: сначала в Object Storage, при ошибке — локально.
 
         Книга к этому моменту уже сохранена (есть pk), поэтому недоступность
@@ -597,13 +598,53 @@ class BaseBookAdmin(admin.ModelAdmin):
         `.zip`/`.bmp` облако отвергает (`PhotoStorageError`), а локальный путь
         молча сохраняет файл и кладёт его в `Book.photos` (так на проде
         у книги 729922 появился `.zip`).
+
+        `.zip` с фотографиями распаковывается (`photo_zip.extract_images`):
+        в облако и в media/ уходят отдельные картинки, сам архив не сохраняется.
+        `limit` — сколько фото ещё влезет в книгу (MAX_BOOK_PHOTOS минус уже
+        занятые слоты); лишние не грузим и предупреждаем, сколько отбросили.
         """
-        saved_paths = []
-        allowed = ', '.join(sorted(storage_s3.ALLOWED_EXTENSIONS))
+        if limit is None:
+            limit = MAX_BOOK_PHOTOS
+
+        # Сначала разворачиваем архивы: .zip — это один файл формы, но много фото.
+        uploads = []
         for uploaded_file in files:
             if not uploaded_file:
                 continue
+            name = uploaded_file.name or ''
+            if not photo_zip.is_zip(name):
+                uploads.append(uploaded_file)
+                continue
+            try:
+                images, skipped = photo_zip.extract_images(uploaded_file)
+            except photo_zip.ZipPhotoError as exc:
+                messages.warning(request, f'Архив «{name}» не распакован: {exc}.')
+                continue
+            if skipped:
+                messages.warning(
+                    request,
+                    f'В архиве «{name}» пропущено файлов не-изображений: {skipped}.',
+                )
+            uploads.extend(images)
 
+        if len(uploads) > limit:
+            if limit:
+                messages.warning(
+                    request,
+                    f'Фото больше лимита: сохранены первые {limit} из {len(uploads)} — '
+                    f'в книге не больше {MAX_BOOK_PHOTOS} фото.',
+                )
+            else:
+                messages.warning(
+                    request,
+                    f'Фото не загружены: в книге уже {MAX_BOOK_PHOTOS} фото (лимит).',
+                )
+            uploads = uploads[:limit]
+
+        saved_paths = []
+        allowed = ', '.join(sorted(storage_s3.ALLOWED_EXTENSIONS))
+        for uploaded_file in uploads:
             name = uploaded_file.name or ''
             ext = name.rsplit('.', 1)[-1].lower() if '.' in name else ''
             if ext not in storage_s3.ALLOWED_EXTENSIONS:
