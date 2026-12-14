@@ -7,6 +7,8 @@
 
 Правила (решения человека из planOzon.md §3–§5):
 - новый источник `source='ozon'`, дедупликации нет — одинаковые ISBN создаются оба;
+- `sku` — артикул продавца с карточки Ozon (ключ `sku` выгрузки); пустое значение
+  пишем как None, а не '', потому что поле `unique`;
 - ISBN не режем: две части через запятую → `isbn` и `isbn_2`; мусор (`'0'`, `'-'`)
   пишем как есть, чтобы данные оставались сверяемыми с файлом;
 - `book_type='Антикварная книга'` → пусто; неизвестный язык → `other`;
@@ -217,6 +219,9 @@ def map_row(row):
     return {
         'source': SOURCE_OZON,
         'title': _clip(clean_text(row.get('title')), 200),
+        # Артикул продавца (поле «Артикул» в админке, model Book.sku).
+        # Пустое значение — None, а не '': поле unique, пустая строка может быть одна.
+        'sku': _clip(clean_text(row.get('sku')), 50) or None,
         'author': _clip(clean_text(row.get('author')), 100),
         'author_oblozh': _clip(clean_text(row.get('author_oblozh')), 100) or None,
         'publisher': _clip(clean_text(row.get('publisher')), 100),

@@ -152,6 +152,18 @@ class MapRowTests(SimpleTestCase):
 
         self.assertEqual(kwargs['description'], 'Только аннотация')
 
+    def test_sku_is_mapped(self):
+        kwargs, problems = map_row(row(sku='11196'))
+
+        self.assertEqual(kwargs['sku'], '11196')
+        self.assertEqual(problems, {})
+
+    def test_empty_or_missing_sku_becomes_none(self):
+        # Поле unique: пустая строка у многих записей стала бы конфликтом в БД.
+        self.assertIsNone(map_row(row(sku=''))[0]['sku'])
+        self.assertIsNone(map_row(row(sku='   '))[0]['sku'])
+        self.assertIsNone(map_row(row())[0]['sku'])
+
 
 class ImportRowsTests(TestCase):
     """Запись в БД: dry-run, --limit, повторный прогон, дубли ISBN."""
@@ -187,6 +199,20 @@ class ImportRowsTests(TestCase):
         import_rows(FIXTURE)
 
         self.assertEqual(Book.objects.filter(isbn='978-5-9524-4811-7').count(), 2)
+
+    def test_sku_is_saved_to_book(self):
+        stats = import_rows([
+            row(sku='8008'),
+            row(title='Вторая', sku='11196'),
+            row(title='Без артикула', sku=''),
+        ])
+
+        self.assertEqual(stats['created'], 3)
+        self.assertEqual(
+            sorted(Book.objects.exclude(sku__isnull=True).values_list('sku', flat=True)),
+            ['11196', '8008'],
+        )
+        self.assertIsNone(Book.objects.get(title='Без артикула').sku)
 
     def test_second_run_without_force_is_refused(self):
         import_rows(FIXTURE)
