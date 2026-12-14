@@ -19,14 +19,25 @@ from django.contrib.admin.sites import AdminSite
 from django.contrib.auth.models import User
 from django.contrib.messages.storage.fallback import FallbackStorage
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import RequestFactory, TestCase
+from django.db import connection, transaction
+from django.test import RequestFactory, TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 
-from admin_panel.admin import ManualBookAdmin
-from admin_panel.models import ManualBook
+from admin_panel.admin import EksmoBookAdmin, ManualBookAdmin
+from admin_panel.models import Book, EksmoBook, ManualBook
 from admin_panel.constants import MAX_BOOK_PHOTOS
 from admin_panel.storage_s3 import PhotoStorageError
 
 CLOUD_URL = 'https://storage.yandexcloud.net/gory-knig/book_photos/T-1/abc.jpg'
+OTHER_URL = 'https://storage.yandexcloud.net/gory-knig/book_photos/T-2/def.jpg'
+
+# Тесты бакета: свои настройки, не из .env (там прод-бакет magaz-prod-2026).
+# Иначе CLOUD_URL считался бы «чужой» ссылкой и проверка «кто ещё ссылается»
+# шла бы по сырой строке, не проверяя ни ключ, ни процент-кодирование.
+S3_SETTINGS = dict(
+    YC_S3_BUCKET='gory-knig',
+    YC_S3_PUBLIC_BASE_URL='https://storage.yandexcloud.net/gory-knig',
+)
 
 
 def make_request(user, files=None):
@@ -169,3 +180,370 @@ class SaveModelPhotoTests(TestCase):
         self.book.refresh_from_db()
         upload.assert_not_called()
         self.assertEqual(self.book.photos, existing)
+
+
+@override_settings(**S3_SETTINGS)
+class RemovedPhotoCleanupTests(TestCase):
+    """Фото, снятые в форме или удалённые вместе с книгой, уходят из бакета.
+
+    Проверяем решение администратора (какие ссылки ушли из `Book.photos`) и
+    защиту от ложного удаления: файл, на который ещё ссылается другая книга,
+    в бакете остаётся; ошибка облака не ломает сохранение; в S3 ходим только
+    после коммита транзакции; на весь список — один запрос «кто ещё ссылается».
+    """
+
+    def setUp(self):
+        self.user = User.objects.create_user('tester', password='secret')
+        self.admin = ManualBookAdmin(ManualBook, AdminSite())
+        self.book = ManualBook.objects.create(
+            sku='T-2', title='Книга с фото', photos=[CLOUD_URL, OTHER_URL],
+        )
+
+    def save(self, photos, request=None):
+        """Сохранить книгу с новым списком фото; вернуть мок удаления и запрос."""
+        request = request or make_request(self.user, {})
+        with patch('admin_panel.admin.storage_s3.is_enabled', return_value=True), \
+                patch('admin_panel.admin.storage_s3.delete_book_photos',
+                      return_value=([], [])) as delete, \
+                self.captureOnCommitCallbacks(execute=True):
+            self.admin.save_model(request, self.book, make_form(photos), change=True)
+        self.book.refresh_from_db()
+        return delete, request
+
+    def test_removed_cloud_photo_is_deleted_from_bucket(self):
+        delete, _ = self.save([OTHER_URL])  # CLOUD_URL сняли в форме
+
+        delete.assert_called_once_with([CLOUD_URL])
+        self.assertEqual(self.book.photos, [OTHER_URL])
+
+    def test_kept_photos_are_not_deleted(self):
+        delete, _ = self.save([CLOUD_URL, OTHER_URL])
+
+        delete.assert_not_called()
+
+    def test_removing_all_photos_deletes_every_file_in_one_batch(self):
+        delete, _ = self.save([])
+
+        delete.assert_called_once_with([CLOUD_URL, OTHER_URL])
+        self.assertEqual(self.book.photos, [])
+
+    def test_photo_referenced_by_other_book_is_kept(self):
+        # Копия книги (или перенос с исходными именами) — файл ещё нужен.
+        ManualBook.objects.create(sku='T-3', title='Копия', photos=[CLOUD_URL])
+
+        delete, _ = self.save([OTHER_URL])
+
+        delete.assert_not_called()
+        self.assertEqual(self.book.photos, [OTHER_URL])
+
+    def test_extra_photos_beyond_limit_are_deleted(self):
+        # У старой книги фото больше лимита; в форме лишние убрали — их тоже
+        # нужно удалить из облака, иначе останутся сиротами.
+        extra = [
+            'https://storage.yandexcloud.net/gory-knig/book_photos/T-2/extra-1.jpg',
+            'https://storage.yandexcloud.net/gory-knig/book_photos/T-2/extra-2.jpg',
+        ]
+        self.book.photos = [CLOUD_URL, OTHER_URL, *extra]
+        self.book.save(update_fields=['photos'])
+
+        delete, _ = self.save([CLOUD_URL, OTHER_URL])
+
+        delete.assert_called_once_with(extra)
+        self.assertEqual(self.book.photos, [CLOUD_URL, OTHER_URL])
+
+    def test_per_operation_limit_skips_rest_with_warning(self):
+        request = make_request(self.user, {})
+        with patch('admin_panel.admin.MAX_CLOUD_PHOTO_DELETES', 1), \
+                patch('admin_panel.admin.storage_s3.is_enabled', return_value=True), \
+                patch('admin_panel.admin.storage_s3.delete_book_photos',
+                      return_value=([], [])) as delete, \
+                self.captureOnCommitCallbacks(execute=True):
+            self.admin.save_model(request, self.book, make_form([]), change=True)
+
+        # Удаляем только первый в пределах лимита, про остальные — предупреждение.
+        delete.assert_called_once_with([CLOUD_URL])
+        warnings = [m.message for m in request._messages]
+        self.assertTrue(any('не проверялись' in str(m) for m in warnings), warnings)
+
+    def test_same_object_in_other_percent_encoding_is_kept(self):
+        # Другая книга хранит тот же объект декодированной ссылкой — удалять
+        # файл нельзя, иначе у неё сломается фото. Сравнение идёт по ключу,
+        # а в запрос идут оба вида ссылки.
+        encoded = (
+            'https://storage.yandexcloud.net/gory-knig/'
+            'book_photos/%D0%9A%D0%BD%D0%B8%D0%B3%D0%B0/a.jpg'
+        )
+        decoded = 'https://storage.yandexcloud.net/gory-knig/book_photos/Книга/a.jpg'
+        self.book.photos = [encoded, OTHER_URL]
+        self.book.save(update_fields=['photos'])
+        ManualBook.objects.create(sku='T-4', title='Другая', photos=[decoded])
+
+        delete, _ = self.save([OTHER_URL])
+
+        delete.assert_not_called()
+        self.assertEqual(self.book.photos, [OTHER_URL])
+
+    def test_local_photo_removal_does_not_touch_network(self):
+        # Локальный путь облако не обслуживает: в S3 не ходим и молчим.
+        self.book.photos = [CLOUD_URL, 'book_photos/local.jpg']
+        self.book.save(update_fields=['photos'])
+        request = make_request(self.user, {})
+        with patch('admin_panel.admin.storage_s3.is_enabled', return_value=True), \
+                patch('admin_panel.storage_s3._get_client') as get_client, \
+                self.captureOnCommitCallbacks(execute=True):
+            self.admin.save_model(request, self.book, make_form([CLOUD_URL]), change=True)
+
+        get_client.assert_not_called()
+        self.assertEqual([m.message for m in request._messages], [])
+
+    def test_cloud_error_shows_warning_and_keeps_save(self):
+        request = make_request(self.user, {})
+        with patch('admin_panel.admin.storage_s3.is_enabled', return_value=True), \
+                patch(
+                    'admin_panel.admin.storage_s3.delete_book_photos',
+                    side_effect=PhotoStorageError('нет сети'),
+                ), \
+                self.assertLogs('admin_panel.admin', level='ERROR'), \
+                self.captureOnCommitCallbacks(execute=True):
+            self.admin.save_model(request, self.book, make_form([OTHER_URL]), change=True)
+
+        self.book.refresh_from_db()
+        # Книга сохранена с новым списком фото, несмотря на ошибку облака.
+        self.assertEqual(self.book.photos, [OTHER_URL])
+        warnings = [m.message for m in request._messages]
+        self.assertTrue(any('из облака' in str(m) for m in warnings), warnings)
+
+    def test_cloud_delete_waits_for_commit(self):
+        # Откат транзакции: фото в БД вернулись, файлы в бакете должны быть целы.
+        request = make_request(self.user, {})
+        with patch('admin_panel.admin.storage_s3.is_enabled', return_value=True), \
+                patch('admin_panel.admin.storage_s3.delete_book_photos') as delete:
+            with self.assertRaises(RuntimeError):
+                with transaction.atomic():
+                    self.admin.save_model(
+                        request, self.book, make_form([OTHER_URL]), change=True,
+                    )
+                    raise RuntimeError('откат')
+
+        delete.assert_not_called()
+        self.book.refresh_from_db()
+        self.assertEqual(self.book.photos, [CLOUD_URL, OTHER_URL])
+
+    def test_reference_check_is_one_query_for_whole_batch(self):
+        # Сколько бы фото ни сняли, «кто ещё ссылается» — один запрос `@>`.
+        self.book.photos = [
+            f'https://storage.yandexcloud.net/gory-knig/book_photos/T-2/x{i}.jpg'
+            for i in range(5)
+        ]
+        self.book.save(update_fields=['photos'])
+        request = make_request(self.user, {})
+        # captureOnCommitCallbacks — внутри CaptureQueriesContext: колбэк
+        # выполняется при выходе из контекста, запросы должны быть уже захвачены.
+        with CaptureQueriesContext(connection) as queries, \
+                patch('admin_panel.admin.storage_s3.is_enabled', return_value=True), \
+                patch('admin_panel.admin.storage_s3.delete_book_photos',
+                      return_value=([], [])) as delete, \
+                self.captureOnCommitCallbacks(execute=True):
+            self.admin.save_model(request, self.book, make_form([]), change=True)
+
+        reference_queries = [q['sql'] for q in queries if '@>' in q['sql']]
+        self.assertEqual(len(reference_queries), 1, reference_queries)
+        delete.assert_called_once()
+        self.assertEqual(len(delete.call_args.args[0]), 5)
+
+    def test_non_string_photo_values_do_not_break_save(self):
+        # Мусор в JSON (не строка) не должен ронять сохранение и уборку.
+        self.book.photos = [CLOUD_URL, {'weird': 1}]
+        self.book.save(update_fields=['photos'])
+
+        delete, _ = self.save([OTHER_URL])
+
+        delete.assert_called_once_with([CLOUD_URL])
+
+    def test_disabled_cloud_does_not_query_db_or_s3(self):
+        # PHOTO_S3_ENABLED=False (локальная разработка): ни запроса `@>`,
+        # ни обращения к бакету, ни предупреждений администратору.
+        request = make_request(self.user, {})
+        with patch('admin_panel.admin.storage_s3.is_enabled', return_value=False), \
+                patch('admin_panel.admin.storage_s3.delete_book_photos') as delete, \
+                CaptureQueriesContext(connection) as queries, \
+                self.captureOnCommitCallbacks(execute=True):
+            self.admin.save_model(request, self.book, make_form([]), change=True)
+
+        delete.assert_not_called()
+        self.assertFalse([q['sql'] for q in queries if '@>' in q['sql']])
+        self.assertEqual([m.message for m in request._messages], [])
+
+    def test_large_removal_is_chunked(self):
+        # Большой список режется на пачки: на пачку — свой запрос и своё удаление.
+        urls = [
+            f'https://storage.yandexcloud.net/gory-knig/book_photos/T-2/c{i}.jpg'
+            for i in range(3)
+        ]
+        self.book.photos = urls
+        self.book.save(update_fields=['photos'])
+        request = make_request(self.user, {})
+        with patch('admin_panel.admin.CLOUD_PHOTO_BATCH', 2), \
+                patch('admin_panel.admin.storage_s3.is_enabled', return_value=True), \
+                patch('admin_panel.admin.storage_s3.delete_book_photos',
+                      return_value=([], [])) as delete, \
+                self.captureOnCommitCallbacks(execute=True):
+            self.admin.save_model(request, self.book, make_form([]), change=True)
+
+        self.assertEqual(delete.call_count, 2)
+        self.assertEqual(delete.call_args_list[0].args[0], urls[:2])
+        self.assertEqual(delete.call_args_list[1].args[0], urls[2:])
+
+    def test_new_book_does_not_delete_anything(self):
+        # Создание (и копирование через ManualBookAdmin) не должно трогать
+        # файлы по ссылкам, которые перечислены в форме.
+        new_book = ManualBook(sku='T-9', title='Новая книга')
+        request = make_request(self.user, {})
+        with patch('admin_panel.admin.storage_s3.is_enabled', return_value=True), \
+                patch('admin_panel.admin.storage_s3.delete_book_photos') as delete, \
+                self.captureOnCommitCallbacks(execute=True):
+            self.admin.save_model(request, new_book, make_form([CLOUD_URL]), change=False)
+
+        delete.assert_not_called()
+        new_book.refresh_from_db()
+        self.assertEqual(new_book.photos, [CLOUD_URL])
+
+    def test_deleting_book_removes_its_cloud_photos(self):
+        request = make_request(self.user, {})
+        with patch('admin_panel.admin.storage_s3.is_enabled', return_value=True), \
+                patch('admin_panel.admin.storage_s3.delete_book_photos',
+                      return_value=([], [])) as delete, \
+                self.captureOnCommitCallbacks(execute=True):
+            self.admin.delete_model(request, self.book)
+
+        delete.assert_called_once_with([CLOUD_URL, OTHER_URL])
+        self.assertFalse(ManualBook.objects.filter(pk=self.book.pk).exists())
+
+    def test_deleting_book_keeps_photo_of_other_book(self):
+        ManualBook.objects.create(sku='T-3', title='Копия', photos=[CLOUD_URL])
+        request = make_request(self.user, {})
+
+        with patch('admin_panel.admin.storage_s3.is_enabled', return_value=True), \
+                patch('admin_panel.admin.storage_s3.delete_book_photos',
+                      return_value=([], [])) as delete, \
+                self.captureOnCommitCallbacks(execute=True):
+            self.admin.delete_model(request, self.book)
+
+        delete.assert_called_once_with([OTHER_URL])
+
+    def test_bulk_delete_removes_cloud_photos(self):
+        request = make_request(self.user, {})
+        queryset = ManualBook.objects.filter(pk=self.book.pk)
+        with patch('admin_panel.admin.storage_s3.is_enabled', return_value=True), \
+                patch('admin_panel.admin.storage_s3.delete_book_photos',
+                      return_value=([], [])) as delete, \
+                self.captureOnCommitCallbacks(execute=True):
+            self.admin.delete_queryset(request, queryset)
+
+        delete.assert_called_once_with([CLOUD_URL, OTHER_URL])
+        self.assertFalse(ManualBook.objects.filter(pk=self.book.pk).exists())
+
+    def test_bulk_delete_keeps_photo_referenced_by_survivor(self):
+        ManualBook.objects.create(sku='T-3', title='Копия', photos=[CLOUD_URL])
+        request = make_request(self.user, {})
+        queryset = ManualBook.objects.filter(pk=self.book.pk)
+
+        with patch('admin_panel.admin.storage_s3.is_enabled', return_value=True), \
+                patch('admin_panel.admin.storage_s3.delete_book_photos',
+                      return_value=([], [])) as delete, \
+                self.captureOnCommitCallbacks(execute=True):
+            self.admin.delete_queryset(request, queryset)
+
+        delete.assert_called_once_with([OTHER_URL])
+
+    def test_bulk_delete_is_chunked(self):
+        # Массовое удаление идёт пачками книг: фото уходят в облако по пачке,
+        # а не одной кучей в конце.
+        extra_urls = [
+            f'https://storage.yandexcloud.net/gory-knig/book_photos/T-2/k{i}.jpg'
+            for i in range(2)
+        ]
+        extra_books = [
+            ManualBook.objects.create(sku=f'C-{i}', title=f'Книга {i}', photos=[url])
+            for i, url in enumerate(extra_urls)
+        ]
+        pks = [self.book.pk, *[book.pk for book in extra_books]]
+        request = make_request(self.user, {})
+        queryset = ManualBook.objects.filter(pk__in=pks)
+
+        with patch('admin_panel.admin.DELETE_QUERYSET_CHUNK', 2), \
+                patch('admin_panel.admin.storage_s3.is_enabled', return_value=True), \
+                patch('admin_panel.admin.storage_s3.delete_book_photos',
+                      return_value=([], [])) as delete, \
+                self.captureOnCommitCallbacks(execute=True):
+            self.admin.delete_queryset(request, queryset)
+
+        self.assertEqual(delete.call_count, 2)
+        deleted_urls = {
+            url for call in delete.call_args_list for url in call.args[0]
+        }
+        self.assertEqual(deleted_urls, {CLOUD_URL, OTHER_URL, *extra_urls})
+        self.assertFalse(ManualBook.objects.filter(pk__in=pks).exists())
+
+    def test_bulk_delete_works_for_deferred_photos_queryset(self):
+        # EksmoBookAdmin.get_queryset() делает defer('photos') — массовое
+        # удаление не должно на этом ломаться.
+        eksmo_admin = EksmoBookAdmin(EksmoBook, AdminSite())
+        self.book.source = Book.SOURCE_EKSMO
+        self.book.save(update_fields=['source'])
+        request = make_request(self.user, {})
+        queryset = eksmo_admin.get_queryset(request).filter(pk=self.book.pk)
+
+        with patch('admin_panel.admin.storage_s3.is_enabled', return_value=True), \
+                patch('admin_panel.admin.storage_s3.delete_book_photos',
+                      return_value=([], [])) as delete, \
+                self.captureOnCommitCallbacks(execute=True):
+            eksmo_admin.delete_queryset(request, queryset)
+
+        delete.assert_called_once_with([CLOUD_URL, OTHER_URL])
+
+
+class PhotoFormatValidationTests(TestCase):
+    """Формат файла проверяется до облака и до локального fallback."""
+
+    def setUp(self):
+        self.user = User.objects.create_user('tester', password='secret')
+        self.admin = ManualBookAdmin(ManualBook, AdminSite())
+        self.book = ManualBook(sku='T-5', title='Книга')
+
+    def test_zip_is_rejected_before_cloud_and_local(self):
+        request = make_request(self.user, {'photos': make_files(name='archive.zip')})
+        with patch('admin_panel.admin.storage_s3.is_enabled', return_value=True), \
+                patch('admin_panel.admin.storage_s3.upload_book_photo') as upload, \
+                patch('admin_panel.admin.default_storage') as storage:
+            self.admin.save_model(request, self.book, make_form(), change=False)
+
+        upload.assert_not_called()
+        storage.save.assert_not_called()
+        self.book.refresh_from_db()
+        self.assertEqual(self.book.photos, [])
+        warnings = [m.message for m in request._messages]
+        self.assertTrue(any('не сохранено' in str(m) for m in warnings), warnings)
+
+    def test_zip_is_rejected_when_cloud_disabled(self):
+        # Локальный режим тоже не должен принимать произвольные форматы.
+        request = make_request(self.user, {'photos': make_files(name='archive.zip')})
+        with patch('admin_panel.admin.storage_s3.is_enabled', return_value=False), \
+                patch('admin_panel.admin.default_storage') as storage:
+            self.admin.save_model(request, self.book, make_form(), change=False)
+
+        storage.save.assert_not_called()
+        self.book.refresh_from_db()
+        self.assertEqual(self.book.photos, [])
+
+    def test_valid_file_still_saved_next_to_rejected_one(self):
+        files = make_files(name='ok.jpg') + make_files(name='bad.zip')
+        request = make_request(self.user, {'photos': files})
+        with patch('admin_panel.admin.storage_s3.is_enabled', return_value=True), \
+                patch('admin_panel.admin.storage_s3.upload_book_photo',
+                      return_value=CLOUD_URL) as upload:
+            self.admin.save_model(request, self.book, make_form(), change=False)
+
+        self.assertEqual(upload.call_count, 1)
+        self.book.refresh_from_db()
+        self.assertEqual(self.book.photos, [CLOUD_URL])

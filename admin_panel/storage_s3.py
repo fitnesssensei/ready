@@ -3,7 +3,9 @@
 Модуль отвечает только за транспорт: принимает файл, кладёт объект в бакет
 и возвращает публичный https-URL. Такой URL отдаёт сам файл (`image/jpeg`)
 без авторизации и капчи, поэтому подходит для Ozon — в отличие от публичных
-ссылок Яндекс Диска.
+ссылок Яндекс Диска. Обратная операция — `delete_book_photo()` (один файл) и
+`delete_book_photos()` (пачка через `delete_objects`): по публичной ссылке из
+`Book.photos` удаляют объект из бакета, локальные пути и чужие URL не трогают.
 
 Особенности реализации:
 - клиент boto3 создаётся лениво и один раз на процесс (`lru_cache`);
@@ -19,7 +21,7 @@ import mimetypes
 import re
 import uuid
 from functools import lru_cache
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 import boto3
 from botocore.config import Config
@@ -34,6 +36,9 @@ ALLOWED_EXTENSIONS = {'jpg', 'jpeg', 'png', 'webp', 'gif'}
 
 # Имена объектов уникальны (uuid), поэтому контент можно кешировать «навсегда».
 CACHE_CONTROL = 'public, max-age=31536000, immutable'
+
+# Все фото книг лежат под этим префиксом; чужие ключи бакета не удаляем.
+PHOTO_KEY_PREFIX = 'book_photos/'
 
 
 class PhotoStorageError(Exception):
@@ -83,7 +88,7 @@ def _get_client():
 # Всё, что не буквы/цифры/точка/дефис/подчёркивание, превращаем в дефис:
 # артикулы бывают с пробелами, кириллицей и слэшами, а слэш создал бы лишний уровень.
 _SKU_RE = re.compile(r'[^A-Za-z0-9._-]+')
-# Папка из одного артикула полезна только если в нём есть латинские буквы.
+# Латинские буквы в папке — признак читаемого артикула («AB-12»).
 _ASCII_LETTER_RE = re.compile(r'[A-Za-z]')
 
 
@@ -92,12 +97,16 @@ def _book_folder(book):
 
     Папка на книгу нужна, чтобы в бакете можно было глазами найти фото
     конкретной книги, не открывая админку.
+
+    Годится артикул с латинскими буквами («AB-12») и чисто цифровой
+    («11560» — такие есть у Ozon): и папка, и имя читаемые. Кириллический
+    артикул после чистки превращается в огрызок («Книга 1» → «1»), поэтому
+    для него — `id-<pk>`, он всегда осмысленный.
     """
     sku = (getattr(book, 'sku', '') or '').strip()
     folder = _SKU_RE.sub('-', sku).strip('-._')
-    # Кириллический или чисто цифровой артикул даёт нечитаемую папку («1», «-»),
-    # поэтому в таком случае используем id-<pk> — он всегда осмысленный.
-    if not folder or not _ASCII_LETTER_RE.search(folder):
+    readable = _ASCII_LETTER_RE.search(folder) or (folder and sku.isascii())
+    if not folder or not readable:
         folder = f'id-{book.pk}' if getattr(book, 'pk', None) else 'id-new'
     return folder[:60]
 
@@ -138,6 +147,39 @@ def build_public_url(key):
     if not base:
         raise PhotoStorageError('Не задан YC_S3_PUBLIC_BASE_URL (или YC_S3_BUCKET)')
     return f'{base}/{quote(key, safe="/")}'
+
+
+def object_key_from_photo_url(url):
+    """Ключ объекта, если ссылка ведёт в наш бакет; иначе None.
+
+    В `Book.photos` лежат и облачные ссылки, и локальные пути (`book_photos/...`),
+    и теоретически чужие URL. Удалять в бакете можно только своё, поэтому
+    ссылка должна начинаться с публичной базы бакета (`YC_S3_PUBLIC_BASE_URL`).
+    Ключ из ссылки раскодируется: `build_public_url()` экранирует кириллицу.
+    `?query` и `#fragment` отрезаются (в ключ они не входят), а сегменты `..`
+    отбраковываются: такой URL не мог родить `build_public_url()`.
+    """
+    if not isinstance(url, str):
+        return None
+    base = (settings.YC_S3_PUBLIC_BASE_URL or '').rstrip('/')
+    if not base:
+        return None
+    prefix = f'{base}/'
+    if not url.startswith(prefix):
+        return None
+    rest = url[len(prefix):].split('#', 1)[0].split('?', 1)[0]
+    key = unquote(rest)
+    if not key:
+        return None
+    if '..' in key.split('/'):
+        logger.warning('Ссылка на фото содержит «..», в бакете не ищем: %s', url)
+        return None
+    if not key.startswith(PHOTO_KEY_PREFIX):
+        # В бакете лежат только фото книг; ключ из другой «папки» (опечатка,
+        # ручная правка JSON) — не повод что-то удалять.
+        logger.warning('Ссылка ведёт не в %s, не трогаем: %s', PHOTO_KEY_PREFIX, url)
+        return None
+    return key
 
 
 def resolve_photo_url(photo_path, base_url=None):
@@ -192,3 +234,107 @@ def upload_book_photo(uploaded_file, book, key=None):
     url = build_public_url(key)
     logger.debug('Фото загружено в Object Storage: %s', url)
     return url
+
+
+def delete_book_photo(photo_url):
+    """Удаляет объект из бакета по публичной ссылке из `Book.photos`.
+
+    Возвращает True, если объект удалён; False — если ссылка не наша
+    (локальный путь `book_photos/...` или чужой домен): такие файлы модулю
+    не подчиняются, и в облако за ними ходить не нужно.
+
+    Ошибки сети и прав превращаются в `PhotoStorageError` — решение показать
+    предупреждение или проглотить принимает вызывающий код (админка), как и
+    в `upload_book_photo()`. Отсутствующий объект ошибкой не считается:
+    S3 отвечает на повторное удаление успехом.
+
+    Админка удаляет пачкой через `delete_book_photos()`; эта функция — для
+    разового удаления одного файла.
+    """
+    key = object_key_from_photo_url(photo_url)
+    if key is None:
+        return False
+    if not is_enabled():
+        raise PhotoStorageError(
+            'Удаление из Object Storage выключено: проверьте PHOTO_S3_ENABLED и ключи в .env'
+        )
+
+    try:
+        _get_client().delete_object(Bucket=settings.YC_S3_BUCKET, Key=key)
+    except (ClientError, BotoCoreError) as exc:
+        logger.exception('Не удалось удалить фото из Object Storage: %s', key)
+        raise PhotoStorageError(f'Ошибка удаления фото из облака: {exc}') from exc
+
+    logger.debug('Фото удалено из Object Storage: %s', key)
+    return True
+
+
+# delete_objects принимает не больше 1000 ключей за один запрос S3.
+# Ровно столько же разрешает админка за одну операцию (constants.MAX_CLOUD_PHOTO_DELETES).
+MAX_DELETE_OBJECTS = 1000
+
+
+def delete_book_photos(photo_urls):
+    """Удаляет из бакета пачку фото: пачками ключей через `delete_objects`.
+
+    Возвращает `(deleted, failed)` — исходные ссылки, которые S3 подтвердил,
+    и те, что удалить не удалось. Локальные пути и чужие URL молча
+    пропускаются (как в `delete_book_photo()`): в облако за ними не ходим.
+
+    В отличие от `delete_book_photo()`, ошибка запроса не превращается
+    в исключение: ключи пачки попадают в `failed`, подробности — в лог.
+    Так массовая уборка после удаления книг не роняет запрос админки.
+
+    `Quiet: False` — просим S3 вернуть `Deleted` по каждому ключу; ключи,
+    не попавшие ни в `Deleted`, ни в `Errors`, считаем неудалёнными.
+    """
+    urls_by_key = {}
+    for url in photo_urls:
+        key = object_key_from_photo_url(url)
+        if key is not None:
+            urls_by_key.setdefault(key, url)
+    if not urls_by_key:
+        return [], []
+    if not is_enabled():
+        raise PhotoStorageError(
+            'Удаление из Object Storage выключено: проверьте PHOTO_S3_ENABLED и ключи в .env'
+        )
+
+    client = _get_client()
+    keys = list(urls_by_key)
+    deleted_keys, failed_keys = set(), set()
+    for start in range(0, len(keys), MAX_DELETE_OBJECTS):
+        chunk = keys[start:start + MAX_DELETE_OBJECTS]
+        try:
+            response = client.delete_objects(
+                Bucket=settings.YC_S3_BUCKET,
+                Delete={'Objects': [{'Key': key} for key in chunk], 'Quiet': False},
+            )
+        except (ClientError, BotoCoreError):
+            logger.exception(
+                'Не удалось удалить фото из Object Storage: пачка из %d ключей', len(chunk)
+            )
+            failed_keys.update(chunk)
+            continue
+        for item in response.get('Deleted', []):
+            if item.get('Key') in urls_by_key:
+                deleted_keys.add(item['Key'])
+        for error in response.get('Errors', []):
+            key = error.get('Key')
+            logger.error(
+                'Object Storage не удалил фото %s: %s %s',
+                key, error.get('Code'), error.get('Message'),
+            )
+            if key in urls_by_key:
+                failed_keys.add(key)
+
+    # Ключ, про который S3 не сказал ничего, считаем неудалённым: лучше
+    # показать предупреждение, чем молча оставить сироту в бакете.
+    failed_keys.update(key for key in urls_by_key if key not in deleted_keys)
+    # Порядок — как во входном списке: по нему удобно сверять тесты и логи.
+    deleted = [url for key, url in urls_by_key.items() if key in deleted_keys]
+    failed = [url for key, url in urls_by_key.items() if key in failed_keys]
+    logger.debug(
+        'Фото удалено из Object Storage: %d из %d', len(deleted), len(urls_by_key)
+    )
+    return deleted, failed

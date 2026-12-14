@@ -3,6 +3,7 @@ from random import choice
 from webbrowser import get
 from django.db import models
 from django.conf import settings  # ← для ссылки на модель User (AUTH_USER_MODEL)
+from django.contrib.postgres.indexes import GinIndex  # GIN для JSONB-поиска (`photos @> ...`)
 from . import constants
 
 
@@ -241,6 +242,9 @@ class Book(models.Model):
         models.Index(fields=['series'],               name='book_series_idx'),
         models.Index(fields=['condition'],            name='book_condition_idx'),
         models.Index(fields=['cover_type'],           name='book_cover_type_idx'),
+        # Поиск «кто ещё ссылается на это фото» в админке (Book.photos — JSONB):
+        # без индекса `photos @> '["url"]'` идёт seq-scan по всей таблице книг.
+        GinIndex(fields=['photos'], name='book_photos_gin', opclasses=['jsonb_path_ops']),
         ]
         # ... остальной код (constraints закомментированы и т.д.)
         # 🔇 Дедупликация на уровне БД отключена — она выполняется

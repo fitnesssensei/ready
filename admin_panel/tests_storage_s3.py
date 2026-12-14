@@ -8,7 +8,8 @@
 - как строится ключ объекта и папка книги;
 - как строится публичная ссылка (в т.ч. экранирование кириллицы);
 - какие параметры уходят в `put_object`;
-- что ошибки boto3 превращаются в `PhotoStorageError`.
+- что ошибки boto3 превращаются в `PhotoStorageError`;
+- что удаление по ссылке трогает только наш бакет (локальные пути и чужие URL — нет).
 """
 
 from types import SimpleNamespace
@@ -20,10 +21,14 @@ from django.test import SimpleTestCase, override_settings
 from admin_panel.constants import MAX_BOOK_PHOTOS
 from admin_panel.storage_s3 import (
     CACHE_CONTROL,
+    MAX_DELETE_OBJECTS,
     PhotoStorageError,
     build_object_key,
     build_public_url,
+    delete_book_photo,
+    delete_book_photos,
     is_enabled,
+    object_key_from_photo_url,
     resolve_photo_url,
     upload_book_photo,
 )
@@ -112,6 +117,16 @@ class ObjectKeyTests(SimpleTestCase):
         # Кириллический артикул после чистки пустой → используем id-<pk>.
         book = make_book(5, 'Книга 1')
         self.assertTrue(build_object_key(book, 'a.png').startswith('book_photos/id-5/'))
+
+    def test_key_uses_numeric_sku_as_folder(self):
+        # Числовой артикул Ozon («11560») — читаемая папка, а не id-<pk>.
+        book = make_book(729922, '11560')
+        self.assertTrue(build_object_key(book, 'a.jpg').startswith('book_photos/11560/'))
+
+    def test_key_falls_back_to_pk_for_mixed_cyrillic_numeric_sku(self):
+        # «11560 кг» после чистки дало бы «11560», но это уже не сам артикул.
+        book = make_book(7, '11560 кг')
+        self.assertTrue(build_object_key(book, 'a.jpg').startswith('book_photos/id-7/'))
 
     def test_key_sanitizes_slashes_in_sku(self):
         # Слэш в артикуле создал бы лишний уровень папок.
@@ -288,3 +303,259 @@ class WidgetPhotoUrlTests(SimpleTestCase):
         html = MultipleImageWidget().render('photos', [])
         self.assertIn('до %d файлов' % MAX_BOOK_PHOTOS, html)
         self.assertIn('var MAX_PHOTOS = %d;' % MAX_BOOK_PHOTOS, html)
+
+
+class ObjectKeyFromPhotoUrlTests(SimpleTestCase):
+    """Ссылка из `Book.photos` → ключ объекта; чужое и локальное — не наше."""
+
+    @override_settings(**S3_SETTINGS)
+    def test_our_url_returns_key(self):
+        url = 'https://storage.yandexcloud.net/gory-knig/book_photos/AB-12/abc.jpg'
+        self.assertEqual(object_key_from_photo_url(url), 'book_photos/AB-12/abc.jpg')
+
+    @override_settings(**S3_SETTINGS)
+    def test_percent_encoded_key_is_decoded(self):
+        # build_public_url() экранирует кириллицу — ключ для S3 нужен исходный.
+        url = (
+            'https://storage.yandexcloud.net/gory-knig/'
+            'book_photos/%D0%9A%D0%BD%D0%B8%D0%B3%D0%B0/01.jpg'
+        )
+        self.assertEqual(object_key_from_photo_url(url), 'book_photos/Книга/01.jpg')
+
+    @override_settings(**S3_SETTINGS)
+    def test_local_relative_path_is_not_cloud(self):
+        self.assertIsNone(object_key_from_photo_url('book_photos/old.jpg'))
+
+    @override_settings(**S3_SETTINGS)
+    def test_foreign_url_is_not_ours(self):
+        self.assertIsNone(
+            object_key_from_photo_url('https://example.com/book_photos/a.jpg')
+        )
+        # Другой бакет того же хранилища — тоже не наш.
+        self.assertIsNone(
+            object_key_from_photo_url(
+                'https://storage.yandexcloud.net/other-bucket/book_photos/a.jpg'
+            )
+        )
+
+    @override_settings(**S3_SETTINGS)
+    def test_empty_values(self):
+        self.assertIsNone(object_key_from_photo_url(''))
+        self.assertIsNone(object_key_from_photo_url(None))
+
+    @override_settings(**{**S3_SETTINGS, 'YC_S3_PUBLIC_BASE_URL': ''})
+    def test_without_public_base_nothing_is_ours(self):
+        self.assertIsNone(
+            object_key_from_photo_url(
+                'https://storage.yandexcloud.net/gory-knig/book_photos/a.jpg'
+            )
+        )
+
+    @override_settings(**S3_SETTINGS)
+    def test_sibling_bucket_with_common_prefix_is_not_ours(self):
+        # База «.../gory-knig» не должна совпадать с «.../gory-knig2».
+        self.assertIsNone(
+            object_key_from_photo_url(
+                'https://storage.yandexcloud.net/gory-knig2/book_photos/a.jpg'
+            )
+        )
+
+    @override_settings(**S3_SETTINGS)
+    def test_query_and_fragment_are_not_part_of_key(self):
+        self.assertEqual(
+            object_key_from_photo_url(
+                'https://storage.yandexcloud.net/gory-knig/book_photos/AB/a.jpg?v=2#top'
+            ),
+            'book_photos/AB/a.jpg',
+        )
+
+    @override_settings(**S3_SETTINGS)
+    def test_dot_dot_segment_is_rejected(self):
+        # Такой ключ не мог родить build_public_url() — не даём выйти за префикс.
+        self.assertIsNone(
+            object_key_from_photo_url(
+                'https://storage.yandexcloud.net/gory-knig/book_photos/AB/../secret.jpg'
+            )
+        )
+
+    @override_settings(**S3_SETTINGS)
+    def test_key_outside_book_photos_is_not_ours(self):
+        # В бакете лежит только book_photos/ — прочие ключи не удаляем.
+        self.assertIsNone(
+            object_key_from_photo_url(
+                'https://storage.yandexcloud.net/gory-knig/other/file.jpg'
+            )
+        )
+
+    @override_settings(**S3_SETTINGS)
+    def test_http_scheme_is_not_ours(self):
+        # База — https; http-ссылка ведёт не туда, куда мы грузим.
+        self.assertIsNone(
+            object_key_from_photo_url(
+                'http://storage.yandexcloud.net/gory-knig/book_photos/a.jpg'
+            )
+        )
+
+
+class DeleteBookPhotoTests(SimpleTestCase):
+    """Удаление объекта: только наш бакет, ошибки — в PhotoStorageError."""
+
+    URL = 'https://storage.yandexcloud.net/gory-knig/book_photos/AB-12/abc.jpg'
+
+    @override_settings(**S3_SETTINGS)
+    @patch('admin_panel.storage_s3._get_client')
+    def test_deletes_object_from_our_bucket(self, get_client):
+        client = MagicMock()
+        get_client.return_value = client
+
+        self.assertTrue(delete_book_photo(self.URL))
+
+        client.delete_object.assert_called_once_with(
+            Bucket='gory-knig', Key='book_photos/AB-12/abc.jpg'
+        )
+
+    @override_settings(**S3_SETTINGS)
+    @patch('admin_panel.storage_s3._get_client')
+    def test_local_path_is_skipped(self, get_client):
+        # Локальный путь к бакету отношения не имеет — в сеть не ходим.
+        self.assertFalse(delete_book_photo('book_photos/old.jpg'))
+        get_client.assert_not_called()
+
+    @override_settings(**{**S3_SETTINGS, 'PHOTO_S3_ENABLED': False})
+    @patch('admin_panel.storage_s3._get_client')
+    def test_raises_when_disabled(self, get_client):
+        with self.assertRaises(PhotoStorageError):
+            delete_book_photo(self.URL)
+        get_client.assert_not_called()
+
+    @override_settings(**S3_SETTINGS)
+    @patch('admin_panel.storage_s3._get_client')
+    def test_wraps_client_error(self, get_client):
+        client = MagicMock()
+        client.delete_object.side_effect = ClientError(
+            {'Error': {'Code': 'AccessDenied', 'Message': 'Access Denied'}}, 'DeleteObject'
+        )
+        get_client.return_value = client
+
+        with self.assertLogs('admin_panel.storage_s3', level='ERROR'):
+            with self.assertRaises(PhotoStorageError):
+                delete_book_photo(self.URL)
+
+
+class DeleteBookPhotosTests(SimpleTestCase):
+    """Пачка фото: один-два вызова delete_objects, ошибки — в failed, не в raise."""
+
+    URL_A = 'https://storage.yandexcloud.net/gory-knig/book_photos/AB-12/a.jpg'
+    URL_B = 'https://storage.yandexcloud.net/gory-knig/book_photos/AB-12/b.jpg'
+
+    @override_settings(**S3_SETTINGS)
+    @patch('admin_panel.storage_s3._get_client')
+    def test_deletes_batch_in_one_call(self, get_client):
+        client = MagicMock()
+        client.delete_objects.return_value = {
+            'Deleted': [
+                {'Key': 'book_photos/AB-12/a.jpg'},
+                {'Key': 'book_photos/AB-12/b.jpg'},
+            ],
+            'Errors': [],
+        }
+        get_client.return_value = client
+
+        deleted, failed = delete_book_photos([self.URL_A, self.URL_B])
+
+        self.assertEqual(deleted, [self.URL_A, self.URL_B])
+        self.assertEqual(failed, [])
+        client.delete_objects.assert_called_once_with(
+            Bucket='gory-knig',
+            Delete={
+                'Objects': [
+                    {'Key': 'book_photos/AB-12/a.jpg'},
+                    {'Key': 'book_photos/AB-12/b.jpg'},
+                ],
+                'Quiet': False,
+            },
+        )
+
+    @override_settings(**S3_SETTINGS)
+    @patch('admin_panel.storage_s3._get_client')
+    def test_non_cloud_urls_do_not_touch_network(self, get_client):
+        deleted, failed = delete_book_photos(
+            ['book_photos/local.jpg', 'https://example.com/book_photos/a.jpg']
+        )
+
+        self.assertEqual((deleted, failed), ([], []))
+        get_client.assert_not_called()
+
+    @override_settings(**S3_SETTINGS)
+    @patch('admin_panel.storage_s3._get_client')
+    def test_errors_are_reported_as_failed(self, get_client):
+        client = MagicMock()
+        client.delete_objects.return_value = {
+            'Deleted': [{'Key': 'book_photos/AB-12/a.jpg'}],
+            'Errors': [
+                {'Key': 'book_photos/AB-12/b.jpg', 'Code': 'AccessDenied', 'Message': 'нет прав'},
+            ],
+        }
+        get_client.return_value = client
+
+        with self.assertLogs('admin_panel.storage_s3', level='ERROR'):
+            deleted, failed = delete_book_photos([self.URL_A, self.URL_B])
+
+        self.assertEqual(deleted, [self.URL_A])
+        self.assertEqual(failed, [self.URL_B])
+
+    @override_settings(**S3_SETTINGS)
+    @patch('admin_panel.storage_s3._get_client')
+    def test_request_error_marks_whole_batch_failed(self, get_client):
+        client = MagicMock()
+        client.delete_objects.side_effect = ClientError(
+            {'Error': {'Code': 'AccessDenied', 'Message': 'Access Denied'}}, 'DeleteObjects'
+        )
+        get_client.return_value = client
+
+        with self.assertLogs('admin_panel.storage_s3', level='ERROR'):
+            deleted, failed = delete_book_photos([self.URL_A, self.URL_B])
+
+        self.assertEqual(deleted, [])
+        self.assertEqual(failed, [self.URL_A, self.URL_B])
+
+    @override_settings(**S3_SETTINGS)
+    @patch('admin_panel.storage_s3._get_client')
+    def test_keys_missing_from_response_count_as_failed(self, get_client):
+        # S3 ответил без Deleted и без Errors — молча оставлять сироту нельзя.
+        client = MagicMock()
+        client.delete_objects.return_value = {'Deleted': [], 'Errors': []}
+        get_client.return_value = client
+
+        deleted, failed = delete_book_photos([self.URL_A])
+
+        self.assertEqual(deleted, [])
+        self.assertEqual(failed, [self.URL_A])
+
+    @override_settings(**S3_SETTINGS)
+    @patch('admin_panel.storage_s3._get_client')
+    def test_large_batch_is_split_by_s3_limit(self, get_client):
+        count = MAX_DELETE_OBJECTS + 1
+        urls = [
+            f'https://storage.yandexcloud.net/gory-knig/book_photos/AB-12/{i}.jpg'
+            for i in range(count)
+        ]
+        client = MagicMock()
+        client.delete_objects.side_effect = lambda **kwargs: {
+            'Deleted': [{'Key': item['Key']} for item in kwargs['Delete']['Objects']],
+            'Errors': [],
+        }
+        get_client.return_value = client
+
+        deleted, failed = delete_book_photos(urls)
+
+        self.assertEqual(client.delete_objects.call_count, 2)
+        self.assertEqual(len(deleted), count)
+        self.assertEqual(failed, [])
+
+    @override_settings(**{**S3_SETTINGS, 'PHOTO_S3_ENABLED': False})
+    @patch('admin_panel.storage_s3._get_client')
+    def test_raises_when_disabled(self, get_client):
+        with self.assertRaises(PhotoStorageError):
+            delete_book_photos([self.URL_A])
+        get_client.assert_not_called()

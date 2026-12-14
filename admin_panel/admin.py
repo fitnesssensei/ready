@@ -6,6 +6,7 @@ from django.conf import settings
 from django.contrib import admin, messages
 from django.core.cache import cache
 from django.core.files.storage import default_storage
+from django.db import transaction
 from django.db.models import Count, Q
 from django.http import JsonResponse
 from django.shortcuts import redirect
@@ -15,7 +16,7 @@ from .models import (
     Book, Category, EksmoBook, ManualBook, Order, OrderItem, OzonBook, OzonTemplate, Subscription,
 )
 from . import storage_s3  # загрузка фото в Яндекс Облако (S3)
-from .constants import MAX_BOOK_PHOTOS  # лимит числа фото у книги
+from .constants import MAX_BOOK_PHOTOS, MAX_CLOUD_PHOTO_DELETES  # лимиты фото
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin  # ← для кастомной админки пользователей
 from django.contrib.auth.models import User  # ← стандартная модель пользователя
 from .widgets import MultipleImageWidget, TagInputWidget
@@ -37,6 +38,29 @@ def _is_isbn_query(query: str) -> bool:
         return False
     digits = sum(c.isdigit() for c in compact)
     return digits >= 4 and digits == len(compact)
+
+
+def _photo_identity(photo):
+    """Чем сравнивать фото при поиске снятых: ключ бакета, иначе строка как есть.
+
+    Одна и та же облачная ссылка может отличаться оформлением (процент-кодирование
+    кириллицы), поэтому сравниваем по ключу объекта; локальные пути — как есть.
+    Нестроковый мусор в JSON (число, список) не хешируется — сравниваем по repr.
+    """
+    if not isinstance(photo, str):
+        return repr(photo)
+    key = storage_s3.object_key_from_photo_url(photo)
+    return key if key is not None else photo
+
+
+# Сколько фото проверяем «кто ещё ссылается» и удаляем за одну пачку:
+# OR-цепочка `@>` на сотни условий растёт по времени планирования, а массовое
+# удаление книг может дать тысячи фото. Пачка ограничивает и запрос, и память.
+CLOUD_PHOTO_BATCH = 200
+
+# Сколько книг удаляем за одну пачку при массовом удалении из списка: фото
+# пачки сразу уходят в облако, память не зависит от размера выборки.
+DELETE_QUERYSET_CHUNK = 500
 
 
 def _search_all_books(query: str):
@@ -505,6 +529,14 @@ class BaseBookAdmin(admin.ModelAdmin):
         if not isinstance(existing_photos, list):
             existing_photos = []
 
+        # Старый список нужен, чтобы после сохранения найти фото, снятые в форме:
+        # из БД они уходят, а файл в бакете сам не исчезает.
+        old_photos = []
+        if change and obj.pk:
+            old_photos = list(
+                Book.objects.filter(pk=obj.pk).values_list('photos', flat=True).first() or []
+            )
+
         # Новые файлы сохраняем ПОСЛЕ super().save_model(): папка в облаке
         # строится по pk/sku, а у новой книги pk появляется только после записи.
         # Здесь фиксируем только уже существующие пути, чтобы не потерять их.
@@ -534,8 +566,25 @@ class BaseBookAdmin(admin.ModelAdmin):
         new_photo_paths = self._save_uploaded_photos(request, obj, files[:free_slots])
         if new_photo_paths:
             # Второй write только когда фото реально добавлены.
-            obj.photos = (existing_photos + new_photo_paths)[:MAX_BOOK_PHOTOS]
+            final_photos = (existing_photos + new_photo_paths)[:MAX_BOOK_PHOTOS]
+            obj.photos = final_photos
             obj.save(update_fields=['photos'])
+        else:
+            # Без новых файлов в БД остаётся ровно `existing_photos` (без обрезки),
+            # поэтому и снятые считаем относительно него, а не относительно
+            # гипотетического `[:MAX_BOOK_PHOTOS]`.
+            final_photos = existing_photos
+
+        # Снятые в форме фото: в БД их уже нет — убираем из бакета после коммита
+        # (при откате транзакции файлы должны остаться на месте).
+        kept = {_photo_identity(photo) for photo in final_photos}
+        removed_photos = [
+            photo for photo in old_photos if _photo_identity(photo) not in kept
+        ]
+        if removed_photos:
+            transaction.on_commit(
+                lambda: self._delete_cloud_photos(request, removed_photos)
+            )
 
     def _save_uploaded_photos(self, request, obj, files):
         """Сохраняет загруженные фото: сначала в Object Storage, при ошибке — локально.
@@ -543,10 +592,25 @@ class BaseBookAdmin(admin.ModelAdmin):
         Книга к этому моменту уже сохранена (есть pk), поэтому недоступность
         облака не ломает сохранение: файл пишется в media/, а администратор
         получает предупреждение.
+
+        Формат проверяется здесь, до облака и до локального fallback: иначе
+        `.zip`/`.bmp` облако отвергает (`PhotoStorageError`), а локальный путь
+        молча сохраняет файл и кладёт его в `Book.photos` (так на проде
+        у книги 729922 появился `.zip`).
         """
         saved_paths = []
+        allowed = ', '.join(sorted(storage_s3.ALLOWED_EXTENSIONS))
         for uploaded_file in files:
             if not uploaded_file:
+                continue
+
+            name = uploaded_file.name or ''
+            ext = name.rsplit('.', 1)[-1].lower() if '.' in name else ''
+            if ext not in storage_s3.ALLOWED_EXTENSIONS:
+                messages.warning(
+                    request,
+                    f'Фото «{name}» не сохранено: поддерживаются только {allowed}.',
+                )
                 continue
 
             # Основной путь: облако. Ссылка https откроется без авторизации,
@@ -564,13 +628,152 @@ class BaseBookAdmin(admin.ModelAdmin):
                     )
 
             # Запасной путь (и режим PHOTO_S3_ENABLED=False): локальное media/.
-            ext = uploaded_file.name.rsplit('.', 1)[-1].lower()
             unique_name = f'{uuid.uuid4()}.{ext}'
             saved_path = default_storage.save(f'book_photos/{unique_name}', uploaded_file)
             saved_paths.append(saved_path)
             logger.debug('Saved book photo locally: %s', saved_path)
 
         return saved_paths
+
+    def _photos_referenced_elsewhere(self, photos):
+        """Идентичности `photos`, на которые ещё ссылается хоть одна книга.
+
+        `photos` — JSONB без отдельной таблицы ссылок, поэтому условия `@>`
+        собираются в один запрос (`Q(...) | Q(...)`): в цикле по фото был бы
+        отдельный запрос на каждое. Для облачной ссылки проверяем и исходную
+        строку, и канонический вид (`build_public_url`): одна и та же ссылка
+        может лежать в разном процент-кодировании. `order_by()` убирает
+        сортировку из Meta — она тут лишняя.
+        """
+        query = Q()
+        base = (settings.YC_S3_PUBLIC_BASE_URL or '').rstrip('/')
+        for photo in photos:
+            variants = {photo}
+            key = storage_s3.object_key_from_photo_url(photo)
+            if key:
+                # Сырой (некодированный) вид и канонический из build_public_url:
+                # одна и та же ссылка может лежать в разном процент-кодировании.
+                if base:
+                    variants.add(f'{base}/{key}')
+                try:
+                    variants.add(storage_s3.build_public_url(key))
+                except storage_s3.PhotoStorageError:
+                    pass
+            for variant in variants:
+                query |= Q(photos__contains=[variant])
+
+        referenced = set()
+        rows = (
+            Book.objects.filter(query)
+            .order_by()
+            .values_list('photos', flat=True)
+            .iterator(chunk_size=1000)
+        )
+        for book_photos in rows:
+            for photo in (book_photos or []):
+                if isinstance(photo, str):
+                    referenced.add(_photo_identity(photo))
+        return referenced
+
+    def _delete_cloud_photos(self, request, photos):
+        """Удаляет из облака фото книги, на которые больше нет ссылок в БД.
+
+        Вызывается после сохранения (снятые в форме фото) и после удаления книги.
+        Один и тот же файл может числиться у другой книги (копия записи,
+        перенос с исходными именами) — такие объекты не трогаем.
+
+        Работаем пачками по CLOUD_PHOTO_BATCH фото: на пачку — один запрос
+        «кто ещё ссылается» (быстрый благодаря GIN-индексу `book_photos_gin`)
+        и один `delete_objects`, но не больше MAX_CLOUD_PHOTO_DELETES за всю
+        операцию: массовое удаление книг не должно висеть на S3.
+
+        Ошибки БД и облака не должны ломать сохранение/удаление: администратор
+        видит предупреждение, подробности — в логе.
+        """
+        photos = list(dict.fromkeys(p for p in photos if isinstance(p, str)))
+        if not photos or not storage_s3.is_enabled():
+            return
+
+        failed, skipped = [], []
+        budget = MAX_CLOUD_PHOTO_DELETES
+        for start in range(0, len(photos), CLOUD_PHOTO_BATCH):
+            chunk = photos[start:start + CLOUD_PHOTO_BATCH]
+            if budget <= 0:
+                skipped.extend(chunk)
+                continue
+            try:
+                still_used = self._photos_referenced_elsewhere(chunk)
+            except Exception:  # noqa: BLE001 — уборка в облаке не важнее книги
+                logger.exception('Не удалось проверить ссылки на фото: %s', chunk)
+                failed.extend(chunk)
+                continue
+
+            candidates = [
+                photo for photo in chunk if _photo_identity(photo) not in still_used
+            ]
+            if len(candidates) > budget:
+                skipped.extend(candidates[budget:])
+                candidates = candidates[:budget]
+            if not candidates:
+                continue
+            budget -= len(candidates)
+
+            try:
+                _, chunk_failed = storage_s3.delete_book_photos(candidates)
+            except Exception:  # noqa: BLE001 — уборка в облаке не важнее книги
+                logger.exception('Не удалось удалить фото из облака: %s', candidates)
+                chunk_failed = candidates
+            failed.extend(chunk_failed)
+
+        if failed:
+            messages.warning(
+                request,
+                f'Не удалось удалить из облака фото ({len(failed)} шт.) — '
+                'подробности в логе.',
+            )
+        if skipped:
+            # Ключи в лог: иначе брошенные в бакете файлы потом нечем найти.
+            # Хвост списка не печатаем — на массовом удалении это тысячи строк.
+            logger.warning(
+                'Фото не проверялись/не удалялись (лимит %d за операцию), %d шт. '
+                'Первые: %s%s',
+                MAX_CLOUD_PHOTO_DELETES, len(skipped), skipped[:10],
+                f' и ещё {len(skipped) - 10}' if len(skipped) > 10 else '',
+            )
+            messages.warning(
+                request,
+                f'Ещё {len(skipped)} фото не проверялись: за одну операцию '
+                f'удаляется не больше {MAX_CLOUD_PHOTO_DELETES}.',
+            )
+
+    def delete_model(self, request, obj):
+        """Удаление одной книги: после коммита чистим её фото в бакете."""
+        photos = list(obj.photos or [])
+        super().delete_model(request, obj)
+        if photos:
+            transaction.on_commit(lambda: self._delete_cloud_photos(request, photos))
+
+    def delete_queryset(self, request, queryset):
+        """Массовое удаление из списка: чистим фото всех удалённых книг.
+
+        Удаляем пачками по DELETE_QUERYSET_CHUNK книг: фото пачки сразу уходят
+        в облако после её коммита, поэтому память и запросы не растут с размером
+        выборки («выбрать все» — это могут быть тысячи книг). `order_by()`
+        убирает сортировку из Meta — на массовой выборке она лишняя.
+        """
+        pks = list(queryset.order_by().values_list('pk', flat=True))
+        for start in range(0, len(pks), DELETE_QUERYSET_CHUNK):
+            chunk_pks = pks[start:start + DELETE_QUERYSET_CHUNK]
+            chunk = Book.objects.filter(pk__in=chunk_pks)
+            photos = []
+            for book_photos in chunk.order_by().values_list('photos', flat=True):
+                photos.extend(p for p in (book_photos or []) if isinstance(p, str))
+            chunk.delete()
+            if photos:
+                # photos фиксируем в default-аргументе: лямбда создаётся в цикле.
+                transaction.on_commit(
+                    lambda photos=photos: self._delete_cloud_photos(request, photos)
+                )
 
     def _set_source(self, obj):
         raise NotImplementedError
