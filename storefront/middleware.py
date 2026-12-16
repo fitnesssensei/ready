@@ -15,7 +15,7 @@ from django.middleware.gzip import GZipMiddleware
 class StorefrontGZipMiddleware(GZipMiddleware):
     """gzip только для страниц витрины и /api/."""
 
-    PAGES = ('/', '/index.html', '/desktop.html', '/mobile.html')
+    PAGES = ('/', '/index.html')
 
     def process_response(self, request, response):
         path = request.path

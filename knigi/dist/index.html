@@ -2,9 +2,9 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ГОРЫ-КНИГ — выберите версию сайта</title>
-<meta name="description" content="ГОРЫ-КНИГ — букинистический магазин. Настольная и мобильная версии каталога.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ГОРЫ-КНИГ — букинистический магазин в Сочи</title>
+<meta name="description" content="ГОРЫ-КНИГ — букинистический магазин: прижизненные издания, редкие переплёты, книги с историей. Каталог, оценка сохранности, доставка по России.">
 <meta name="theme-color" content="#F7F3FC">
 <style data-inlined="assets/css/fonts.css">
 /* ============================================================
@@ -89,7 +89,7 @@ html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
 
 /* Плавная прокрутка по якорям: отступ сверху, чтобы закреплённая шапка
    не накрывала заголовок секции (#catalog, #about, #subscribe, #contacts).
-   В mobile.css и desktop.css значение уточняется под высоту шапки. */
+   В mobile.css значение уточняется под высоту шапки. */
 section[id], footer[id] { scroll-margin-top: 16px; }
 
 body {
@@ -406,9 +406,10 @@ select { border-radius: var(--radius); }
 
 .book-card__body { display: flex; flex: 1; flex-direction: column; gap: 5px; }
 /* Автор, название и цена крупнее: карточку читают с телефона и планшета.
-   Автор идёт тем же размером, что и название, — различаются цветом и трекингом */
-.book-card__author { font-size: 1.3rem; letter-spacing: 0.06em; color: var(--muted); }
-.book-card__title { font-family: var(--font-serif); font-size: 1.3rem; font-weight: 500; line-height: 1.24; }
+   Название крупнее автора (правка 2026-12-16): главное в карточке — книга,
+   автор идёт меньшим кеглем, различаются ещё цветом и трекингом */
+.book-card__author { font-size: 0.95rem; letter-spacing: 0.06em; color: var(--muted); }
+.book-card__title { font-family: var(--font-serif); font-size: 1.6rem; font-weight: 500; line-height: 1.2; }
 .book-card__title button { text-align: left; transition: color 0.2s var(--ease); }
 .book-card__title button:hover { color: var(--violet); }
 
@@ -830,73 +831,3178 @@ body.is-cookies-open { padding-bottom: calc(16px + var(--cookies-h, 92px)); }
 .catalog__status[hidden] { display: none; }
 
 </style>
-<style>
-  .entry { display: grid; align-content: center; gap: 36px; min-height: 100vh; padding: 64px 0; }
-  .entry__head { display: grid; gap: 14px; max-width: 640px; }
-  .entry__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; max-width: 780px; }
-  .entry-card {
-    display: grid;
-    gap: 8px;
-    padding: 22px 20px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    transition: border-color 0.2s var(--ease);
+<style data-inlined="assets/css/mobile.css">
+/* ============================================================
+   ГОРЫ-КНИГ — единая адаптивная витрина (мобильная раскладка)
+   Одна версия вместо двух: до 640px — две колонки, от 640px — сетка сама
+   набирает колонки (карточки остаются вертикальными), от 960px — компактные
+   карточки с обложкой по высоте экрана, боковые панели и центрированное
+   нижнее меню. Никаких отдельных desktop/mobile страниц.
+   ============================================================ */
+
+.shell { padding: 0 16px; }
+
+/* ---------- Шапка ---------- */
+
+.header {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: rgba(247, 243, 252, 0.96);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--line);
+}
+
+.header__inner { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 58px; }
+.logo__name { font-size: 1.22rem; }
+.logo__sub { margin-top: 3px; font-size: 8.5px; }
+.tools { display: flex; align-items: center; gap: 0; }
+.tool { width: 36px; height: 36px; }
+.tool svg { width: 18px; height: 18px; }
+
+/* Крупный бургер — единственная кнопка шапки после переезда
+   избранного и корзины в нижнее меню */
+.tool--burger { width: 46px; height: 46px; }
+.tool--burger svg { width: 24px; height: 24px; }
+
+/* Вторая строка шапки: поиск на всю ширину экрана, отделён линией */
+.header__search { padding: 10px 16px 12px; border-top: 1px solid var(--line); }
+
+.header__search .search-field {
+  gap: 8px;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper-2);
+}
+
+.header__search .search-field:focus-within { border-color: var(--ink); }
+.header__search .search-field svg { width: 16px; height: 16px; }
+.header__search .search-field input { font-size: 14px; }
+
+/* Шапка из двух строк (~118 px): отступ, чтобы якоря не прятали заголовки */
+section[id], footer[id] { scroll-margin-top: 132px; }
+
+/* ---------- Первый экран ---------- */
+
+.hero { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding-block: 26px 24px; }
+.hero .h1 { font-size: 1.95rem; }
+.hero__text { color: var(--ink-soft); font-size: 14px; }
+
+/* ---------- Разделы (чипы) ---------- */
+
+.chip {
+  flex: none;
+  padding: 7px 13px;
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+  white-space: nowrap;
+  transition: background 0.2s var(--ease), color 0.2s var(--ease), border-color 0.2s var(--ease);
+}
+
+.chip.is-active { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+
+/* ---------- Панель каталога ---------- */
+
+.toolbar { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.toolbar__count { margin-right: auto; font-size: 12.5px; color: var(--muted); }
+.toolbar__count b { color: var(--ink); font-weight: 500; }
+
+.filter-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 11px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: 12.5px;
+  transition: border-color 0.2s var(--ease);
+}
+
+.filter-btn.is-active { border-color: var(--ink); }
+.filter-btn svg { width: 14px; height: 14px; }
+.filter-btn__dot { width: 6px; height: 6px; border-radius: 50%; background: var(--violet); }
+
+/* ---------- Карточки: по две в строку, обложка сверху ---------- */
+
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; }
+
+.book-card {
+  display: flex;
+  flex-direction: column;
+  padding: 14px 0 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.book-card__media { margin-bottom: 10px; }
+.book-card .cover > * { display: none; }
+/* Стрелки карусели фотографий на телефоне не нужны: листаем свайпом,
+   точки-индикаторы остаются (решение человека 2026-12-12). */
+.book-carousel__nav { display: none; }
+.book-card .price--old { display: none; }
+.book-card__body { gap: 3px; }
+
+/* Под фото одна колонка: цена → название → автор, под ними — «Купить».
+   display: contents «распаковывает» низ карточки: цена и кнопка становятся
+   элементами колонки, поэтому цену можно поднять над названием через order */
+.book-card__foot { display: contents; }
+.book-card__price-box { order: 1; margin-bottom: 8px; }
+/* Название крупнее автора (правка 2026-12-16): взгляд цепляется за книгу,
+   а не за фамилию; автор — меньшим кеглем и приглушённым цветом */
+.book-card__title { order: 2; font-size: 1.5rem; line-height: 1.2; }
+.book-card__author { order: 3; margin-bottom: 10px; font-size: 0.92rem; letter-spacing: 0.05em; }
+.book-card__tag { display: none; }
+.book-card__fav { top: 4px; right: 4px; width: 26px; height: 26px; }
+.book-card__fav svg { width: 13px; height: 13px; }
+.price { font-size: 1.28rem; }
+.add-btn { order: 4; margin-top: auto; width: 100%; justify-content: center; padding: 9px 8px; font-size: 12px; }
+.add-btn svg { width: 13px; height: 13px; }
+
+/* ---------- О магазине и подписка ---------- */
+
+.about { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding-block: 30px; border-top: 1px solid var(--line); }
+.about__text { display: grid; gap: 10px; font-size: 14px; color: var(--ink-soft); }
+
+.subscribe { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding-block: 26px; border-top: 1px solid var(--line); }
+.subscribe__text { display: grid; gap: 5px; }
+.subscribe__form { display: flex; gap: 8px; min-width: 0; }
+
+.subscribe__form input {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper-2);
+  font-size: 14px;
+}
+
+.subscribe__form input:focus { border-color: var(--ink); outline: none; }
+.subscribe__form .btn { padding: 10px 14px; font-size: 12.5px; }
+
+/* ---------- Подвал ---------- */
+
+.footer { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding-block: 26px 28px; border-top: 1px solid var(--line); }
+.footer__links { display: flex; flex-wrap: wrap; gap: 10px 18px; font-size: 13px; color: var(--ink-soft); }
+.footer__note { font-size: 11.5px; color: var(--muted); }
+
+/* ---------- Панели ---------- */
+
+.drawer {
+  top: auto;
+  left: 0;
+  right: 0;
+  width: 100%;
+  max-height: 90vh;
+  height: auto;
+  border-radius: 10px 10px 0 0;
+  transform: translateY(101%);
+}
+
+.drawer.is-open { transform: none; }
+
+/* Корзина и избранное открываются на весь экран.
+   Нижний бар (z-index 75) остаётся поверх шторки, поэтому подвал шторки
+   получает отступ под его высоту — кнопки «Оформить заказ» не прячутся. */
+.drawer[data-panel="cart"],
+.drawer[data-panel="favorites"] {
+  top: 0;
+  bottom: 0;
+  height: 100%;
+  max-height: none;
+  border-radius: 0;
+}
+
+.drawer[data-panel="cart"] .drawer__foot,
+.drawer[data-panel="favorites"] .drawer__foot {
+  padding-bottom: calc(62px + env(safe-area-inset-bottom));
+}
+
+/* Вход и регистрация — тоже на весь экран: в половинной шторке форма
+   не влезает вместе с клавиатурой. Нижнее меню (z-index 75) остаётся
+   поверх, поэтому у прокручиваемого тела шторки отступ под его высоту. */
+.drawer[data-panel="profile"] {
+  top: 0;
+  bottom: 0;
+  height: 100%;
+  max-height: none;
+  border-radius: 0;
+}
+
+.drawer[data-panel="profile"] .drawer__body {
+  padding-bottom: calc(62px + env(safe-area-inset-bottom));
+}
+
+/* Меню разделов открывается на весь экран: панель занимает всю площадь
+   устройства, поэтому список разделов и жанров не упирается в узкую колонку.
+   Выезжает по-прежнему справа — из-под кнопки «три полоски».
+   z-index 76 — выше нижнего бара (75): иначе кнопки бара просвечивали бы
+   поверх последних пунктов меню («Скупка», «Вход»). */
+.drawer--menu {
+  top: 0;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  border-radius: 0;
+  z-index: 76;
+  transform: translateX(101%);
+}
+
+.drawer--menu.is-open { transform: none; }
+
+/* Полноэкранное меню: последний пункт не должен уходить под вырез экрана (iPhone) */
+.drawer--menu .drawer__body { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+.drawer__head { padding: 14px 16px; }
+.drawer__title { font-size: 1.15rem; }
+.drawer__body { gap: 14px; padding: 16px; }
+.drawer__foot { padding: 12px 16px calc(14px + env(safe-area-inset-bottom)); }
+
+/* Пункты меню — отдельные кнопки на всю ширину панели */
+.menu-nav { display: grid; }
+
+/* Стили только для самих пунктов, чтобы не затронуть чипы жанров внутри */
+.menu-nav > button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+  font-family: var(--font-serif);
+  font-size: 1.05rem;
+  letter-spacing: 0.08em;
+  text-align: left;
+  text-transform: uppercase;
+  transition: color 0.2s var(--ease);
+}
+
+.menu-nav > button:last-child { border-bottom: 0; }
+.menu-nav > button:hover { color: var(--violet); }
+
+/* Стрелка-индикатор раскрытия списка жанров */
+.menu-nav > button svg { flex: none; width: 15px; height: 15px; color: var(--muted); transition: transform 0.2s var(--ease); }
+.menu-nav > button[aria-expanded="true"] svg { transform: rotate(180deg); }
+
+/* Список жанров скрыт по умолчанию и открывается кнопкой «Рубрики» */
+.menu-nav__group { display: none; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.menu-nav__group.is-open { display: block; }
+.menu-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.filter-group { display: grid; gap: 8px; }
+.filter-group__title { font-size: 10.5px; font-weight: 600; letter-spacing: 0.15em; text-transform: uppercase; color: var(--muted); }
+.filter-price { font-size: 13px; color: var(--ink-soft); }
+.filter-price b { color: var(--ink); font-weight: 500; }
+
+/* ---------- Модальное окно ---------- */
+
+.modal { padding: 0; align-items: end; }
+.modal__panel { width: 100%; max-height: 92vh; padding: 24px 16px calc(24px + env(safe-area-inset-bottom)); border-radius: 12px 12px 0 0; }
+.modal__close { top: 10px; right: 10px; }
+/* Детальная страница на телефоне: сначала крупное фото (2/3 экрана), текст ниже */
+.book-detail { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.book-detail__media { height: 62vh; }
+.book-detail__media .cover { --cover-title: 12px; padding: 10px; }
+.book-detail__media .cover__rule,
+.book-detail__media .cover__author,
+.book-detail__media .cover__mark { display: none; }
+.book-detail__title { font-size: 1.3rem; }
+.book-detail__desc { font-size: 13.5px; }
+.book-detail__eyebrow { margin-bottom: 8px; }
+.book-detail__buy { gap: 8px; }
+.book-detail__price { width: 100%; margin-right: 0; font-size: 1.35rem; }
+.book-detail__buy .btn, .book-detail__buy .fav-btn { flex: 1; justify-content: center; padding: 10px 12px; font-size: 12.5px; }
+.specs { grid-column: 1 / -1; margin-bottom: 0; }
+.specs > div { font-size: 12.5px; }
+.book-detail__note { grid-column: 1 / -1; }
+.book-detail__buy { grid-column: 1 / -1; }
+
+/* ---------- Корзина ---------- */
+
+.cart-item { grid-template-columns: 50px minmax(0, 1fr); }
+.cart-item__cover .cover > * { display: none; }
+.cart-item__price { grid-column: 2; font-size: 12.5px; }
+.toast-stack { bottom: calc(76px + env(safe-area-inset-bottom)); }
+
+/* ---------- Плашка про куки ---------- */
+
+/* Встаёт над нижним меню, а не поверх него: бар остаётся видимым и рабочим.
+   Кнопки растянуты на всю ширину и не меньше 44px — иначе в них не попасть. */
+.cookies { bottom: calc(62px + env(safe-area-inset-bottom)); padding: 10px 0 12px; }
+.cookies__text { flex: 1 1 100%; font-size: 12px; }
+.cookies__actions { width: 100%; margin-left: 0; }
+.cookies__actions .btn { flex: 1; min-height: 44px; }
+
+/* Запас снизу: высота бара + высота плашки (её меряет renderCookies
+   в --cookies-h), иначе низ страницы закрыт плашкой */
+body.is-cookies-open {
+  padding-bottom: calc(74px + var(--cookies-h, 150px) + env(safe-area-inset-bottom));
+}
+
+/* Низкий экран (телефон в ландшафте): плашка компактнее, но текст не прячем.
+   Правило обязано стоять ЗДЕСЬ, после .cookies этого файла: в base.css оно
+   проигрывает по порядку — font-size из mobile.css перебивает компактный. */
+@media (max-height: 480px) {
+  .cookies { padding: 8px 0; }
+  .cookies__text { font-size: 11.5px; line-height: 1.45; }
+  .cookies__title { font-size: 12px; }
+}
+
+/* ---------- Нижнее меню ---------- */
+
+/* Полоса из четырёх кнопок, закреплённая внизу экрана.
+   z-index 75 — выше оверлея (60) и шторок (70): пока открыта корзина
+   или избранное, бар остаётся видимым и рабочим. */
+.tabbar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 75;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding-bottom: env(safe-area-inset-bottom);
+  background: rgba(247, 243, 252, 0.97);
+  backdrop-filter: blur(10px);
+  border-top: 1px solid var(--line);
+}
+
+/* Кнопка бара: иконка над подписью. «Избранные», «Корзина» и «Профиль»
+   открывают свои шторки: избранное, корзину и вход с регистрацией. */
+.tabbar__item {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 8px 4px 9px;
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+  transition: color 0.2s var(--ease);
+}
+
+.tabbar__item:hover { color: var(--ink); }
+
+/* Кольцо фокуса рисуем внутрь: бар прижат к нижней границе экрана,
+   наружный outline обрезался бы вьюпортом */
+.tabbar__item:focus-visible { outline-offset: -2px; }
+.tabbar__item svg { width: 21px; height: 21px; }
+.tabbar__label { line-height: 1.2; }
+
+/* Счётчик на кнопке бара: та же логика, что у бейджей шапки —
+   renderBadges() обновляет текст и скрывает ноль через data-empty */
+.tabbar__badge {
+  position: absolute;
+  top: 4px;
+  left: calc(50% + 8px);
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 99px;
+  background: var(--violet);
+  color: #fff;
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+}
+
+.tabbar__badge[data-empty="true"] { display: none; }
+
+/* Отступ снизу, чтобы бар не закрывал подвал страницы */
+body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
+
+@media (min-width: 640px) {
+  .shell { padding: 0 24px; }
+  /* Возвращаем вертикальные отступы строки поиска после переопределения .shell */
+  .header__search { padding: 10px 24px 12px; }
+  /* Карточки книг остаются вертикальными на всех экранах — как на телефоне:
+     обложка сверху, под ней цена → название → автор → кнопка.
+     Сетка сама набирает колонки: ширина карточки держится около 170–220px
+     (на телефоне — две колонки, дальше больше), поэтому карточки
+     не разрастаются на планшете и мониторе */
+  .grid { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 0 20px; }
+
+  /* Планшет: в подробной карточке (модальное окно) фото слева, текст справа */
+  .book-detail { grid-template-columns: 200px minmax(0, 1fr); }
+  .book-detail__media { height: 52vh; }
+}
+
+/* ---------- Подсказки при первом входе ---------- */
+
+/* На телефоне облачко чуть компактнее, а кнопки крупнее — целиться пальцем
+   проще. Положение (над или под подсвеченным местом) считает shop.js. */
+.hints__bubble { padding: 16px 16px 14px; }
+.hints__title { font-size: 1.15rem; }
+.hints__text { font-size: 0.95rem; }
+.hints__actions .btn { min-height: 44px; }
+
+/* ---------- Широкие экраны: та же раскладка подстраивается сама ---------- */
+
+/* От 960px (ноутбук, монитор) — та же мобильная разметка, но:
+   компактные карточки в несколько колонок, боковые панели вместо
+   полноэкранных шторок, нижнее меню по центру и модальное окно по центру. */
+@media (min-width: 960px) {
+  /* Поля как у .shell в base.css: контент не липнет к краям монитора */
+  .shell { padding: 0 32px; }
+  .header__search { padding: 10px 32px 12px; }
+
+  .hero { padding-block: 44px 32px; gap: 16px; }
+  .hero .h1 { font-size: clamp(2.4rem, 4.6vw, 3.5rem); }
+  .hero__text { max-width: 62ch; font-size: 15px; }
+
+  /* Каталог: карточки те же вертикальные, но компактнее — сетка набирает
+     колонки сама (на 1140px их пять), а обложка ограничена высотой экрана:
+     в кадр помещаются две карточки (правка 2026-12-16) */
+  .book-card { padding: 12px 0 14px; }
+  .book-card .cover,
+  .book-card .book-photo { aspect-ratio: auto; height: 22vh; }
+  .book-card__title { font-size: 1.25rem; }
+  .book-card__author { font-size: 0.86rem; }
+  .price { font-size: 1.18rem; }
+
+  /* Панели — колонка справа, а не растянутая на весь монитор шторка */
+  .drawer,
+  .drawer--menu,
+  .drawer[data-panel="cart"],
+  .drawer[data-panel="favorites"],
+  .drawer[data-panel="profile"] {
+    top: 0;
+    bottom: 0;
+    left: auto;
+    right: 0;
+    width: min(480px, 100%);
+    height: 100%;
+    max-height: none;
+    border-radius: 0;
   }
-  .entry-card:hover { border-color: var(--ink); }
-  .entry-card .pill { justify-self: start; }
-  .entry-card h2 { font-size: 1.35rem; }
-  .entry-card p { font-size: 13px; color: var(--muted); }
-  .entry-card__go { margin-top: 8px; font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--violet); }
-  .entry-card[data-current="true"] { border-color: var(--violet); }
-  .entry__hint { font-size: 12px; color: var(--muted); }
+
+  /* Закрытая боковая панель ждёт за правым краем экрана */
+  .drawer { transform: translateX(101%); }
+  .drawer.is-open { transform: none; }
+  .drawer--menu { transform: translateX(101%); }
+  .drawer--menu.is-open { transform: none; }
+
+  /* Панель выше затемнения и нижнего меню: пока она открыта, бар под оверлеем,
+     поэтому кнопки внизу панели больше не нужно поднимать над баром */
+  .drawer[data-panel="cart"] .drawer__foot,
+  .drawer[data-panel="favorites"] .drawer__foot { padding-bottom: 16px; }
+  .drawer[data-panel="profile"] .drawer__body { padding-bottom: 18px; }
+  .drawer--menu .drawer__body { padding-bottom: 18px; }
+
+  /* Нижнее меню — компактная полоса по центру. z-index ниже оверлея (60):
+     открытая панель затемняет и накрывает его, как обычно на широком экране */
+  .tabbar {
+    left: 50%;
+    right: auto;
+    width: min(640px, 100%);
+    transform: translateX(-50%);
+    z-index: 55;
+    border-left: 1px solid var(--line);
+    border-right: 1px solid var(--line);
+    border-radius: 10px 10px 0 0;
+  }
+
+  /* Модальное окно — по центру экрана, а не нижняя шторка */
+  .modal { padding: 24px; align-items: center; }
+  .modal__panel {
+    width: min(880px, 100%);
+    max-height: min(88vh, 780px);
+    padding: 32px;
+    border-radius: var(--radius);
+  }
+  .book-detail { grid-template-columns: minmax(0, 320px) minmax(0, 1fr); gap: 32px; }
+  .book-detail__media { height: 56vh; }
+
+  /* Плашка про куки — одной строкой: текст слева, кнопки справа */
+  .cookies { padding: 12px 0 14px; }
+  .cookies__text { flex: 1 1 320px; font-size: 12.5px; }
+  .cookies__actions { width: auto; margin-left: auto; }
+  .cookies__actions .btn { flex: 0 0 auto; min-height: 40px; }
+
+  /* О магазине, подписка и подвал — в две колонки, строки не растягиваются */
+  .about { grid-template-columns: 280px minmax(0, 1fr); gap: 20px 32px; padding-block: 44px; }
+  .about__text { max-width: 62ch; }
+  .subscribe {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 420px);
+    align-items: center;
+    gap: 32px;
+    padding-block: 36px;
+  }
+  .footer { grid-template-columns: minmax(0, 1fr) auto; gap: 12px 32px; padding-block: 32px 28px; }
+  .footer__links { justify-content: flex-end; }
+  .footer__note { grid-column: 1 / -1; }
+}
+
+
 </style>
 </head>
 <body>
 
-<main class="shell entry">
-  <div class="entry__head">
-    <a class="logo" href="index.html" aria-label="ГОРЫ-КНИГ">
+<header class="header" data-header>
+  <div class="shell header__inner">
+    <a class="logo" href="index.html" aria-label="ГОРЫ-КНИГ — на главную">
       <span class="logo__name">ГОРЫ-КНИГ</span>
       <span class="logo__sub">Букинистика · Сочи</span>
     </a>
-    <p class="eyebrow">Две версии одного магазина</p>
+    <div class="tools">
+      <!-- Единственная кнопка шапки — крупный бургер.
+           Избранное и корзина переехали в нижнее меню (partials/mobile/tabbar.html). -->
+      <button class="tool tool--burger" type="button" data-open-panel="menu" aria-label="Открыть меню"
+        aria-expanded="false" aria-controls="mobile-menu">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+  </div>
+  <!-- Поиск во всю ширину экрана: под логотипом, отделён линией от верхней строки -->
+  <div class="shell header__search">
+    <label class="search-field">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4" stroke-linecap="round"/></svg>
+      <input type="search" data-search placeholder="Автор, название, год" aria-label="Поиск по каталогу">
+    </label>
+  </div>
+</header>
+
+<main>
+  <section class="hero shell">
+    <p class="eyebrow">С 2012 года в Дагомысе</p>
     <h1 class="h1">Книги, которые уже прожили одну жизнь</h1>
-    <p class="lede">Один каталог, одна корзина и одно избранное в двух интерфейсах. Данные и логика у версий общие.</p>
-    <p class="entry__hint" id="entry-hint">Определяем подходящую версию по ширине экрана…</p>
-  </div>
+    <p class="hero__text">Прижизненные издания, переплёты эпохи, экслибрисы прежних владельцев. Каждый экземпляр проверяем вручную.</p>
+  </section>
 
-  <div class="entry__grid">
-    <a class="entry-card" href="desktop.html" data-entry="desktop">
-      <span class="pill">Для компьютера</span>
-      <h2>Настольная версия</h2>
-      <p>Фильтры слева, поиск в шапке, корзина и избранное в боковых панелях.</p>
-      <span class="entry-card__go">Открыть</span>
-    </a>
-    <a class="entry-card" href="mobile.html" data-entry="mobile">
-      <span class="pill">Для телефона</span>
-      <h2>Мобильная версия</h2>
-      <p>Разделы чипами, фильтры и поиск в выезжающих панелях, компактные карточки.</p>
-      <span class="entry-card__go">Открыть</span>
-    </a>
-  </div>
+  <section class="catalog shell" id="catalog">
+    <div class="toolbar">
+      <p class="toolbar__count" data-count><b>14</b> книг</p>
+      <button class="filter-btn" type="button" data-open-panel="filter" data-filter-button>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 7h16M7 12h10M10 17h4" stroke-linecap="round"/></svg>
+        Фильтры
+        <span class="filter-btn__dot" data-filter-dot hidden></span>
+      </button>
+    </div>
 
-  <p class="small muted">Демонстрационный проект: 14 лотов, цены и описания вымышлены. Обложки нарисованы типографикой.</p>
+    <div class="grid" data-catalog></div>
+    <!-- Статус загрузки и кнопка догрузки: заполняет shop.js при работе через /api/ -->
+    <p class="small muted catalog__status" data-catalog-status hidden></p>
+    <div class="catalog__more" data-catalog-more hidden>
+      <button class="btn btn--ghost btn--sm" type="button" data-load-more>Показать ещё</button>
+    </div>
+  </section>
+
+  <section class="about shell" id="about">
+    <p class="eyebrow">О магазине</p>
+    <h2 class="h2">Четырнадцать лет в Дагомысе</h2>
+    <div class="about__text">
+      <p>Покупаем и продаём книги с историей: прижизненные тиражи, академические серии, детские книги довоенной печати.</p>
+      <p>Каждый экземпляр в единственном числе. Состояние описываем вручную и отвечаем на вопросы до покупки.</p>
+    </div>
+  </section>
+
+  <section class="subscribe shell" id="subscribe">
+    <div class="subscribe__text">
+      <h2 class="h2">Новые поступления — раз в неделю</h2>
+      <p class="small muted">Пять-семь книг с описанием и ценой. Без спама.</p>
+    </div>
+    <form class="subscribe__form" data-subscribe>
+      <input type="email" name="email" placeholder="you@example.com" aria-label="Электронная почта" required>
+      <button class="btn btn--primary" type="submit">Подписаться</button>
+    </form>
+  </section>
 </main>
 
-<script>
-  (function () {
-    var wide = typeof window.matchMedia === 'function'
-      ? window.matchMedia('(min-width: 900px)').matches
-      : window.innerWidth >= 900;
-    var current = document.querySelector('[data-entry="' + (wide ? 'desktop' : 'mobile') + '"]');
-    var hint = document.getElementById('entry-hint');
-    if (current) current.setAttribute('data-current', 'true');
-    if (hint) {
-      hint.textContent = wide
-        ? 'Ширина экрана больше 900 px — рекомендуем настольную версию.'
-        : 'Ширина экрана меньше 900 px — рекомендуем мобильную версию.';
+<footer class="footer shell" id="contacts">
+  <a class="logo" href="index.html">
+    <span class="logo__name">ГОРЫ-КНИГ</span>
+    <span class="logo__sub">Букинистика · Сочи</span>
+  </a>
+  <nav class="footer__links" aria-label="Навигация в подвале">
+    <a href="#catalog">Каталог</a>
+    <a href="#about">О магазине</a>
+    <a href="#subscribe">Подписка</a>
+    <a href="tel:+78621234567">+7 862 123-45-67</a>
+  </nav>
+  <p class="footer__note">Сочи, Дагомыс · Пн–Сб, 11:00–21:00</p>
+  <p class="footer__note">© <span data-year>2026</span> ГОРЫ-КНИГ · демонстрационный проект</p>
+</footer>
+
+<!-- Нижнее меню единой версии: четыре пункта в один ряд.
+     «Главная» — переход на главную страницу index.html (как у логотипа),
+     «Избранные», «Корзина» и «Профиль» открывают свои панели;
+     «Профиль» — шторку входа и регистрации. -->
+<nav class="tabbar" aria-label="Основное меню">
+  <a class="tabbar__item" href="index.html" aria-current="page">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V20H4v-9.5Z" stroke-linejoin="round"/><path d="M9.5 20v-5h5v5" stroke-linejoin="round"/></svg>
+    <span class="tabbar__label">Главная</span>
+  </a>
+  <button class="tabbar__item" type="button" data-open-panel="favorites" aria-label="Избранные">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M12 20.5s-7.6-4.7-7.6-9.5A4.2 4.2 0 0 1 12 8.1a4.2 4.2 0 0 1 7.6 2.9c0 4.8-7.6 9.5-7.6 9.5Z" stroke-linejoin="round"/></svg>
+    <span class="tabbar__badge" data-fav-count data-empty="true">0</span>
+    <span class="tabbar__label">Избранные</span>
+  </button>
+  <button class="tabbar__item" type="button" data-open-panel="cart" aria-label="Корзина">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M6 8h12l1 12H5L6 8Z" stroke-linejoin="round"/><path d="M9 8V6.6a3 3 0 0 1 6 0V8"/></svg>
+    <span class="tabbar__badge" data-cart-count data-empty="true">0</span>
+    <span class="tabbar__label">Корзина</span>
+  </button>
+  <button class="tabbar__item" type="button" data-open-panel="profile" data-profile-label aria-label="Профиль">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c0-3.3 3.1-5.5 7-5.5s7 2.2 7 5.5" stroke-linecap="round"/></svg>
+    <span class="tabbar__label">Профиль</span>
+  </button>
+</nav>
+
+
+<div class="overlay" data-overlay data-close-panel></div>
+
+<!-- Меню разделов: выезжает справа по кнопке «три полоски» -->
+<aside class="drawer drawer--menu" data-panel="menu" id="mobile-menu" role="dialog" aria-modal="true" aria-label="Меню" aria-hidden="true">
+  <div class="drawer__head">
+    <h2 class="drawer__title">Меню</h2>
+    <button class="icon-btn" type="button" data-close-panel aria-label="Закрыть меню">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+  <div class="drawer__body">
+    <nav class="menu-nav" aria-label="Разделы магазина">
+      <!-- Пункты меню. Пока без переходов — обработчики появятся позже -->
+      <button type="button">Новинки</button>
+      <!-- «Рубрики» раскрывает список жанров; список скрыт по умолчанию -->
+      <button type="button" data-menu-categories aria-expanded="false" aria-controls="menu-categories">
+        Рубрики
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m6 9 6 6 6-6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <div class="menu-nav__group" id="menu-categories">
+        <!-- Жанры рисует shop.js по данным /api/categories/ -->
+        <div class="menu-chips" role="group" aria-label="Рубрики каталога" data-category-list="chips"></div>
+      </div>
+      <button type="button">Авторы</button>
+      <button type="button">Уценённые книги</button>
+      <button type="button">Скупка</button>
+      <!-- «Вход» открывает ту же шторку, что и «Профиль» в нижнем меню.
+           Значение атрибута в комментарии не повторяем: pages.test.js считает
+           вхождения этого атрибута в разметке страницы. -->
+      <button type="button" data-open-panel="profile">Вход</button>
+    </nav>
+  </div>
+</aside>
+
+<aside class="drawer" data-panel="filter" role="dialog" aria-modal="true" aria-label="Фильтры каталога" aria-hidden="true">
+  <div class="drawer__head">
+    <h2 class="drawer__title">Фильтры</h2>
+    <button class="icon-btn" type="button" data-close-panel aria-label="Закрыть фильтры">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+  <div class="drawer__body">
+    <div class="filter-group">
+      <p class="filter-group__title">Сохранность</p>
+      <!-- Варианты сохранности приходят из /api/conditions/ (рисует shop.js) -->
+      <div data-condition-list></div>
+    </div>
+    <div class="filter-group">
+      <p class="filter-group__title">Цена до</p>
+      <p class="filter-price"><b data-price-label>150 000 ₽</b></p>
+      <input class="range-input" type="range" min="5000" max="150000" step="1000" value="150000" data-max-price aria-label="Максимальная цена">
+    </div>
+    <div class="filter-group">
+      <p class="filter-group__title">Особое</p>
+      <label class="check"><input type="checkbox" data-rare>Только редкости</label>
+    </div>
+    <!-- Сортировка перенесена из панели каталога в фильтры -->
+    <div class="filter-group">
+      <p class="filter-group__title">Сортировка</p>
+      <label class="field">
+        <select data-sort aria-label="Сортировка каталога">
+          <option value="popular">популярные</option>
+          <option value="price-asc">дешевле</option>
+          <option value="price-desc">дороже</option>
+          <option value="year-asc">старые</option>
+          <option value="year-desc">новые</option>
+        </select>
+      </label>
+    </div>
+  </div>
+  <div class="drawer__foot">
+    <div class="sheet-actions">
+      <button class="btn btn--ghost" type="button" data-reset-filters>Сбросить</button>
+      <button class="btn btn--primary" type="button" data-apply-filters>Показать</button>
+    </div>
+  </div>
+</aside>
+
+<aside class="drawer" data-panel="cart" role="dialog" aria-modal="true" aria-label="Корзина" aria-hidden="true">
+  <div class="drawer__head">
+    <h2 class="drawer__title">Корзина</h2>
+    <button class="icon-btn" type="button" data-close-panel aria-label="Закрыть корзину">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+  <div class="drawer__body" data-cart-body></div>
+  <div class="drawer__foot" data-cart-foot></div>
+</aside>
+
+<aside class="drawer" data-panel="favorites" role="dialog" aria-modal="true" aria-label="Избранное" aria-hidden="true">
+  <div class="drawer__head">
+    <h2 class="drawer__title">Избранное</h2>
+    <button class="icon-btn" type="button" data-close-panel aria-label="Закрыть избранное">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+  <div class="drawer__body" data-fav-body></div>
+  <div class="drawer__foot" data-fav-foot></div>
+</aside>
+
+<!-- Вход и регистрация — одна шторка на два действия.
+     Открывается кнопкой «Профиль» в нижнем меню и пунктом «Вход» в меню разделов:
+     у обеих кнопок атрибут data-open-panel со значением profile. Содержимое
+     (вкладки «Вход» / «Регистрация», поля, приветствие после входа) собирает
+     renderProfile() в assets/js/shop.js — по той же схеме, что корзина и избранное. -->
+<aside class="drawer" data-panel="profile" role="dialog" aria-modal="true" aria-label="Вход и регистрация" aria-hidden="true">
+  <div class="drawer__head">
+    <h2 class="drawer__title">Вход и регистрация</h2>
+    <button class="icon-btn" type="button" data-close-panel aria-label="Закрыть вход и регистрацию">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+  <div class="drawer__body" data-profile-body></div>
+</aside>
+
+<!-- Плашка согласия на куки — одна на обе версии страниц.
+     Показывается при первом входе и больше не появляется: после «Принять»
+     shop.js пишет флаг 'gory-knig:cookies:v1' в localStorage.
+     «Подробнее» открывает то же модальное окно, что и карточка книги,
+     и перечисляет ключи, которые сайт держит в браузере.
+     Прячет и показывает плашку renderCookies() в assets/js/shop.js;
+     на телефоне она встаёт над нижним меню (mobile.css). -->
+<div class="cookies" data-cookies role="region" aria-label="Файлы cookie" aria-hidden="true">
+  <div class="cookies__inner shell">
+    <p class="cookies__text">
+      <span class="cookies__title">Куки и память браузера</span>
+      Корзина, избранное и вход хранятся в этом браузере — иначе сайт не запомнит
+      ваш выбор. Рекламных и аналитических куки нет: на сервер уходит только заказ,
+      когда вы его оформляете.
+    </p>
+    <div class="cookies__actions">
+      <button class="btn btn--sm btn--primary" type="button" data-cookies-accept>Принять</button>
+      <button class="btn btn--sm btn--ghost" type="button" data-cookies-more>Подробнее</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" data-modal role="dialog" aria-modal="true" aria-labelledby="modal-title" aria-hidden="true">
+  <div class="modal__scrim" data-close-modal></div>
+  <div class="modal__panel">
+    <button class="icon-btn modal__close" type="button" data-close-modal aria-label="Закрыть окно">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" stroke-linecap="round"/></svg>
+    </button>
+    <div data-modal-content></div>
+  </div>
+</div>
+
+<div class="toast-stack" data-toasts aria-live="polite" aria-atomic="false"></div>
+
+<!-- Подсказки при первом входе: облачка, которые выходят из нужных мест страницы.
+     Показываются один раз — после закрытия shop.js ставит флаг
+     'gory-knig:hints:v1' в localStorage и больше окно не открывает.
+     Как устроено: затемнение (hints__spot) с «вырезом» подсвечивает элемент,
+     к которому привязан шаг, облачко (hints__bubble) ставится рядом с ним,
+     а стрелка (hints__arrow) смотрит на элемент. Позиции считает shop.js
+     по getBoundingClientRect — в разметке их нет. Тексты шагов и адреса
+     элементов лежат в shop.js: они разные для мобильной и настольной версий.
+     Общая для обеих версий страниц. -->
+<div class="hints" data-hints aria-hidden="true">
+  <div class="hints__scrim" data-close-hints></div>
+  <div class="hints__spot" data-hints-spot aria-hidden="true"></div>
+  <div class="hints__bubble" data-hints-bubble role="dialog" aria-labelledby="hints-title">
+    <p class="eyebrow hints__eyebrow" data-hints-counter>Шаг 1 из 4</p>
+    <h2 class="hints__title" id="hints-title" data-hints-title>Карточка книги</h2>
+    <p class="hints__text" data-hints-text></p>
+    <!-- Точки-индикаторы рисует JS: одна на шаг -->
+    <div class="hints__dots" data-hints-dots aria-hidden="true"></div>
+    <div class="hints__actions">
+      <button class="btn btn--sm btn--ghost" type="button" data-hints-skip>Пропустить</button>
+      <button class="btn btn--sm btn--primary" type="button" data-hints-next>Дальше</button>
+    </div>
+    <!-- Хвостик облачка: JS ставит его под центр подсвеченного элемента -->
+    <span class="hints__arrow" data-hints-arrow aria-hidden="true"></span>
+  </div>
+</div>
+
+<noscript>
+  <p class="small muted" style="padding:0 16px 24px">Для каталога, корзины и избранного нужен JavaScript.</p>
+</noscript>
+
+<script data-inlined="assets/js/api.js">
+/* ============================================================
+   ГОРЫ-КНИГ — обмен с JSON API проекта ready
+   ------------------------------------------------------------
+   Витрина остаётся статической: этот файл только забирает данные
+   из /api/books/ и отправляет заказы в /api/orders/. Если API
+   недоступен (открыли dist/index.html с диска) — shop.js работает
+   на демо-каталоге assets/js/data.js, как раньше.
+
+   Контракт сервера: ready/storefront/api.py (см. planKnigi.md §7).
+   ============================================================ */
+
+(function () {
+  'use strict';
+
+  var BASE = '/api';
+
+  // Сортировки витрины → значения API
+  var SORT_TO_API = {
+    popular: 'popular',
+    'price-asc': 'price-asc',
+    'price-desc': 'price-desc',
+    'year-asc': 'year-asc',
+    'year-desc': 'year-desc'
+  };
+
+  /* ---------- Утилиты ---------- */
+
+  function numberOrZero(value) {
+    var number = Number(value);
+    return isFinite(number) ? number : 0;
+  }
+
+  function csrfToken() {
+    var match = document.cookie ? document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/) : null;
+    return match ? decodeURIComponent(match[1]) : '';
+  }
+
+  function getJSON(url, options) {
+    var config = {
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json' }
+    };
+    if (options) {
+      Object.keys(options).forEach(function (key) { config[key] = options[key]; });
     }
-  })();
+
+    return fetch(url, config).then(function (response) {
+      return response.json().catch(function () { return {}; }).then(function (body) {
+        if (!response.ok) {
+          var error = new Error(body.detail || 'HTTP ' + response.status);
+          error.code = body.error || 'http_error';
+          error.status = response.status;
+          throw error;
+        }
+        return body;
+      });
+    });
+  }
+
+  function postJSON(url, payload) {
+    return getJSON(url, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        'X-CSRFToken': csrfToken()
+      },
+      body: JSON.stringify(payload)
+    });
+  }
+
+  /* ---------- Кэш ответов в браузере (слой 3) ----------
+     Повторный заход рисует каталог из localStorage, пока свежие данные едут
+     по сети (stale-while-revalidate). На списание старая цена не влияет —
+     сумму и остатки сервер считает сам (storefront/api.py::create_order), —
+     но экран может врать, поэтому shop.js обновляет каталог перед оформлением
+     заказа и сбрасывает кэш после него. */
+
+  var CACHE_VERSION = 'v1';
+  var CACHE_PREFIX = 'gory-knig:cache:' + CACHE_VERSION + ':';
+  var CACHE_TTL = 10 * 60 * 1000;      // 10 минут: старше — не показываем вовсе
+  var CACHE_MAX_CHARS = 300 * 1024;    // localStorage не резиновый (5 МБ)
+
+  function storage() {
+    try {
+      return window.localStorage || null;
+    } catch (e) {
+      return null;  // приватный режим: обращение к storage кидает исключение
+    }
+  }
+
+  function readCache(name) {
+    var store = storage();
+    if (!store) return null;
+    try {
+      var raw = store.getItem(CACHE_PREFIX + name);
+      if (!raw) return null;
+      var entry = JSON.parse(raw);
+      if (!entry || typeof entry.ts !== 'number' || !entry.data) return null;
+      if (Date.now() - entry.ts > CACHE_TTL) return null;
+      return entry.data;
+    } catch (e) {
+      return null;  // битая запись — грузим заново, витрина не падает
+    }
+  }
+
+  function writeCache(name, data) {
+    var store = storage();
+    if (!store) return;
+    try {
+      var raw = JSON.stringify({ ts: Date.now(), data: data });
+      if (raw.length > CACHE_MAX_CHARS) return;
+      store.setItem(CACHE_PREFIX + name, raw);
+    } catch (e) {
+      /* переполнение или запрет записи: работаем без кэша */
+    }
+  }
+
+  function clearCache() {
+    var store = storage();
+    if (!store) return;
+    try {
+      var keys = [];
+      var total = typeof store.length === 'number' ? store.length : 0;
+      for (var index = 0; index < total; index += 1) {
+        var key = store.key(index);
+        if (key && key.indexOf(CACHE_PREFIX) === 0) keys.push(key);
+      }
+      keys.forEach(function (key) { store.removeItem(key); });
+    } catch (e) {
+      /* чистить нечего */
+    }
+  }
+
+  // Параметры витрины → query-строка API
+  function buildQuery(state, page, pageSize) {
+    var parts = [];
+    function add(name, value) {
+      if (value === '' || value === null || value === undefined) return;
+      parts.push(encodeURIComponent(name) + '=' + encodeURIComponent(value));
+    }
+
+    add('page', page || 1);
+    add('page_size', pageSize || 60);
+
+    if (state.category && state.category !== 'all') add('category', state.category);
+    if (state.query) add('q', state.query);
+    if (state.sort && SORT_TO_API[state.sort]) add('sort', SORT_TO_API[state.sort]);
+    if (state.maxPrice) add('max_price', state.maxPrice);
+    if (state.conditions && state.conditions.length) add('condition', state.conditions.join(','));
+    if (state.rareOnly) add('rare', 1);
+
+    return parts.join('&');
+  }
+
+  /* ---------- Адаптеры: поля API → формат карточки knigi ---------- */
+
+  function mapBook(row) {
+    var cover = row.cover || {};
+    return {
+      id: String(row.id),
+      title: row.title || '',
+      author: row.author || '',
+      year: row.year === '' || row.year === null || row.year === undefined ? '' : row.year,
+      publisher: row.publisher || '',
+      place: '',
+      pages: row.pages === '' || row.pages === null || row.pages === undefined ? '' : row.pages,
+      binding: row.binding || '',
+      condition: row.condition || '',
+      category: row.genre_label || '',
+      genreCode: row.genre || '',
+      tag: row.tag || '',
+      price: numberOrZero(row.price),
+      oldPrice: numberOrZero(row.old_price),
+      popularity: numberOrZero(row.popularity),
+      desc: row.desc || '',
+      photo: row.photo_url || '',
+      photos: Array.isArray(row.photos)
+        ? row.photos.filter(function (url) { return typeof url === 'string' && url; })
+        : [],
+      rare: Boolean(row.rare),
+      cover: {
+        bg: cover.bg || '',
+        fg: cover.fg || '',
+        accent: cover.accent || '',
+        pattern: cover.pattern || '',
+        mark: cover.mark || ''
+      }
+    };
+  }
+
+  function mapCategories(list) {
+    var items = [{ value: 'all', label: 'Все книги', count: 0 }];
+    (list || []).forEach(function (row) {
+      items.push({
+        value: row.code,
+        label: row.label || row.code,
+        count: numberOrZero(row.count)
+      });
+    });
+    return items;
+  }
+
+  function mapConditions(list) {
+    return (list || []).map(function (row) {
+      return { value: row.code, label: row.label || row.code, count: numberOrZero(row.count) };
+    });
+  }
+
+  /* ---------- Публичный интерфейс ---------- */
+
+  var api = {
+    base: BASE,
+    mapBook: mapBook,
+    mapCategories: mapCategories,
+    mapConditions: mapConditions,
+    buildQuery: buildQuery,
+    csrfToken: csrfToken,
+    // Принудительно забыть кэш каталога (например, после крупной правки данных)
+    clearCache: clearCache,
+
+    // Каталог: возвращает книги в формате карточек knigi.
+    // Кэш отдаёт первую страницу мгновенно, свежие данные приходят в onUpdate.
+    loadBooks: function (state, page, pageSize, onUpdate) {
+      var url = BASE + '/books/?' + buildQuery(state, page, pageSize);
+      var name = 'books:' + url;
+      // Вторую и следующие страницы не кэшируем: их дописывают к уже видимому
+      var useCache = numberOrZero(page || 1) <= 1;
+
+      var network = getJSON(url).then(function (body) {
+        var result = {
+          books: (body.results || []).map(mapBook),
+          count: numberOrZero(body.count),
+          page: numberOrZero(body.page) || 1,
+          pages: numberOrZero(body.pages) || 1
+        };
+        if (useCache) writeCache(name, result);
+        return result;
+      });
+
+      var cached = useCache ? readCache(name) : null;
+      if (!cached) return network;
+
+      // Свежие данные догоняют кэш: витрина перерисуется без «мигания»
+      network.then(function (fresh) {
+        if (typeof onUpdate === 'function') onUpdate(fresh);
+      }).catch(function () {
+        /* сеть упала — остаёмся на кэше, ошибку не показываем */
+      });
+
+      return Promise.resolve({
+        books: cached.books,
+        count: cached.count,
+        page: cached.page,
+        pages: cached.pages,
+        cached: true
+      });
+    },
+
+    // Жанры и сохранность, которые реально есть на витрине
+    loadFilters: function (onUpdate) {
+      var name = 'filters';
+
+      var network = Promise.all([
+        getJSON(BASE + '/categories/'),
+        getJSON(BASE + '/conditions/')
+      ]).then(function (responses) {
+        var result = {
+          categories: mapCategories(responses[0]),
+          conditions: mapConditions(responses[1])
+        };
+        writeCache(name, result);
+        return result;
+      });
+
+      var cached = readCache(name);
+      if (!cached) return network;
+
+      network.then(function (fresh) {
+        if (typeof onUpdate === 'function') onUpdate(fresh);
+      }).catch(function () {
+        /* остаёмся на кэше */
+      });
+
+      return Promise.resolve({
+        categories: cached.categories,
+        conditions: cached.conditions,
+        cached: true
+      });
+    },
+
+    // Заказ: сервер сам пересчитывает сумму по ценам из БД
+    sendOrder: function (payload) {
+      return postJSON(BASE + '/orders/', payload);
+    },
+
+    subscribe: function (email) {
+      return postJSON(BASE + '/subscribe/', { email: email });
+    }
+  };
+
+  window.GORY_KNIG_API = api;
+})();
+
+</script>
+<script data-inlined="assets/js/shop.js">
+/* ============================================================
+   ГОРЫ-КНИГ — логика магазина
+   Общая для десктопной и мобильной версий:
+   каталог, поиск, фильтры, избранное, корзина, оформление заказа
+   ============================================================ */
+
+(function () {
+  'use strict';
+
+  // Каталог приходит только из Django (/api/books/): встроенного демо-каталога
+  // в сборке нет — пустая витрина честнее вымышленных лотов. Массивы ниже может
+  // заполнить страница: так тесты и seed_demo_books подают свои данные.
+  var books = window.GORY_KNIG_BOOKS || [];
+  var categories = window.GORY_KNIG_CATEGORIES || [];
+  var conditions = window.GORY_KNIG_CONDITIONS || [];
+  var api = window.GORY_KNIG_API || null;
+  var PAGE_LIMIT = 60;  // столько же, сколько максимум на сервере
+  var catalogMeta = { count: 0, page: 1, pages: 1 };
+  // Номер последнего запроса каталога: ответ на устаревший фильтр не рисуем
+  var catalogRequestId = 0;
+  // 'api' — каталог из БД, 'local' — данные передала страница, 'offline' — API не ответил
+  var dataSource = books.length ? 'local' : (api ? 'api' : 'offline');
+  var PRICE_MIN = 5000;
+  var PRICE_MAX = 150000;
+  var STORAGE = {
+    cart: 'gory-knig:cart:v1',
+    favs: 'gory-knig:favs:v1',
+    // Флаг «подсказки при первом входе уже показали»
+    hints: 'gory-knig:hints:v1',
+    // Кто вошёл в профиль: имя и email. Пароль не храним никогда
+    user: 'gory-knig:user:v1',
+    // Флаг «плашку про куки уже закрыли»: показываем её один раз
+    cookies: 'gory-knig:cookies:v1'
+  };
+
+  var byId = {};
+  books.forEach(function (book) { byId[book.id] = book; });
+
+  var state = {
+    category: 'all',
+    conditions: [],
+    rareOnly: false,
+    maxPrice: PRICE_MAX,
+    sort: 'popular',
+    query: '',
+    cart: readJSON(STORAGE.cart, []),
+    favs: readJSON(STORAGE.favs, []),
+    checkout: false,
+    // Профиль: кто вошёл (null — никто) и открытая вкладка формы
+    user: readUser(),
+    profileTab: 'login',
+    lastFocus: null,
+    // Подсказки при первом входе: текущий шаг, список шагов и элемент,
+    // на который вернём фокус после закрытия окна
+    hints: { index: 0, steps: [], lastFocus: null },
+    order: null
+  };
+
+  /* ---------- Утилиты ---------- */
+
+  // Замена каталога целиком: книги приходят либо из data.js, либо из /api/books/
+  function setBooks(list) {
+    books = list || [];
+    byId = {};
+    books.forEach(function (book) { byId[book.id] = book; });
+  }
+
+  function readJSON(key, fallback) {
+    try {
+      var raw = window.localStorage.getItem(key);
+      var value = raw ? JSON.parse(raw) : null;
+      return Array.isArray(value) ? value : fallback;
+    } catch (error) {
+      return fallback;
+    }
+  }
+
+  function saveJSON(key, value) {
+    try {
+      window.localStorage.setItem(key, JSON.stringify(value));
+    } catch (error) {
+      /* приватный режим — просто не сохраняем */
+    }
+  }
+
+  // Профиль хранится объектом, а не массивом, поэтому readJSON тут не подходит.
+  // Читаем аккуратно: испорченная запись должна вернуть «никто не вошёл»,
+  // а не уронить весь скрипт на старте.
+  function readUser() {
+    try {
+      var raw = window.localStorage.getItem(STORAGE.user);
+      var value = raw ? JSON.parse(raw) : null;
+      if (!value || typeof value !== 'object' || !value.email) return null;
+      return { name: String(value.name || ''), email: String(value.email) };
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function saveUser(user) {
+    try {
+      if (user) {
+        window.localStorage.setItem(STORAGE.user, JSON.stringify(user));
+      } else if (typeof window.localStorage.removeItem === 'function') {
+        window.localStorage.removeItem(STORAGE.user);
+      }
+    } catch (error) {
+      /* приватный режим — просто не сохраняем */
+    }
+  }
+
+  // Флаг «уже показали»: в localStorage лежит строка '1', отсутствие ключа
+  // означает «ещё не видел». Отдельно от readJSON: там ждём массив.
+  function readFlag(key) {
+    try {
+      return window.localStorage.getItem(key) === '1';
+    } catch (error) {
+      return false;
+    }
+  }
+
+  // Возвращает true, если флаг удалось записать: в приватном режиме запоминать
+  // негде, и вызывающий должен честно сказать об этом (плашка вернётся).
+  function writeFlag(key) {
+    try {
+      window.localStorage.setItem(key, '1');
+      return true;
+    } catch (error) {
+      return false;  // приватный режим — просто не запоминаем
+    }
+  }
+
+  function esc(value) {
+    return String(value == null ? '' : value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  // Подпись кнопки добавления в корзину: до покупки — «Купить», после — «В корзине»
+  function buyLabel(added) {
+    return added ? 'В корзине' : 'Купить';
+  }
+
+  function money(value) {
+    return Number(value).toLocaleString('ru-RU').replace(/\u00A0/g, ' ') + ' ₽';
+  }
+
+  function plural(count, one, few, many) {
+    var mod10 = count % 10;
+    var mod100 = count % 100;
+    if (mod10 === 1 && mod100 !== 11) return one;
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) return few;
+    return many;
+  }
+
+  function booksWord(count) {
+    return plural(count, 'книга', 'книги', 'книг');
+  }
+
+  function isRare(book) {
+    // API считает редкость на сервере (book_type + год издания)
+    if (book.rare) return true;
+    return book.tag === 'Редкость' || book.tag === 'Антиквариат';
+  }
+
+  /* ---------- Иконки ---------- */
+
+  var icons = {
+    heart: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 20.5s-7.6-4.7-7.6-9.5A4.2 4.2 0 0 1 12 8.1a4.2 4.2 0 0 1 7.6 2.9c0 4.8-7.6 9.5-7.6 9.5Z" stroke-linejoin="round"/></svg>',
+    bag: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true" focusable="false"><path d="M6 8h12l1 12H5L6 8Z" stroke-linejoin="round"/><path d="M9 8V6.6a3 3 0 0 1 6 0V8"/></svg>',
+    search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4" stroke-linecap="round"/></svg>',
+    close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18" stroke-linecap="round"/></svg>',
+    check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true" focusable="false"><path d="m5 12.5 4.5 4.5L19 7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    arrow: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true" focusable="false"><path d="M4 12h15M13 6l6 6-6 6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    filters: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true" focusable="false"><path d="M4 7h9M17 7h3M4 17h3M11 17h9" stroke-linecap="round"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>',
+    book: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true" focusable="false"><path d="M4 5.6A2.6 2.6 0 0 1 6.6 3H19v15H6.6A2.6 2.6 0 0 0 4 20.6V5.6Z" stroke-linejoin="round"/><path d="M19 18v3H6.6" stroke-linecap="round"/></svg>'
+  };
+
+  /* ---------- Проверка состояния ---------- */
+
+  function inCart(id) {
+    return state.cart.indexOf(id) !== -1;
+  }
+
+  function isFav(id) {
+    return state.favs.indexOf(id) !== -1;
+  }
+
+  /* ---------- Фильтрация и сортировка ---------- */
+
+  function matchesQuery(book, query) {
+    if (!query) return true;
+    var haystack = [book.title, book.author, book.publisher, book.category, book.year, book.tag]
+      .join(' ')
+      .toLowerCase();
+    return haystack.indexOf(query) !== -1;
+  }
+
+  function filteredBooks() {
+    // Данные из БД уже отфильтрованы и отсортированы сервером (/api/books/)
+    if (dataSource === 'api') return books.slice();
+
+    var query = state.query.trim().toLowerCase();
+    var list = books.filter(function (book) {
+      if (state.category !== 'all' && book.category !== state.category) return false;
+      if (state.conditions.length && state.conditions.indexOf(book.condition) === -1) return false;
+      if (state.rareOnly && !isRare(book)) return false;
+      if (book.price > state.maxPrice) return false;
+      return matchesQuery(book, query);
+    });
+
+    switch (state.sort) {
+      case 'price-asc':
+        list.sort(function (a, b) { return a.price - b.price; });
+        break;
+      case 'price-desc':
+        list.sort(function (a, b) { return b.price - a.price; });
+        break;
+      case 'year-asc':
+        list.sort(function (a, b) { return a.year - b.year; });
+        break;
+      case 'year-desc':
+        list.sort(function (a, b) { return b.year - a.year; });
+        break;
+      default:
+        list.sort(function (a, b) { return b.popularity - a.popularity; });
+    }
+    return list;
+  }
+
+  function filtersActive() {
+    return state.conditions.length > 0 || state.rareOnly || state.maxPrice !== PRICE_MAX;
+  }
+
+  /* ---------- Списки фильтров (из API или из демо-данных) ---------- */
+
+  function categoryCount(value) {
+    for (var index = 0; index < categories.length; index += 1) {
+      if (String(categories[index].value) === String(value) && typeof categories[index].count === 'number') {
+        return categories[index].count;
+      }
+    }
+    return null;
+  }
+
+  function categoryMarkup(item, style) {
+    var label = esc(item.label);
+    var count = dataSource === 'api' && typeof item.count === 'number' ? item.count : null;
+    var counter = count === null ? '' : ' <span data-category-count="' + esc(item.value) + '">' + count + '</span>';
+
+    if (style === 'chips') {
+      return '<button class="chip" type="button" data-category="' + esc(item.value) + '">' + label + '</button>';
+    }
+    return '<li><button type="button" data-category="' + esc(item.value) + '">' + label + counter + '</button></li>';
+  }
+
+  // Разделы рисуются из данных: в режиме API это реальные жанры из БД
+  function renderCategoryLists() {
+    document.querySelectorAll('[data-category-list]').forEach(function (node) {
+      var style = node.getAttribute('data-category-list') || 'side';
+      node.innerHTML = categories.map(function (item) {
+        return categoryMarkup(item, style);
+      }).join('');
+    });
+  }
+
+  // Сохранность: в демо-данных это строки, из API — объекты {value, label}
+  function renderConditionLists() {
+    document.querySelectorAll('[data-condition-list]').forEach(function (node) {
+      node.innerHTML = conditions.map(function (item) {
+        var value = typeof item === 'string' ? item : item.value;
+        var label = typeof item === 'string' ? item : item.label;
+        return '<label class="check"><input type="checkbox" value="' + esc(value) + '" data-condition>' +
+          esc(label) + '</label>';
+      }).join('');
+    });
+  }
+
+  /* ---------- Состояние каталога и загрузка из API ---------- */
+
+  function showCatalogNotice(text) {
+    document.querySelectorAll('[data-catalog-status]').forEach(function (node) {
+      node.textContent = text || '';
+      node.hidden = !text;
+    });
+  }
+
+  function renderCatalogStatus(shown) {
+    if (dataSource === 'offline') {
+      // Каталог не ответил: витрина остаётся пустой — вымышленных лотов в сборке нет
+      showCatalogNotice('Каталог временно недоступен — загляните позже.');
+    } else if (dataSource === 'api' && catalogMeta.count > shown) {
+      showCatalogNotice('Показано ' + shown + ' из ' + catalogMeta.count + ' — уточните фильтры или нажмите «Показать ещё».');
+    } else {
+      showCatalogNotice('');
+    }
+
+    document.querySelectorAll('[data-catalog-more]').forEach(function (node) {
+      node.hidden = !(dataSource === 'api' && catalogMeta.page < catalogMeta.pages);
+    });
+  }
+
+  function requestCatalog(mode) {
+    if (!api) return;
+
+    var nextPage = mode === 'more' ? catalogMeta.page + 1 : 1;
+    var requestId = ++catalogRequestId;
+
+    function apply(result) {
+      dataSource = 'api';
+      catalogMeta = { count: result.count, page: result.page, pages: result.pages };
+      setBooks(mode === 'more' ? books.concat(result.books) : result.books);
+      renderAll();
+    }
+
+    api.loadBooks(state, nextPage, PAGE_LIMIT, function (fresh) {
+      // Кэш показали сразу, свежие данные догнали — перерисовываем без «мигания»
+      if (requestId === catalogRequestId) apply(fresh);
+    }).then(function (result) {
+      if (requestId !== catalogRequestId) return;  // фильтры успели смениться
+      apply(result);
+    }).catch(function () {
+      if (requestId !== catalogRequestId) return;
+      if (dataSource === 'api' && books.length) {
+        // Не смогли догрузить следующую страницу — оставляем то, что уже видно
+        showCatalogNotice('Не удалось загрузить ещё книги. Проверьте связь и попробуйте снова.');
+        return;
+      }
+      // API не ответил: витрина остаётся пустой, подставлять вымышленные лоты нельзя
+      dataSource = 'offline';
+      catalogMeta = { count: 0, page: 1, pages: 1 };
+      setBooks([]);
+      renderAll();
+    });
+  }
+
+  // Любое изменение фильтров: в режиме API — новый запрос, иначе — локальная перерисовка
+  function refreshCatalog() {
+    if (api && dataSource === 'api') {
+      requestCatalog('reset');
+      return;
+    }
+    renderCatalog();
+  }
+
+  /* ---------- Отрисовка каталога ---------- */
+
+  // Пустая сетка: либо книг ещё нет (каталог не наполнен), либо фильтры ничего не нашли
+  function emptyCatalogMarkup() {
+    if (!books.length) {
+      return '<div class="empty" style="grid-column:1/-1">' +
+          '<p class="empty__title">Каталог пополняется</p>' +
+          '<p class="small">Книги появятся здесь, как только их опубликуют.</p>' +
+        '</div>';
+    }
+    return '<div class="empty" style="grid-column:1/-1">' +
+        '<p class="empty__title">Ничего не нашлось</p>' +
+        '<p class="small">Попробуйте изменить запрос или сбросить фильтры — в каталоге ' +
+          books.length + ' ' + booksWord(books.length) + '.</p>' +
+        '<button class="btn btn--ghost btn--sm" type="button" data-reset-filters>Сбросить фильтры</button>' +
+      '</div>';
+  }
+
+  function renderCatalog() {
+    var grid = document.querySelector('[data-catalog]');
+    if (!grid) return;
+    var list = filteredBooks();
+
+    grid.innerHTML = list.length
+      ? list.map(cardMarkup).join('')
+      : emptyCatalogMarkup();
+
+    document.querySelectorAll('[data-count]').forEach(function (node) {
+      var total = dataSource === 'api' ? catalogMeta.count : list.length;
+      node.innerHTML = '<b>' + total + '</b> ' + booksWord(total);
+    });
+
+    document.querySelectorAll('[data-category]').forEach(function (button) {
+      var active = button.dataset.category === state.category;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', String(active));
+    });
+
+    document.querySelectorAll('[data-category-count]').forEach(function (node) {
+      var value = node.dataset.categoryCount;
+      // В режиме API количество приходит с сервера (по всей витрине, а не по странице)
+      var fromServer = dataSource === 'api' ? categoryCount(value) : null;
+      if (fromServer !== null) {
+        node.textContent = fromServer;
+        return;
+      }
+      node.textContent = value === 'all'
+        ? books.length
+        : books.filter(function (book) {
+            return dataSource === 'api' ? book.genreCode === value : book.category === value;
+          }).length;
+    });
+
+    document.querySelectorAll('[data-filter-dot]').forEach(function (node) {
+      node.hidden = !filtersActive();
+    });
+
+    document.querySelectorAll('[data-filter-button]').forEach(function (node) {
+      node.classList.toggle('is-active', filtersActive());
+    });
+
+    document.querySelectorAll('[data-condition]').forEach(function (input) {
+      input.checked = state.conditions.indexOf(input.value) !== -1;
+    });
+
+    document.querySelectorAll('[data-rare]').forEach(function (input) {
+      input.checked = state.rareOnly;
+    });
+
+    document.querySelectorAll('[data-max-price]').forEach(function (input) {
+      var value = String(state.maxPrice);
+      if (input.value !== value) input.value = value;
+    });
+
+    document.querySelectorAll('[data-price-label]').forEach(function (node) {
+      node.textContent = money(state.maxPrice);
+    });
+
+    document.querySelectorAll('[data-sort]').forEach(function (select) {
+      select.value = state.sort;
+    });
+
+    document.querySelectorAll('[data-search]').forEach(function (input) {
+      if (input.value !== state.query) input.value = state.query;
+    });
+
+    renderCatalogStatus(list.length);
+  }
+
+  // Полная перерисовка: списки фильтров, каталог, корзина, избранное, профиль
+  function renderAll() {
+    renderCategoryLists();
+    renderConditionLists();
+    renderBadges();
+    renderCatalog();
+    renderCart();
+    renderFavorites();
+    renderProfile();
+    renderCookies();
+  }
+
+
+  function coverMarkup(book) {
+    var cover = book.cover || {};
+    return '' +
+      '<div class="cover cover--' + esc(cover.pattern || 'frame') + '" ' +
+        'style="--cover-bg:' + esc(cover.bg || '#3B2F55') + ';' +
+        '--cover-fg:' + esc(cover.fg || '#EDE4F7') + ';' +
+        '--cover-accent:' + esc(cover.accent || '#B79BD8') + '">' +
+        '<span class="cover__rule"></span>' +
+        '<span class="cover__author">' + esc(book.author) + '</span>' +
+        '<span class="cover__title">' + esc(book.title) + '</span>' +
+        '<span class="cover__mark">' + esc(cover.mark || book.year) + '</span>' +
+      '</div>';
+  }
+
+  // Фото книги приходят с сервера как book.photos (все) и book.photo (первое).
+  // Принимаем только http(s) и локальные пути: javascript:/data: в src нельзя.
+  function cleanPhoto(url) {
+    var src = url ? String(url) : '';
+    return /^(https?:\/\/|\/)[^\s]*$/i.test(src) ? src : '';
+  }
+
+  // Все годные ссылки книги: сначала список photos, иначе одиночное photo.
+  function photoList(book) {
+    var source = book && Array.isArray(book.photos) ? book.photos : [];
+    var list = [];
+    source.forEach(function (url) {
+      var clean = cleanPhoto(url);
+      if (clean) list.push(clean);
+    });
+    if (!list.length) {
+      var single = cleanPhoto(book && book.photo);
+      if (single) list.push(single);
+    }
+    return list;
+  }
+
+  // Карусель фото: свайп/скролл с прилипанием к каждому снимку, стрелки и точки.
+  // Нет фото — остаётся типографская обложка.
+  function carouselMarkup(book, options) {
+    var photos = photoList(book);
+    if (!photos.length) return coverMarkup(book);
+
+    var detail = Boolean(options && options.detail);
+    var multi = photos.length > 1;
+    var slides = photos.map(function (src, index) {
+      var img = '<img class="book-photo" src="' + esc(src) + '" alt="' +
+        esc('Фото ' + (index + 1) + ' из ' + photos.length + ': «' + book.title + '»') + '" ' +
+        'loading="lazy" decoding="async">';
+      // В каталоге снимок открывает карточку книги — поэтому слайд делаем кнопкой.
+      return '<div class="book-carousel__slide" data-carousel-slide="' + index + '">' +
+        (detail
+          ? img
+          : '<button class="book-carousel__slide-btn" type="button" data-open-book="' +
+              esc(book.id) + '" aria-label="Подробнее о книге «' + esc(book.title) + '»">' +
+              img + '</button>') +
+      '</div>';
+    }).join('');
+
+    var controls = multi
+      ? '<button class="book-carousel__nav book-carousel__nav--prev" type="button" ' +
+          'data-carousel-prev aria-label="Предыдущее фото">‹</button>' +
+        '<button class="book-carousel__nav book-carousel__nav--next" type="button" ' +
+          'data-carousel-next aria-label="Следующее фото">›</button>' +
+        '<div class="book-carousel__dots" data-carousel-dots>' +
+          photos.map(function (src, index) {
+            return '<button class="book-carousel__dot' + (index === 0 ? ' is-active' : '') + '" ' +
+              'type="button" data-carousel-dot="' + index + '" ' +
+              'aria-label="Фото ' + (index + 1) + '"></button>';
+          }).join('') +
+        '</div>'
+      : '';
+
+    return '<div class="book-carousel' + (detail ? ' book-carousel--detail' : '') + '" ' +
+        'data-carousel data-carousel-count="' + photos.length + '">' +
+        '<div class="book-carousel__track" data-carousel-track>' + slides + '</div>' +
+        controls +
+      '</div>';
+  }
+
+  /* ---------- Карусель: стрелки, точки, синхронизация ---------- */
+
+  function carouselParts(node) {
+    var carousel = node && node.closest ? node.closest('[data-carousel]') : null;
+    if (!carousel) return null;
+    return { carousel: carousel, track: carousel.querySelector('[data-carousel-track]') };
+  }
+
+  function carouselIndex(track) {
+    if (!track || !track.clientWidth) return 0;
+    return Math.round(track.scrollLeft / track.clientWidth);
+  }
+
+  function markCarouselDot(track, index) {
+    var carousel = track && track.closest ? track.closest('[data-carousel]') : null;
+    if (!carousel || typeof carousel.querySelectorAll !== 'function') return;
+    carousel.querySelectorAll('[data-carousel-dot]').forEach(function (dot) {
+      dot.classList.toggle('is-active', Number(dot.dataset.carouselDot) === index);
+    });
+  }
+
+  function carouselScrollTo(track, index) {
+    if (!track) return;
+    var step = track.clientWidth || 0;
+    if (!step) return;
+    if (typeof track.scrollTo === 'function') {
+      track.scrollTo({ left: index * step, behavior: 'smooth' });
+    } else {
+      track.scrollLeft = index * step;
+    }
+  }
+
+  // Стрелка: шаг на один снимок, не выходя за границы карусели.
+  function carouselStep(button, delta) {
+    var parts = carouselParts(button);
+    if (!parts || !parts.track) return;
+    var count = Number(parts.carousel.dataset.carouselCount) || 0;
+    var next = carouselIndex(parts.track) + delta;
+    if (next < 0) next = 0;
+    if (count && next > count - 1) next = count - 1;
+    carouselScrollTo(parts.track, next);
+    markCarouselDot(parts.track, next);
+  }
+
+  // Точка: сразу к нужному снимку.
+  function carouselGoTo(dot) {
+    var parts = carouselParts(dot);
+    if (!parts || !parts.track) return;
+    var index = Number(dot.dataset.carouselDot) || 0;
+    carouselScrollTo(parts.track, index);
+    markCarouselDot(parts.track, index);
+  }
+
+  // Свайп/скролл: активная точка следует за видимым снимком.
+  function bindCarouselScroll() {
+    document.addEventListener('scroll', function (event) {
+      var track = event && event.target;
+      if (track && track.getAttribute && track.getAttribute('data-carousel-track') !== null) {
+        markCarouselDot(track, carouselIndex(track));
+      }
+    }, true);
+  }
+
+  function cardMarkup(book) {
+    var fav = isFav(book.id);
+    var added = inCart(book.id);
+    return '' +
+      '<article class="book-card" data-card="' + esc(book.id) + '">' +
+        '<div class="book-card__media">' +
+          carouselMarkup(book) +
+          (book.tag ? '<span class="book-card__tag">' + esc(book.tag) + '</span>' : '') +
+          '<button class="book-card__fav" type="button" data-fav="' + esc(book.id) + '" ' +
+            'aria-pressed="' + fav + '" aria-label="' +
+            (fav ? 'Убрать из избранного: ' : 'В избранное: ') + esc(book.title) + '">' +
+            icons.heart + '</button>' +
+        '</div>' +
+        '<div class="book-card__body">' +
+          '<p class="book-card__author">' + esc(book.author) + '</p>' +
+          '<h3 class="book-card__title">' +
+            '<button type="button" data-open-book="' + esc(book.id) + '">' + esc(book.title) + '</button>' +
+          '</h3>' +
+          '<div class="book-card__foot">' +
+            '<p class="book-card__price-box">' +
+              '<span class="price">' + money(book.price) + '</span>' +
+              (book.oldPrice ? '<span class="price--old">' + money(book.oldPrice) + '</span>' : '') +
+            '</p>' +
+            '<button class="add-btn' + (added ? ' is-added' : '') + '" type="button" ' +
+              'data-add="' + esc(book.id) + '" aria-label="' +
+              (added ? 'Убрать из корзины: ' : 'Добавить в корзину: ') + esc(book.title) + '">' +
+              icons.bag + '<span class="add-btn__text">' + buyLabel(added) + '</span>' +
+            '</button>' +
+          '</div>' +
+        '</div>' +
+      '</article>';
+  }
+  /* ---------- Корзина и избранное ---------- */
+
+  function cartList() {
+    return state.cart.map(function (id) { return byId[id]; }).filter(Boolean);
+  }
+
+  function favoritesList() {
+    return state.favs.map(function (id) { return byId[id]; }).filter(Boolean);
+  }
+
+  function cartTotal() {
+    return cartList().reduce(function (sum, book) { return sum + book.price; }, 0);
+  }
+
+  function renderBadges() {
+    // Считаем только реально существующие книги: в localStorage могли остаться
+    // id, которых больше нет в каталоге. Иначе бейдж показывал бы больше
+    // позиций, чем перечислено в панели корзины/избранного.
+    var cartCount = cartList().length;
+    var favsCount = favoritesList().length;
+    document.querySelectorAll('[data-cart-count]').forEach(function (node) {
+      node.textContent = cartCount;
+      node.dataset.empty = String(cartCount === 0);
+    });
+    document.querySelectorAll('[data-fav-count]').forEach(function (node) {
+      node.textContent = favsCount;
+      node.dataset.empty = String(favsCount === 0);
+    });
+
+    // Число в бейдже скринридер не прочитает: aria-label кнопки перекрывает
+    // всё её содержимое. Поэтому подпись собираем заново — с количеством
+    // и правильным склонением (книга / книги / книг).
+    var cartLabel = 'Корзина: ' + (cartCount ? cartCount + ' ' + booksWord(cartCount) : 'пусто');
+    var favsLabel = 'Избранные: ' + (favsCount ? favsCount + ' ' + booksWord(favsCount) : 'пусто');
+    document.querySelectorAll('[data-open-panel="cart"]').forEach(function (node) {
+      node.setAttribute('aria-label', cartLabel);
+    });
+    document.querySelectorAll('[data-open-panel="favorites"]').forEach(function (node) {
+      node.setAttribute('aria-label', favsLabel);
+    });
+  }
+
+  function emptyMarkup(title, text) {
+    return '<div class="empty">' +
+        '<p class="empty__title">' + title + '</p>' +
+        '<p class="small">' + text + '</p>' +
+        '<button class="btn btn--ghost btn--sm" type="button" data-goto-catalog>Перейти в каталог</button>' +
+      '</div>';
+  }
+
+  function cartItemMarkup(book) {
+    return '<article class="cart-item">' +
+        '<div class="cart-item__cover">' + coverMarkup(book) + '</div>' +
+        '<div>' +
+          '<p class="cart-item__author">' + esc(book.author) + '</p>' +
+          '<p class="cart-item__title">' + esc(book.title) + '</p>' +
+          '<p class="cart-item__meta">' + esc(book.year) + ' · ' + esc(book.condition) + ' · 1 экз.</p>' +
+          '<div class="cart-item__row">' +
+            '<button class="cart-item__remove" type="button" data-remove="' + esc(book.id) + '">Убрать</button>' +
+            '<button class="cart-item__remove" type="button" data-open-book="' + esc(book.id) + '">Подробнее</button>' +
+          '</div>' +
+        '</div>' +
+        '<p class="cart-item__price">' + money(book.price) + '</p>' +
+      '</article>';
+  }
+
+  function favItemMarkup(book) {
+    var added = inCart(book.id);
+    return '<article class="cart-item">' +
+        '<div class="cart-item__cover">' + coverMarkup(book) + '</div>' +
+        '<div>' +
+          '<p class="cart-item__author">' + esc(book.author) + '</p>' +
+          '<p class="cart-item__title">' + esc(book.title) + '</p>' +
+          '<p class="cart-item__meta">' + esc(book.year) + ' · ' + esc(book.condition) + '</p>' +
+          '<div class="cart-item__row">' +
+            '<button class="cart-item__remove" type="button" data-remove-fav="' + esc(book.id) + '">Убрать</button>' +
+            '<button class="add-btn' + (added ? ' is-added' : '') + '" type="button" ' +
+              'data-add="' + esc(book.id) + '" aria-label="' +
+              (added ? 'Убрать из корзины: ' : 'Добавить в корзину: ') + esc(book.title) + '">' +
+              icons.bag + '<span class="add-btn__text">' + buyLabel(added) + '</span>' +
+            '</button>' +
+          '</div>' +
+        '</div>' +
+        '<p class="cart-item__price">' + money(book.price) + '</p>' +
+      '</article>';
+  }
+
+
+
+  function checkoutMarkup() {
+    return '<form class="checkout" data-checkout-form novalidate>' +
+        '<p class="checkout__note">Проверьте контактные данные — менеджер свяжется в течение рабочего дня, ' +
+          'чтобы подтвердить сохранность и удобное время доставки.</p>' +
+        '<label class="field"><span>Имя и фамилия</span>' +
+          '<input name="name" type="text" autocomplete="name" placeholder="Анна Петрова" required></label>' +
+        '<label class="field"><span>Телефон</span>' +
+          '<input name="phone" type="tel" autocomplete="tel" placeholder="+7 900 000-00-00" required></label>' +
+        '<label class="field"><span>Email</span>' +
+          '<input name="email" type="email" autocomplete="email" placeholder="anna@mail.ru"></label>' +
+        '<label class="field"><span>Как получить</span>' +
+          '<select name="delivery">' +
+            '<option value="courier">Курьер по Сочи</option>' +
+            '<option value="post">Почта России</option>' +
+            '<option value="pickup">Самовывоз: Сочи, Дагомыс</option>' +
+          '</select></label>' +
+        '<label class="check"><input type="checkbox" name="agree" required>' +
+          'Согласен с условиями обработки персональных данных</label>' +
+        '<div class="sum sum--total"><span>К оплате</span><b>' + money(cartTotal()) + '</b></div>' +
+        '<button class="btn btn--primary btn--block" type="submit">Подтвердить заказ</button>' +
+        '<button class="btn btn--ghost btn--block" type="button" data-checkout-back>Вернуться в корзину</button>' +
+      '</form>';
+  }
+
+  function orderDoneMarkup() {
+    var order = state.order || {};
+    return '<div class="order-done">' +
+        '<div class="order-done__mark">' + icons.check + '</div>' +
+        '<p class="order-done__num">Заказ ' + esc(order.number || '') + '</p>' +
+        '<h3>Спасибо, заказ принят</h3>' +
+        '<p>Мы проверим сохранность экземпляров, упакуем в крафт и защитный бокс и позвоним по номеру ' +
+          esc(order.phone || '') + ' в течение рабочего дня.</p>' +
+        (order.email ? '<p class="small">Подтверждение отправили на ' + esc(order.email) + '.</p>' : '') +
+        '<button class="btn btn--ghost btn--sm" type="button" data-goto-catalog>Вернуться в каталог</button>' +
+      '</div>';
+  }
+
+  function renderCart() {
+    var body = document.querySelector('[data-cart-body]');
+    var foot = document.querySelector('[data-cart-foot]');
+    if (!body || !foot) return;
+    var items = cartList();
+
+    if (state.checkout) {
+      body.innerHTML = state.order ? orderDoneMarkup() : checkoutMarkup();
+      foot.hidden = true;
+      body.scrollTop = 0;
+      return;
+    }
+
+    foot.hidden = false;
+
+    if (!items.length) {
+      body.innerHTML = emptyMarkup('Корзина пуста',
+        'Загляните в каталог — у каждой книги есть история, а у некоторых ещё и экслибрис.');
+      foot.innerHTML = '<p class="checkout__note">Доставка курьером по Сочи и Почтой России. ' +
+        'Каждый экземпляр упаковываем вручную.</p>';
+      return;
+    }
+
+    body.innerHTML = items.map(cartItemMarkup).join('');
+    foot.innerHTML = '' +
+      '<div class="sum"><span>Книги (' + items.length + ')</span><span>' + money(cartTotal()) + '</span></div>' +
+      '<div class="sum"><span>Доставка</span><span>По тарифу</span></div>' +
+      '<div class="sum sum--total"><span>Итого</span><b>' + money(cartTotal()) + '</b></div>' +
+      '<div class="cart-foot__action"><button class="btn btn--primary btn--block" type="button" ' +
+        'data-checkout>Оформить заказ</button></div>' +
+      '<p class="checkout__note cart-foot__note">Оплата после подтверждения сохранности. ' +
+        'Отменить заказ можно в течение суток.</p>';
+  }
+
+  function renderFavorites() {
+    var body = document.querySelector('[data-fav-body]');
+    var foot = document.querySelector('[data-fav-foot]');
+    if (!body || !foot) return;
+    var items = favoritesList();
+
+    if (!items.length) {
+      body.innerHTML = emptyMarkup('Пока пусто',
+        'Нажмите на сердце у книги — сохраним её здесь, даже если вы закроете страницу.');
+      foot.innerHTML = '<p class="checkout__note">Избранное хранится в этом браузере. ' +
+        'Мы не отправляем письма без вашего согласия.</p>';
+      return;
+    }
+
+    body.innerHTML = items.map(favItemMarkup).join('');
+    var available = items.filter(function (book) { return !inCart(book.id); }).length;
+    foot.innerHTML = '' +
+      '<div class="cart-foot__action"><button class="btn btn--primary btn--block" type="button" ' +
+        'data-add-all' + (available ? '' : ' disabled') + '>' +
+        (available ? 'Добавить всё в корзину' : 'Всё уже в корзине') + '</button></div>' +
+      '<p class="checkout__note cart-foot__note">Каждый экземпляр существует в единственном числе — ' +
+        'мы придержим его за вами на 24 часа.</p>';
+  }
+
+  /* ---------- Вход и регистрация ---------- */
+
+  // Вкладки одна на обе формы: «Вход» — почта и пароль, «Регистрация» — ещё
+  // имя, телефон и согласие. Открытая вкладка живёт в state.profileTab.
+  function profileTabsMarkup() {
+    var login = state.profileTab !== 'register';
+    return '<div class="profile__tabs" role="tablist" aria-label="Вход или регистрация">' +
+        '<button class="profile__tab' + (login ? ' is-active' : '') + '" type="button" role="tab" ' +
+          'aria-selected="' + login + '" data-profile-tab="login">Вход</button>' +
+        '<button class="profile__tab' + (login ? '' : ' is-active') + '" type="button" role="tab" ' +
+          'aria-selected="' + !login + '" data-profile-tab="register">Регистрация</button>' +
+      '</div>';
+  }
+
+  function profileLoginMarkup() {
+    return '<form class="profile" data-profile-form="login" novalidate>' +
+        '<label class="field"><span>Email</span>' +
+          '<input name="email" type="email" autocomplete="email" placeholder="anna@mail.ru" required></label>' +
+        '<label class="field"><span>Пароль</span>' +
+          '<input name="password" type="password" autocomplete="current-password" ' +
+            'placeholder="Не меньше 6 символов" required></label>' +
+        '<button class="btn btn--primary btn--block" type="submit">Войти</button>' +
+        '<button class="link-btn" type="button" data-profile-forgot>Забыли пароль?</button>' +
+        '<p class="profile__note">Сайт демонстрационный: пароль никуда не отправляется и не сохраняется. ' +
+          'Избранное и корзина остаются в этом браузере.</p>' +
+      '</form>';
+  }
+
+  function profileRegisterMarkup() {
+    return '<form class="profile" data-profile-form="register" novalidate>' +
+        '<label class="field"><span>Как вас зовут</span>' +
+          '<input name="name" type="text" autocomplete="name" placeholder="Анна" required></label>' +
+        '<label class="field"><span>Email</span>' +
+          '<input name="email" type="email" autocomplete="email" placeholder="anna@mail.ru" required></label>' +
+        '<label class="field"><span>Телефон</span>' +
+          '<input name="phone" type="tel" autocomplete="tel" placeholder="+7 900 000-00-00"></label>' +
+        '<label class="field"><span>Пароль</span>' +
+          '<input name="password" type="password" autocomplete="new-password" ' +
+            'placeholder="Не меньше 6 символов" required></label>' +
+        '<label class="check"><input type="checkbox" name="agree" required>' +
+          'Согласен с условиями обработки персональных данных</label>' +
+        '<button class="btn btn--primary btn--block" type="submit">Создать аккаунт</button>' +
+        '<p class="profile__note">Аккаунт нужен, чтобы избранное и заказы были при вас. ' +
+          'Пароль не сохраняем: на демонстрационном сайте вход без проверки.</p>' +
+      '</form>';
+  }
+
+  function profileFormMarkup() {
+    return profileTabsMarkup() +
+      (state.profileTab === 'register' ? profileRegisterMarkup() : profileLoginMarkup());
+  }
+
+  function profileWelcomeMarkup(user) {
+    var hello = user.name ? 'Здравствуйте, ' + esc(user.name) : 'Здравствуйте';
+    return '<div class="profile-done">' +
+        '<div class="profile-done__mark">' + icons.check + '</div>' +
+        '<p class="profile-done__hello">' + hello + '</p>' +
+        '<p class="small">Вы вошли как ' + esc(user.email) + '. Избранное и корзина хранятся ' +
+          'в этом браузере и никуда не отправляются.</p>' +
+        '<button class="btn btn--primary btn--block" type="button" data-goto-catalog>Перейти в каталог</button>' +
+        '<button class="btn btn--ghost btn--block" type="button" data-profile-logout>Выйти</button>' +
+      '</div>';
+  }
+
+  // Подпись того, что уже нарисовано в шторке. Перерисовываем, только когда
+  // сменился пользователь или вкладка: renderAll() зовётся на каждый ответ
+  // каталога и фильтров, и без этой проверки введённые email и пароль
+  // стирались бы прямо во время набора.
+  var profileRendered = null;
+
+  function renderProfile() {
+    var body = document.querySelector('[data-profile-body]');
+    if (!body) return;
+
+    var signature = (state.user
+      ? 'user:' + state.user.email + '|' + state.user.name
+      : 'guest') + '|' + state.profileTab;
+
+    if (signature !== profileRendered) {
+      profileRendered = signature;
+      body.innerHTML = state.user ? profileWelcomeMarkup(state.user) : profileFormMarkup();
+      body.scrollTop = 0;
+    }
+
+    // Подпись кнопки нижнего меню: скринридер скажет, кто вошёл.
+    // Остальные входы («Вход» в меню разделов) сохраняют своё имя.
+    var label = state.user
+      ? 'Профиль: ' + (state.user.name || state.user.email)
+      : 'Профиль';
+    document.querySelectorAll('[data-profile-label]').forEach(function (node) {
+      node.setAttribute('aria-label', label);
+    });
+  }
+
+  // Проверка полей — те же правила, что в форме заказа: обёртка .field
+  // получает класс is-invalid, фокус уходит в первое неверное поле.
+  function submitProfile(form) {
+    var mode = form.getAttribute('data-profile-form') === 'register' ? 'register' : 'login';
+    var fields = form.elements || {};
+    var name = fields.name;
+    var email = fields.email;
+    var password = fields.password;
+    var agree = fields.agree;
+    var invalid = [];
+
+    if (form.querySelectorAll) {
+      form.querySelectorAll('.field, .check').forEach(function (field) {
+        field.classList.remove('is-invalid');
+      });
+    }
+
+    if (mode === 'register' && (!name || name.value.trim().length < 2)) invalid.push(name);
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.value.trim())) invalid.push(email);
+    if (!password || password.value.length < 6) invalid.push(password);
+    if (mode === 'register' && agree && !agree.checked) invalid.push(agree);
+
+    invalid.forEach(function (input) {
+      if (!input || !input.closest) return;
+      var field = input.closest('.field') || input.closest('.check');
+      if (field) field.classList.add('is-invalid');
+    });
+
+    if (invalid.length) {
+      if (invalid[0] && invalid[0].focus) invalid[0].focus();
+      toast(mode === 'register' ? 'Проверьте поля регистрации' : 'Проверьте email и пароль');
+      return;
+    }
+
+    // Сервера нет, поэтому «вход» — это запись имени и почты в браузере.
+    // При регистрации имя спрашиваем, при входе берём из прежней записи,
+    // если почта совпала. Пароль не сохраняем нигде.
+    var previous = readUser();
+    var sameEmail = previous && previous.email === email.value.trim();
+    state.user = {
+      name: mode === 'register' ? name.value.trim() : (sameEmail ? previous.name : ''),
+      email: email.value.trim()
+    };
+
+    saveUser(state.user);
+    renderProfile();
+    toast(mode === 'register'
+      ? 'Аккаунт создан — ' + state.user.email
+      : 'Вы вошли как ' + state.user.email);
+  }
+
+  function logoutProfile() {
+    state.user = null;
+    state.profileTab = 'login';
+    saveUser(null);
+    renderProfile();
+    toast('Вы вышли из профиля');
+  }
+
+  /* ---------- Плашка про куки ---------- */
+
+  // Плашка живёт на обеих версиях страниц (shared/cookies.html).
+  // Показываем её, пока в localStorage нет флага согласия: закрыл — не мешаем.
+  function cookiesNode() {
+    return document.querySelector('[data-cookies]');
+  }
+
+  function renderCookies() {
+    var node = cookiesNode();
+    if (!node) return;
+    var accepted = readFlag(STORAGE.cookies);
+    node.classList.toggle('is-open', !accepted);
+    node.setAttribute('aria-hidden', String(accepted));
+
+    // Запас снизу для страницы: плашка висит поверх подвала, поэтому тело
+    // получает класс, а высоту плашки (она зависит от переноса текста) меряем
+    // по факту и отдаём в CSS переменной --cookies-h.
+    if (document.body && document.body.classList) {
+      document.body.classList.toggle('is-cookies-open', !accepted);
+    }
+    if (!accepted && document.body && document.body.style && document.body.style.setProperty) {
+      document.body.style.setProperty('--cookies-h', node.offsetHeight + 'px');
+    }
+  }
+
+  function acceptCookies() {
+    var node = cookiesNode();
+    // Фокус мог стоять на кнопке плашки: она сейчас уедет за экран,
+    // и без переноса фокуса Tab начнётся с начала страницы
+    var focusInside = Boolean(node && document.activeElement &&
+      typeof node.contains === 'function' && node.contains(document.activeElement));
+
+    if (!writeFlag(STORAGE.cookies)) {
+      // Приватный режим: запомнить выбор негде — говорим правду, плашка остаётся
+      toast('Не получилось запомнить выбор — плашка появится снова');
+      return;
+    }
+
+    if (focusInside) {
+      var logo = document.querySelector('.logo');
+      if (logo && typeof logo.focus === 'function') {
+        try { logo.focus({ preventScroll: true }); } catch (error) { logo.focus(); }
+      }
+    }
+
+    renderCookies();
+    toast('Хорошо, плашку больше не показываем');
+  }
+
+  // «Подробнее» — окно с перечнем того, что сайт держит в браузере.
+  // Рекламных и аналитических куки у витрины нет, поэтому список короткий
+  // и совпадает с ключами STORAGE: врать про «партнёров» не нужно.
+  // Про сервер сказано отдельно: каталог и заказы идут в /api/, но куки
+  // и localStorage к этому отношения не имеют.
+  function cookiesInfoMarkup() {
+    return '<h2 class="book-detail__title" id="modal-title">Куки и память браузера</h2>' +
+        '<p class="book-detail__desc">Сайт не ставит рекламных и аналитических куки. Всё, что ' +
+          'нужно для работы витрины, лежит в localStorage этого браузера. На сервер уходит ' +
+          'только оформленный заказ — имя, телефон и состав корзины, которые вы ввели сами.</p>' +
+        '<dl class="specs">' +
+          specMarkup('Корзина', 'gory-knig:cart:v1') +
+          specMarkup('Избранное', 'gory-knig:favs:v1') +
+          specMarkup('Вход', 'gory-knig:user:v1 — имя и почта, пароль не хранится') +
+          specMarkup('Подсказки', 'gory-knig:hints:v1 — что окно уже показали') +
+          specMarkup('Согласие', 'gory-knig:cookies:v1 — что плашку закрыли') +
+        '</dl>' +
+        '<p class="book-detail__note">' + icons.check +
+          'Очистка данных сайта в браузере стирает всё перечисленное: корзина, избранное ' +
+          'и вход начнутся заново.</p>';
+  }
+
+  function openCookiesInfo() {
+    openModal(cookiesInfoMarkup());
+  }
+
+  /* ---------- Подробности о книге ---------- */
+
+  function specMarkup(term, value) {
+    return '<div><dt>' + esc(term) + '</dt><dd>' + esc(value) + '</dd></div>';
+  }
+
+  function bookDetailMarkup(book) {
+    var fav = isFav(book.id);
+    var added = inCart(book.id);
+    return '<div class="book-detail">' +
+        '<div class="book-detail__media">' + carouselMarkup(book, { detail: true }) + '</div>' +
+        '<div class="book-detail__info">' +
+          '<div class="book-detail__eyebrow">' +
+            (book.tag ? '<span class="pill pill--accent">' + esc(book.tag) + '</span>' : '') +
+            '<span class="pill">' + esc(book.category) + '</span>' +
+          '</div>' +
+          '<h2 class="book-detail__title" id="modal-title">' + esc(book.title) + '</h2>' +
+          '<p class="book-detail__author">' + esc(book.author) + '</p>' +
+          '<p class="book-detail__desc">' + esc(book.desc) + '</p>' +
+          '<dl class="specs">' +
+            specMarkup('Год издания', book.year) +
+            specMarkup('Издательство', book.publisher + (book.place ? ', ' + book.place : '')) +
+            specMarkup('Переплёт', book.binding) +
+            specMarkup('Страниц', book.pages) +
+            specMarkup('Сохранность', book.condition) +
+            specMarkup('Инвентарный номер', 'ГК-' + book.year + '-' + book.id.slice(0, 3).toUpperCase()) +
+          '</dl>' +
+          '<div class="book-detail__buy">' +
+            '<p class="book-detail__price">' + money(book.price) +
+              (book.oldPrice ? ' <span class="price--old">' + money(book.oldPrice) + '</span>' : '') +
+            '</p>' +
+            '<button class="btn btn--primary' + (added ? ' is-added' : '') + '" type="button" ' +
+              'data-add="' + esc(book.id) + '" aria-label="' +
+              (added ? 'Убрать из корзины: ' : 'Добавить в корзину: ') + esc(book.title) + '">' + icons.bag +
+              '<span data-add-label>' + buyLabel(added) + '</span></button>' +
+            '<button class="fav-btn" type="button" data-fav="' + esc(book.id) + '" ' +
+              'aria-pressed="' + fav + '">' + icons.heart +
+              '<span data-fav-label>' + (fav ? 'В избранном' : 'В избранное') + '</span></button>' +
+          '</div>' +
+          '<p class="book-detail__note">' + icons.check +
+            'Единственный экземпляр. Упаковка, доставка и страховка — за наш счёт.</p>' +
+        '</div>' +
+      '</div>';
+  }
+
+  /* ---------- Синхронизация кнопок ---------- */
+
+  function syncBookButtons(id) {
+    var book = byId[id];
+    if (!book) return;
+    var added = inCart(id);
+    var fav = isFav(id);
+
+    document.querySelectorAll('[data-add="' + id + '"]').forEach(function (btn) {
+      btn.classList.toggle('is-added', added);
+      btn.setAttribute('aria-label', (added ? 'Убрать из корзины: ' : 'Добавить в корзину: ') + book.title);
+      var shortLabel = btn.querySelector('.add-btn__text');
+      if (shortLabel) shortLabel.textContent = buyLabel(added);
+      var label = btn.querySelector('[data-add-label]');
+      if (label) label.textContent = buyLabel(added);
+    });
+
+    document.querySelectorAll('[data-fav="' + id + '"]').forEach(function (btn) {
+      btn.setAttribute('aria-pressed', String(fav));
+      btn.setAttribute('aria-label', (fav ? 'Убрать из избранного: ' : 'В избранное: ') + book.title);
+      var label = btn.querySelector('[data-fav-label]');
+      if (label) label.textContent = fav ? 'В избранном' : 'В избранное';
+    });
+  }
+
+  /* ---------- Уведомления ---------- */
+
+  function toast(message) {
+    var stack = document.querySelector('[data-toasts]');
+    if (!stack) return;
+    var node = document.createElement('div');
+    node.className = 'toast';
+    node.setAttribute('role', 'status');
+    node.innerHTML = icons.check + '<span>' + esc(message) + '</span>';
+    stack.appendChild(node);
+    window.setTimeout(function () {
+      node.classList.add('is-out');
+      window.setTimeout(function () {
+        if (node.parentNode) node.parentNode.removeChild(node);
+      }, 320);
+    }, 2600);
+  }
+
+  /* ---------- Подсказки при первом входе ---------- */
+
+  // Зазор между подсветкой и облачком и минимальный отступ от края экрана
+  var HINTS_GAP = 12;
+  var HINTS_MARGIN = 12;
+
+  // Шаги подсказок. Каждый шаг привязан к элементу страницы: подсветка
+  // обводит его, облачко выходит из него стрелкой. Версия одна — адаптивная
+  // (на основе мобильной): фильтры в панели из кнопки «Фильтры», избранное
+  // и корзина — в нижнем меню.
+  function hintsSteps() {
+    return [
+      {
+        target: '[data-open-panel="menu"]',
+        title: 'Меню разделов',
+        text: 'Кнопка-бургер открывает меню на весь экран: рубрики, авторы, уценённые книги и вход.'
+      },
+      {
+        target: '[data-search]',
+        title: 'Поиск',
+        text: 'Ищем по автору, названию и году: каталог фильтруется сразу, как только вы начали печатать.'
+      },
+      {
+        target: '[data-filter-button]',
+        title: 'Фильтры',
+        text: 'Сохранность, цена, редкости и сортировка — в этой кнопке.'
+      },
+      {
+        target: '.book-card',
+        title: 'Карточка книги',
+        text: 'Нажмите на обложку — откроются год издания, сохранность и описание. Сердечко отложит книгу в избранное.'
+      },
+      {
+        target: '.tabbar',
+        title: 'Избранное и корзина',
+        text: '«Купить» кладёт книгу в корзину. Счётчики в нижнем меню показывают, сколько уже отложено.'
+      }
+    ];
+  }
+
+  function hintsNode() {
+    return document.querySelector('[data-hints]');
+  }
+
+  // Открыто ли окно подсказок (нужно блокировке прокрутки и Escape)
+  function hintsOpen() {
+    var node = hintsNode();
+    return Boolean(node && node.classList.contains('is-open'));
+  }
+
+  // Заполняет окно текущим шагом: счётчик, заголовок, текст, точки, подпись кнопки
+  function renderHints() {
+    var node = hintsNode();
+    var steps = state.hints.steps;
+    if (!node || !steps.length) return;
+
+    var index = state.hints.index;
+    var step = steps[index];
+    var last = index === steps.length - 1;
+
+    var counter = node.querySelector('[data-hints-counter]');
+    if (counter) counter.textContent = 'Шаг ' + (index + 1) + ' из ' + steps.length;
+
+    var title = node.querySelector('[data-hints-title]');
+    if (title) title.textContent = step.title;
+
+    var text = node.querySelector('[data-hints-text]');
+    if (text) text.textContent = step.text;
+
+    // Точки-индикаторы: по одной на шаг, активная — текущая
+    var dots = node.querySelector('[data-hints-dots]');
+    if (dots) {
+      dots.innerHTML = steps.map(function (item, i) {
+        return '<span class="hints__dot' + (i === index ? ' is-active' : '') + '"></span>';
+      }).join('');
+    }
+
+    // На последнем шаге кнопка просит просто закрыть окно
+    var next = node.querySelector('[data-hints-next]');
+    if (next) next.textContent = last ? 'Понятно' : 'Дальше';
+
+    // Подсветка и облачко встают вокруг элемента, к которому привязан шаг
+    placeHints(step);
+  }
+
+  // Прокручивает страницу к цели шага, чтобы подсветка не осталась за экраном.
+  // В base.css включён плавный скролл, а для замера нужен мгновенный — просим явно.
+  function scrollHintsTarget(target) {
+    if (!target || typeof target.getBoundingClientRect !== 'function') return;
+    if (typeof window.scrollTo !== 'function') return;
+
+    var docEl = document.documentElement || {};
+    var rect = target.getBoundingClientRect();
+    var viewportH = window.innerHeight || docEl.clientHeight || 0;
+
+    // Цель уже видна целиком — страницу не дёргаем
+    if (!viewportH || (rect.top >= 0 && rect.bottom <= viewportH)) return;
+
+    var offset = window.pageYOffset || docEl.scrollTop || 0;
+    var top = offset + rect.top - (viewportH - rect.height) / 2;
+    if (top < 0) top = 0;
+
+    try {
+      window.scrollTo({ top: top, behavior: 'instant' });
+    } catch (error) {
+      window.scrollTo(0, top);
+    }
+  }
+
+  // Ставит подсветку на элемент шага, облачко — рядом с ним, стрелку — на цель.
+  // Если элемента нет или окружение не умеет измерять (тестовый DOM),
+  // облачко просто показывается сверху по центру.
+  function placeHints(step) {
+    var node = hintsNode();
+    if (!node || !step) return;
+
+    var spot = node.querySelector('[data-hints-spot]');
+    var bubble = node.querySelector('[data-hints-bubble]');
+    var arrow = node.querySelector('[data-hints-arrow]');
+    var target = document.querySelector(step.target);
+
+    if (!target || typeof target.getBoundingClientRect !== 'function') {
+      // Цели нет на странице (например, каталог пуст и карточек ещё нет):
+      // убираем и подсветку, и стрелку — иначе они останутся от прошлого
+      // шага и будут указывать в пустоту
+      if (spot) spot.setAttribute('style', 'display: none');
+      if (arrow) {
+        arrow.setAttribute('style', 'display: none');
+        arrow.classList.remove('is-top', 'is-bottom');
+      }
+      if (bubble) bubble.setAttribute('style', 'top: 24px; left: 50%; transform: translateX(-50%)');
+      return;
+    }
+
+    scrollHintsTarget(target);
+
+    var rect = target.getBoundingClientRect();
+    // Рамка чуть больше элемента, чтобы подсветка не липла к содержимому
+    var pad = 6;
+    if (spot) {
+      spot.setAttribute('style', 'display: block' +
+        '; top: ' + Math.round(rect.top - pad) + 'px' +
+        '; left: ' + Math.round(rect.left - pad) + 'px' +
+        '; width: ' + Math.round(rect.width + pad * 2) + 'px' +
+        '; height: ' + Math.round(rect.height + pad * 2) + 'px');
+    }
+
+    if (!bubble) return;
+
+    var docEl = document.documentElement || {};
+    var viewportW = window.innerWidth || docEl.clientWidth || 0;
+    var viewportH = window.innerHeight || docEl.clientHeight || 0;
+    var bubbleW = bubble.offsetWidth || 0;
+    var bubbleH = bubble.offsetHeight || 0;
+
+    // Сколько места есть под целью и над ней
+    var spaceBelow = viewportH ? viewportH - rect.bottom - HINTS_GAP : 0;
+    var spaceAbove = viewportH ? rect.top - HINTS_GAP : 0;
+
+    // Ставим туда, где облачко влезает; если не влезает никуда — туда, где места больше
+    var placeBelow = !viewportH || spaceBelow >= bubbleH || spaceBelow >= spaceAbove;
+    var bubbleTop = placeBelow ? rect.bottom + HINTS_GAP : rect.top - HINTS_GAP - bubbleH;
+
+    // По горизонтали — по центру цели, но не выезжая за края экрана
+    var center = rect.left + rect.width / 2;
+    var bubbleLeft = center - bubbleW / 2;
+    if (bubbleLeft < HINTS_MARGIN) bubbleLeft = HINTS_MARGIN;
+    if (viewportW && bubbleLeft + bubbleW > viewportW - HINTS_MARGIN) {
+      bubbleLeft = viewportW - HINTS_MARGIN - bubbleW;
+    }
+
+    // Высокая цель (карточка книги, колонка фильтров): облачко прижимаем
+    // к краю экрана, иначе кнопки «Дальше»/«Пропустить» окажутся за кадром
+    if (viewportH && bubbleH) {
+      var maxTop = viewportH - bubbleH - HINTS_MARGIN;
+      if (bubbleTop > maxTop) bubbleTop = maxTop;
+      if (bubbleTop < HINTS_MARGIN) bubbleTop = HINTS_MARGIN;
+    }
+
+    bubble.setAttribute('style', 'top: ' + Math.round(bubbleTop) + 'px' +
+      '; left: ' + Math.round(bubbleLeft) + 'px');
+
+    // Стрелка смотрит на цель: сверху или снизу от облачка — смотря где она.
+    // При наезде облачка на цель ориентируемся по центрам.
+    if (arrow) {
+      var arrowLeft = center - bubbleLeft;
+      var min = 22;
+      var max = (bubbleW || 0) - 22;
+      if (arrowLeft < min) arrowLeft = min;
+      if (max > min && arrowLeft > max) arrowLeft = max;
+
+      var arrowAtTop = (rect.top + rect.height / 2) < (bubbleTop + bubbleH / 2);
+
+      arrow.setAttribute('style', 'display: block; left: ' + Math.round(arrowLeft) + 'px');
+      arrow.classList.toggle('is-top', arrowAtTop);
+      arrow.classList.toggle('is-bottom', !arrowAtTop);
+    }
+  }
+
+  // Пересчёт положения при повороте телефона и изменении размеров окна
+  function onHintsReflow() {
+    if (!hintsOpen()) return;
+    placeHints(state.hints.steps[state.hints.index]);
+  }
+
+  function openHints() {
+    var node = hintsNode();
+    if (!node) return;
+
+    // На всякий случай закрываем панели и модалку: подсказки — поверх всего
+    closePanels(true);
+    state.hints.steps = hintsSteps();
+    state.hints.index = 0;
+    state.hints.lastFocus = document.activeElement === document.body
+      ? null
+      : document.activeElement;
+
+    // Сначала показываем контейнер, потом считаем место: у скрытого
+    // (display: none) облачка offsetWidth/offsetHeight равны нулю,
+    // и посадить его рядом с целью было бы не по чему
+    node.classList.add('is-open');
+    node.setAttribute('aria-hidden', 'false');
+    lockBody();
+
+    renderHints();
+
+    // Поворот телефона и ресайз окна — облачко переезжает вместе с целью
+    window.addEventListener('resize', onHintsReflow);
+
+    var next = node.querySelector('[data-hints-next]');
+    if (next) {
+      try { next.focus({ preventScroll: true }); } catch (error) { next.focus(); }
+    }
+  }
+
+  // «Дальше»: следующий шаг, а на последнем — закрытие окна
+  function nextHint() {
+    if (state.hints.index >= state.hints.steps.length - 1) {
+      closeHints();
+      return;
+    }
+    state.hints.index += 1;
+    renderHints();
+  }
+
+  // Закрывает окно и запоминает показ: второй раз подсказки не появятся
+  function closeHints() {
+    var node = hintsNode();
+    if (!node || !node.classList.contains('is-open')) return;
+
+    node.classList.remove('is-open');
+    node.setAttribute('aria-hidden', 'true');
+    writeFlag(STORAGE.hints);
+
+    state.hints.steps = [];
+    state.hints.index = 0;
+    window.removeEventListener('resize', onHintsReflow);
+    unlockBody();
+
+    var last = state.hints.lastFocus;
+    state.hints.lastFocus = null;
+    if (last && document.contains(last)) {
+      try { last.focus({ preventScroll: true }); } catch (error) { last.focus(); }
+    }
+  }
+
+  /* ---------- Панели, модальное окно, блокировка прокрутки ---------- */
+
+  function lockBody() {
+    document.body.classList.add('is-locked');
+  }
+
+  function unlockBody() {
+    // Окно подсказок тоже держит прокрутку: пока оно открыто, body остаётся заблокированным
+    if (!document.querySelector('[data-panel].is-open') &&
+        !document.querySelector('.modal.is-open') &&
+        !hintsOpen()) {
+      document.body.classList.remove('is-locked');
+    }
+  }
+
+  function restoreFocus() {
+    if (state.lastFocus && document.contains(state.lastFocus)) {
+      try {
+        state.lastFocus.focus({ preventScroll: true });
+      } catch (error) {
+        state.lastFocus.focus();
+      }
+    }
+    state.lastFocus = null;
+  }
+
+  // Обновляет aria-expanded у кнопок панелей (сейчас это бургер меню):
+  // атрибут есть только у раскрывающих элементов, диалогам корзины/избранного он не нужен
+  function syncPanelOpeners() {
+    document.querySelectorAll('[data-open-panel]').forEach(function (button) {
+      if (button.getAttribute('aria-expanded') === null) return;
+      var panel = document.querySelector('[data-panel="' + button.dataset.openPanel + '"]');
+      var open = Boolean(panel && panel.classList.contains('is-open'));
+      button.setAttribute('aria-expanded', String(open));
+    });
+  }
+
+  function openPanel(name) {
+    var panel = document.querySelector('[data-panel="' + name + '"]');
+    if (!panel) return;
+    closePanels(true);
+    state.lastFocus = document.activeElement;
+
+    if (name === 'cart') {
+      state.checkout = false;
+      state.order = null;
+      renderCart();
+    }
+    if (name === 'favorites') renderFavorites();
+
+    panel.classList.add('is-open');
+    panel.setAttribute('aria-hidden', 'false');
+    var overlay = document.querySelector('[data-overlay]');
+    if (overlay) overlay.classList.add('is-open');
+    lockBody();
+    syncPanelOpeners();
+
+    var target = panel.querySelector('.drawer__close') || panel.querySelector('input, button');
+    if (target) {
+      window.setTimeout(function () {
+        try { target.focus({ preventScroll: true }); } catch (error) { target.focus(); }
+      }, 160);
+    }
+  }
+
+  function closePanels(silent) {
+    document.querySelectorAll('[data-panel].is-open').forEach(function (panel) {
+      panel.classList.remove('is-open');
+      panel.setAttribute('aria-hidden', 'true');
+    });
+    var overlay = document.querySelector('[data-overlay]');
+    if (overlay) overlay.classList.remove('is-open');
+    unlockBody();
+    syncPanelOpeners();
+    if (!silent) restoreFocus();
+  }
+
+  // Раскрывает и скрывает список жанров в меню по кнопке «Рубрики»
+  function toggleMenuCategories(button) {
+    var list = document.getElementById(button.getAttribute('aria-controls'));
+    if (!list) return;
+    var open = list.classList.toggle('is-open');
+    button.setAttribute('aria-expanded', String(open));
+  }
+
+  // Общее открытие модалки: карточка книги и окно про куки пользуются одним
+  // окном разметки (shared/modal.html). Если модалки на странице нет — молчим.
+  function openModal(markup) {
+    var modal = document.querySelector('[data-modal]');
+    var content = document.querySelector('[data-modal-content]');
+    if (!modal || !content) return;
+
+    closePanels(true);
+    state.lastFocus = document.activeElement;
+    content.innerHTML = markup;
+    modal.classList.add('is-open');
+    modal.setAttribute('aria-hidden', 'false');
+    lockBody();
+
+    var closeBtn = modal.querySelector('.modal__close');
+    if (closeBtn) {
+      window.setTimeout(function () {
+        try { closeBtn.focus({ preventScroll: true }); } catch (error) { closeBtn.focus(); }
+      }, 140);
+    }
+  }
+
+  function openBook(id) {
+    var book = byId[id];
+    if (!book) return;
+    openModal(bookDetailMarkup(book));
+  }
+
+  function closeBookModal() {
+    var modal = document.querySelector('[data-modal]');
+    if (!modal || !modal.classList.contains('is-open')) return;
+    modal.classList.remove('is-open');
+    modal.setAttribute('aria-hidden', 'true');
+    unlockBody();
+    restoreFocus();
+  }
+
+  function trapFocus(container, event) {
+    var nodes = Array.prototype.filter.call(
+      container.querySelectorAll(
+        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea, [tabindex]:not([tabindex="-1"])'
+      ),
+      function (node) { return node.offsetParent !== null; }
+    );
+    if (!nodes.length) return;
+    var first = nodes[0];
+    var last = nodes[nodes.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+
+  /* ---------- Действия ---------- */
+
+  function toggleCart(id) {
+    var book = byId[id];
+    if (!book) return;
+    var index = state.cart.indexOf(id);
+
+    if (index === -1) {
+      state.cart.push(id);
+      toast('«' + book.title + '» — в корзине');
+    } else {
+      state.cart.splice(index, 1);
+      toast('«' + book.title + '» убрали из корзины');
+      if (!state.cart.length) {
+        state.checkout = false;
+        state.order = null;
+      }
+    }
+
+    saveJSON(STORAGE.cart, state.cart);
+    syncBookButtons(id);
+    renderBadges();
+    renderCart();
+    if (document.querySelector('[data-panel="favorites"].is-open')) renderFavorites();
+  }
+
+  function toggleFav(id) {
+    var book = byId[id];
+    if (!book) return;
+    var index = state.favs.indexOf(id);
+
+    if (index === -1) {
+      state.favs.push(id);
+      toast('«' + book.title + '» — в избранном');
+    } else {
+      state.favs.splice(index, 1);
+      toast('«' + book.title + '» убрали из избранного');
+    }
+
+    saveJSON(STORAGE.favs, state.favs);
+    syncBookButtons(id);
+    renderBadges();
+    if (document.querySelector('[data-panel="favorites"].is-open')) renderFavorites();
+  }
+
+  function addAllFavorites() {
+    var added = 0;
+    state.favs.forEach(function (id) {
+      if (state.cart.indexOf(id) === -1 && byId[id]) {
+        state.cart.push(id);
+        added += 1;
+      }
+    });
+    if (!added) {
+      toast('Все книги из избранного уже в корзине');
+      return;
+    }
+    saveJSON(STORAGE.cart, state.cart);
+    renderCart();
+    renderBadges();
+    renderCatalog();
+    renderFavorites();
+    toast('Добавили ' + added + ' ' + booksWord(added) + ' в корзину');
+  }
+
+  function resetFilters() {
+    state.category = 'all';
+    state.conditions = [];
+    state.rareOnly = false;
+    state.maxPrice = PRICE_MAX;
+    state.query = '';
+    refreshCatalog();
+  }
+
+  function submitCheckout(form) {
+    var name = form.elements.name;
+    var phone = form.elements.phone;
+    var email = form.elements.email;
+    var agree = form.elements.agree;
+    var invalid = [];
+    var digits = phone.value.replace(/\D/g, '');
+
+    form.querySelectorAll('.field').forEach(function (field) {
+      field.classList.remove('is-invalid');
+    });
+
+    if (name.value.trim().length < 2) invalid.push(name);
+    if (digits.length < 10) invalid.push(phone);
+    if (email.value && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.value.trim())) invalid.push(email);
+    if (!agree.checked) invalid.push(agree);
+
+    invalid.forEach(function (input) {
+      var field = input.closest ? input.closest('.field') : null;
+      if (field) field.classList.add('is-invalid');
+    });
+
+    if (invalid.length) {
+      invalid[0].focus();
+      toast('Проверьте выделенные поля');
+      return;
+    }
+
+    // Заказ на сервер: сумма пересчитывается по ценам в БД (/api/orders/)
+    if (api && dataSource === 'api' && canOrderOnServer()) {
+      sendOrderToServer(form);
+      return;
+    }
+
+    var total = cartTotal();
+    state.order = {
+      number: 'ГК-' + String(Math.floor(1000 + Math.random() * 9000)),
+      name: name.value.trim(),
+      phone: phone.value.trim(),
+      email: email.value.trim(),
+      delivery: form.elements.delivery.value,
+      total: total,
+      count: state.cart.length
+    };
+    state.cart = [];
+    state.checkout = true;
+    saveJSON(STORAGE.cart, state.cart);
+
+    renderAll();
+    toast('Заказ принят — ' + money(total));
+  }
+
+  // Все книги корзины пришли из БД (числовые id) — можно отправлять на сервер
+  function canOrderOnServer() {
+    return state.cart.every(function (id) {
+      return String(Number(id)) === String(id) && Number(id) > 0;
+    });
+  }
+
+  function sendOrderToServer(form) {
+    var button = form.querySelector('button[type="submit"]');
+    var payload = {
+      name: form.elements.name.value.trim(),
+      phone: form.elements.phone.value.trim(),
+      email: form.elements.email.value.trim(),
+      delivery: form.elements.delivery.value,
+      comment: '',
+      items: state.cart.map(function (id) { return { id: Number(id), qty: 1 }; })
+    };
+
+    if (button) button.disabled = true;
+    toast('Отправляем заказ…');
+
+    api.sendOrder(payload).then(function (result) {
+      state.order = {
+        number: result.number,
+        name: payload.name,
+        phone: payload.phone,
+        email: payload.email,
+        delivery: payload.delivery,
+        total: Number(result.total) || 0,
+        count: payload.items.length
+      };
+      state.cart = [];
+      state.checkout = true;
+      saveJSON(STORAGE.cart, state.cart);
+      // Заказ списал остатки: кэш каталога устарел, показываем свежие данные
+      if (api && api.clearCache) api.clearCache();
+      renderAll();
+      if (api && dataSource === 'api') requestCatalog('reset');
+      toast('Заказ ' + result.number + ' принят — ' + money(result.total));
+    }).catch(function (error) {
+      if (button) button.disabled = false;
+      toast((error && error.message) || 'Не удалось отправить заказ. Попробуйте ещё раз.');
+    });
+  }
+
+  /* ---------- События ---------- */
+
+  function onClick(event) {
+    var target = event.target;
+    if (!target || !target.closest) return;
+    var action;
+
+    action = target.closest('[data-add]');
+    if (action) { toggleCart(action.dataset.add); return; }
+
+    action = target.closest('[data-fav]');
+    if (action) { toggleFav(action.dataset.fav); return; }
+
+    // Карусель фото: стрелки и точки не должны открывать карточку книги.
+    action = target.closest('[data-carousel-prev]');
+    if (action) { carouselStep(action, -1); return; }
+
+    action = target.closest('[data-carousel-next]');
+    if (action) { carouselStep(action, 1); return; }
+
+    action = target.closest('[data-carousel-dot]');
+    if (action) { carouselGoTo(action); return; }
+
+    action = target.closest('[data-open-book]');
+    if (action) { openBook(action.dataset.openBook); return; }
+
+    action = target.closest('[data-remove]');
+    if (action) { toggleCart(action.dataset.remove); return; }
+
+    action = target.closest('[data-remove-fav]');
+    if (action) { toggleFav(action.dataset.removeFav); return; }
+
+    action = target.closest('[data-open-panel]');
+    if (action) { openPanel(action.dataset.openPanel); return; }
+
+    action = target.closest('[data-close-panel]');
+    if (action) { closePanels(); return; }
+
+    // Вход и регистрация: переключение вкладок, «Забыли пароль?» и выход
+    action = target.closest('[data-profile-tab]');
+    if (action) {
+      state.profileTab = action.dataset.profileTab === 'register' ? 'register' : 'login';
+      renderProfile();
+      return;
+    }
+
+    if (target.closest('[data-profile-forgot]')) {
+      toast('Напишите на books@gory-knig.ru — поможем войти');
+      return;
+    }
+
+    if (target.closest('[data-profile-logout]')) { logoutProfile(); return; }
+
+    // Плашка про куки: «Принять» запоминает согласие, «Подробнее» открывает
+    // окно с перечнем того, что сайт держит в браузере
+    if (target.closest('[data-cookies-accept]')) { acceptCookies(); return; }
+
+    if (target.closest('[data-cookies-more]')) { openCookiesInfo(); return; }
+
+    action = target.closest('[data-close-modal]');
+    if (action) { closeBookModal(); return; }
+
+    // Подсказки при первом входе: «Дальше» листает шаги,
+    // «Пропустить» и клик по затемнению закрывают окно
+    action = target.closest('[data-hints-next]');
+    if (action) { nextHint(); return; }
+
+    if (target.closest('[data-hints-skip]') || target.closest('[data-close-hints]')) {
+      closeHints();
+      return;
+    }
+
+    action = target.closest('[data-menu-categories]');
+    if (action) { toggleMenuCategories(action); return; }
+
+    action = target.closest('[data-category]');
+    if (action) {
+      state.category = action.dataset.category;
+      refreshCatalog();
+      // Жанр выбран внутри меню — закрываем панель, чтобы был виден отфильтрованный каталог
+      if (action.closest('[data-panel]')) closePanels();
+      return;
+    }
+
+    if (target.closest('[data-load-more]')) { requestCatalog('more'); return; }
+
+    if (target.closest('[data-reset-filters]')) { resetFilters(); return; }
+
+    if (target.closest('[data-apply-filters]')) {
+      closePanels();
+      toast('Фильтры применены — ' + filtersBooksWord());
+      return;
+    }
+
+    if (target.closest('[data-checkout]')) {
+      state.checkout = true;
+      state.order = null;
+      renderCart();
+      // Цены и остатки могли устареть в кэше: перед вводом данных тянем свежий
+      // каталог. Ответ обычно 304, так что это дешёво.
+      if (api && dataSource === 'api') requestCatalog('reset');
+      return;
+    }
+
+    if (target.closest('[data-checkout-back]')) {
+      state.checkout = false;
+      state.order = null;
+      renderCart();
+      return;
+    }
+
+    if (target.closest('[data-add-all]')) { addAllFavorites(); return; }
+
+    if (target.closest('[data-goto-catalog]')) {
+      closeBookModal();
+      closePanels();
+      scrollToCatalog();
+    }
+  }
+
+  function filtersBooksWord() {
+    var count = filteredBooks().length;
+    return count + ' ' + booksWord(count);
+  }
+
+  function scrollToCatalog() {
+    var catalog = document.getElementById('catalog');
+    // Метода может не быть (тестовый DOM-стаб) — тогда просто ничего не делаем
+    if (!catalog || typeof catalog.scrollIntoView !== 'function') return;
+    try {
+      catalog.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } catch (error) {
+      catalog.scrollIntoView();
+    }
+  }
+
+  var searchTimer = null;
+  // Флаг «сессии ввода»: к каталогу прокручиваем один раз, а не на каждый символ
+  var searchScrolled = false;
+
+  function applySearch(value, source) {
+    state.query = String(value == null ? '' : value);
+
+    if (!state.query) {
+      // Поле очищено — следующая попытка поиска снова подведёт каталог к экрану
+      searchScrolled = false;
+    } else if (!searchScrolled) {
+      // Первый символ в поиске шапки: прокручиваем к каталогу, иначе результат
+      // фильтрации остаётся за пределами экрана. Шапка закреплена, поэтому
+      // поле поиска не уезжает и ввод можно продолжать.
+      searchScrolled = true;
+      scrollToCatalog();
+    }
+
+    document.querySelectorAll('[data-search]').forEach(function (input) {
+      if (input !== source && input.value !== state.query) input.value = state.query;
+    });
+    window.clearTimeout(searchTimer);
+    searchTimer = window.setTimeout(refreshCatalog, 140);
+  }
+
+  function onInput(event) {
+    var input = event.target;
+    if (!input.matches) return;
+
+    if (input.matches('[data-search]')) {
+      applySearch(input.value, input);
+      return;
+    }
+
+    if (input.matches('[data-max-price]')) {
+      state.maxPrice = Number(input.value);
+      document.querySelectorAll('[data-price-label]').forEach(function (node) {
+        node.textContent = money(state.maxPrice);
+      });
+      refreshCatalog();
+    }
+  }
+
+  function onChange(event) {
+    var input = event.target;
+    if (!input.matches) return;
+
+    if (input.matches('[data-condition]')) {
+      var index = state.conditions.indexOf(input.value);
+      if (input.checked && index === -1) state.conditions.push(input.value);
+      if (!input.checked && index !== -1) state.conditions.splice(index, 1);
+      refreshCatalog();
+      return;
+    }
+
+    if (input.matches('[data-rare]')) {
+      state.rareOnly = input.checked;
+      refreshCatalog();
+      return;
+    }
+
+    if (input.matches('[data-sort]')) {
+      state.sort = input.value;
+      refreshCatalog();
+      return;
+    }
+
+    if (input.matches('[data-max-price]')) {
+      state.maxPrice = Number(input.value);
+      refreshCatalog();
+    }
+  }
+
+  function onSubmit(event) {
+    var form = event.target;
+    if (!form.matches) return;
+
+    if (form.matches('[data-subscribe]')) {
+      event.preventDefault();
+      var email = form.querySelector('input[type="email"]');
+      if (!email || !email.value.trim()) {
+        toast('Укажите email — и мы напишем первыми');
+        return;
+      }
+      var address = email.value.trim();
+      if (api) {
+        api.subscribe(address).then(function () {
+          toast('Заявка принята. Ответим на ' + address);
+          form.reset();
+        }).catch(function (error) {
+          toast((error && error.message) || 'Не удалось отправить. Попробуйте позже.');
+        });
+        return;
+      }
+      toast('Заявка принята. Ответим на ' + address);
+      form.reset();
+      return;
+    }
+
+    if (form.matches('[data-profile-form]')) {
+      event.preventDefault();
+      submitProfile(form);
+      return;
+    }
+
+    if (!form.matches('[data-checkout-form]')) return;
+    event.preventDefault();
+    submitCheckout(form);
+  }
+
+  function onKeydown(event) {
+    if (event.key === 'Escape') {
+      // Подсказки лежат выше модалки и панелей — закрываем их первыми
+      if (hintsOpen()) { closeHints(); return; }
+      if (document.querySelector('.modal.is-open')) { closeBookModal(); return; }
+      if (document.querySelector('[data-panel].is-open')) { closePanels(); return; }
+    }
+
+    if (event.key !== 'Tab') return;
+
+    // Фокус держим в облачке: за затемнением остаются кнопки страницы
+    if (hintsOpen()) {
+      var bubble = document.querySelector('[data-hints-bubble]');
+      if (bubble) trapFocus(bubble, event);
+      return;
+    }
+
+    var modal = document.querySelector('.modal.is-open');
+    if (modal) { trapFocus(modal, event); return; }
+
+    var panel = document.querySelector('[data-panel].is-open');
+    if (panel) trapFocus(panel, event);
+  }
+
+  /* ---------- Инициализация ---------- */
+
+  function initReveal() {
+    var nodes = document.querySelectorAll('[data-reveal]');
+    if (!nodes.length) return;
+
+    if (!('IntersectionObserver' in window)) {
+      nodes.forEach(function (node) { node.classList.add('is-visible'); });
+      return;
+    }
+
+    var observer = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (!entry.isIntersecting) return;
+        entry.target.classList.add('is-visible');
+        observer.unobserve(entry.target);
+      });
+    }, { threshold: 0.1, rootMargin: '0px 0px -60px 0px' });
+
+    nodes.forEach(function (node) { observer.observe(node); });
+  }
+
+  function initHeader() {
+    var header = document.querySelector('[data-header]');
+    if (!header) return;
+    var update = function () {
+      header.classList.toggle('is-stuck', window.scrollY > 8);
+    };
+    window.addEventListener('scroll', update, { passive: true });
+    update();
+  }
+
+  // Первый вход на сайт: показываем подсказки один раз.
+  // Флаг в localStorage ставится при закрытии окна — повторно не покажем.
+  // Для проверки флаг можно обойти: index.html?hints=1
+  function initHints() {
+    var node = hintsNode();
+    if (!node) return;
+    if (!hintsForced() && readFlag(STORAGE.hints)) return;
+    openHints();
+  }
+
+  // Принудительный показ подсказок для проверки: параметр ?hints=1 в адресе
+  function hintsForced() {
+    var location = window.location || {};
+    var search = location.search || '';
+    return /(^|[?&])hints=1(&|$)/.test(search);
+  }
+
+  function init() {
+    renderAll();
+    initReveal();
+    initHeader();
+    initHints();
+
+    document.addEventListener('click', onClick);
+    document.addEventListener('input', onInput);
+    document.addEventListener('change', onChange);
+    document.addEventListener('submit', onSubmit);
+    document.addEventListener('keydown', onKeydown);
+    bindCarouselScroll();
+
+    document.querySelectorAll('[data-year]').forEach(function (node) {
+      node.textContent = new Date().getFullYear();
+    });
+
+    // Каталог из БД: страница стартует пустой, данные приходят из API.
+    // Фильтры (жанры, сохранность) — тоже из API.
+    if (api) {
+      // Кэш отдаёт фильтры сразу, свежие приходят вторым вызовом
+      function applyFilters(filters) {
+        if (filters.categories && filters.categories.length) categories = filters.categories;
+        if (filters.conditions && filters.conditions.length) conditions = filters.conditions;
+        renderAll();
+      }
+      api.loadFilters(applyFilters).then(applyFilters).catch(function () {
+        /* фильтры не пришли: остаются только разделы, переданные страницей */
+      });
+      requestCatalog('reset');
+    }
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();
+
+
 </script>
 </body>
 </html>

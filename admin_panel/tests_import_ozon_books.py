@@ -164,6 +164,40 @@ class MapRowTests(SimpleTestCase):
         self.assertIsNone(map_row(row(sku='   '))[0]['sku'])
         self.assertIsNone(map_row(row())[0]['sku'])
 
+    def test_title_cleaned_from_author(self):
+        # В books.json название склеено с автором: «Название | Автор».
+        # Автор уже есть в отдельном поле — в названии он лишний.
+        kwargs, _ = map_row(row(
+            title='Анна Каренина | Толстой Лев Николаевич',
+            author='Толстой Лев Николаевич',
+        ))
+
+        self.assertEqual(kwargs['title'], 'Анна Каренина')
+        self.assertEqual(kwargs['author'], 'Толстой Лев Николаевич')
+
+    def test_title_cleaned_from_author_and_mark(self):
+        # У части книг третий сегмент — метка «Книга б/у»: снимаем и её.
+        kwargs, _ = map_row(row(
+            title='Война и мир | Толстой Лев Николаевич | Книга б/у',
+            author='Толстой Лев Николаевич',
+        ))
+
+        self.assertEqual(kwargs['title'], 'Война и мир')
+
+    def test_plain_title_is_kept(self):
+        kwargs, _ = map_row(row(title='10 шагов к 100%-й женственности'))
+
+        self.assertEqual(kwargs['title'], '10 шагов к 100%-й женственности')
+
+    def test_unknown_pipe_segment_is_kept(self):
+        # Сегмент, не совпавший с автором и не метка, — часть названия.
+        kwargs, _ = map_row(row(
+            title='Сборник | Часть 1 | Другой Автор',
+            author='Иванов Иван',
+        ))
+
+        self.assertEqual(kwargs['title'], 'Сборник | Часть 1 | Другой Автор')
+
 
 class ImportRowsTests(TestCase):
     """Запись в БД: dry-run, --limit, повторный прогон, дубли ISBN."""

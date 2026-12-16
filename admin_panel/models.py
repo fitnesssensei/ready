@@ -83,6 +83,31 @@ def normalize_isbn(value):
     """Оставляет от ISBN только цифры (убирает дефисы и прочие символы)."""
     return ''.join(c for c in (value or '') if c.isdigit())
 
+# Метка из выгрузки Ozon, которая попадает в название третьим сегментом
+# («Название | Автор | Книга б/у»); на витрине она лишняя.
+OZON_TITLE_MARK = 'книга б/у'
+
+
+def clean_book_title(title, author=''):
+    """Название без хвоста «| Автор» и метки «| Книга б/у» (правка 2026-12-16).
+
+    В выгрузке Ozon название приходит склеенным: «Название | Автор», а у части
+    книг ещё «| Книга б/у». Автор уже хранится в отдельном поле, поэтому
+    в названии он не нужен — на витрине под фото книги показывается только
+    название. Снимаем только известные хвосты: сегменты, не совпавшие
+    с автором или меткой, остаются частью названия.
+    """
+    parts = [part.strip() for part in str(title or '').split('|')]
+    parts = [part for part in parts if part]
+    author_clean = str(author or '').strip()
+    while len(parts) > 1:
+        last = parts[-1]
+        if (author_clean and last == author_clean) or last.lower() == OZON_TITLE_MARK:
+            parts.pop()
+        else:
+            break
+    return ' | '.join(parts)
+
 class Book(models.Model):
     # Обратная совместимость: атрибуты Book.SOURCE_* ссылаются на константы
     SOURCE_MANUAL = constants.SOURCE_MANUAL

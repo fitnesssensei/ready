@@ -15,11 +15,13 @@ from pathlib import Path
 
 from django.conf import settings
 from django.http import FileResponse, Http404, HttpResponse
+from django.shortcuts import redirect
 from django.utils.cache import get_conditional_response, patch_cache_control
 from django.utils.http import http_date
 from django.views.decorators.csrf import ensure_csrf_cookie
 
-PAGES = ('index.html', 'desktop.html', 'mobile.html')
+# Одна адаптивная страница витрины вместо прежних двух версий
+PAGES = ('index.html',)
 
 
 def _dist_dir():
@@ -60,6 +62,11 @@ def showcase(request, page='index.html'):
     return response
 
 
+def showcase_legacy(request, page=''):
+    """Старые адреса двух версий (desktop.html, mobile.html): 301 на единую витрину."""
+    return redirect('/', permanent=True)
+
+
 def robots_txt(request):
     """robots.txt: закрываем админку и API, карту сайта указываем явно."""
     lines = [
@@ -76,8 +83,8 @@ def robots_txt(request):
 
 
 def sitemap_xml(request):
-    """Карта сайта: витрина одностраничная, поэтому три адреса."""
-    urls = ['/', '/desktop.html', '/mobile.html']
+    """Карта сайта: витрина одностраничная (адаптивная), поэтому один адрес."""
+    urls = ['/']
     body = ''.join(
         '  <url><loc>' + request.build_absolute_uri(path) + '</loc></url>\n' for path in urls
     )

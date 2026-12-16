@@ -73,8 +73,8 @@ test('страницы: include раскрыты, id уникальны', () => 
   }
 });
 
-test('мобильная: поиск в шапке, панели поиска нет', () => {
-  const html = pageHtml('mobile.html');
+test('витрина: поиск в шапке, панели поиска нет', () => {
+  const html = pageHtml('index.html');
   assert.ok(html.includes('<div class="shell header__search">'), 'нет строки поиска в шапке');
   assert.ok(html.includes('class="search-field"'), 'нет поля поиска');
   assert.ok(html.includes('data-search'), 'у поля поиска нет data-search');
@@ -82,8 +82,8 @@ test('мобильная: поиск в шапке, панели поиска н
   assert.ok(!html.includes('data-open-panel="search"'), 'осталась иконка поиска');
 });
 
-test('мобильная: бургер-меню с разделами и жанрами, сортировка в фильтрах', () => {
-  const html = pageHtml('mobile.html');
+test('витрина: бургер-меню с разделами и жанрами, сортировка в фильтрах', () => {
+  const html = pageHtml('index.html');
   assert.ok(html.includes('data-open-panel="menu"'), 'нет кнопки меню');
   assert.ok(html.includes('aria-controls="mobile-menu"'), 'бургер не связан с панелью меню');
   assert.ok(html.includes('id="mobile-menu"'), 'у панели меню нет id');
@@ -127,40 +127,33 @@ test('мобильная: бургер-меню с разделами и жан�
   assert.ok(html.slice(filterStart, filterEnd).includes('data-sort'), 'data-sort не в панели фильтров');
 });
 
-test('настольная: сайдбар с разделами, сортировка в тулбаре, поиск в шапке', () => {
-  const html = pageHtml('desktop.html');
-  assert.ok(html.includes('class="catalog__side"'), 'нет сайдбара фильтров');
-  assert.ok(html.includes('class="side-list"'), 'нет списка разделов');
-  assert.ok(html.includes('class="toolbar__sort"'), 'нет сортировки в тулбаре');
-  assert.ok(html.includes('class="search-line"'), 'нет поиска в шапке');
-  assert.ok(html.includes('data-open-panel="menu"') === false, 'в настольной не должно быть бургер-меню');
+test('единая версия: общие панели присутствуют по одному разу', () => {
+  const html = pageHtml('index.html');
+  assert.strictEqual(html.split('data-panel="cart"').length - 1, 1, 'корзина');
+  assert.strictEqual(html.split('data-panel="favorites"').length - 1, 1, 'избранное');
+  assert.strictEqual(html.split('data-modal role="dialog"').length - 1, 1, 'модальное окно');
+  assert.strictEqual(html.split('class="overlay"').length - 1, 1, 'оверлей');
+  assert.strictEqual(html.split('class="toast-stack"').length - 1, 1, 'тосты');
 });
 
-test('обе версии: общие панели присутствуют по одному разу', () => {
-  for (const page of ['desktop.html', 'mobile.html']) {
-    const html = pageHtml(page);
-    assert.strictEqual(html.split('data-panel="cart"').length - 1, 1, page + ': корзина');
-    assert.strictEqual(html.split('data-panel="favorites"').length - 1, 1, page + ': избранное');
-    assert.strictEqual(html.split('data-modal role="dialog"').length - 1, 1, page + ': модальное окно');
-    assert.strictEqual(html.split('class="overlay"').length - 1, 1, page + ': оверлей');
-    assert.strictEqual(html.split('class="toast-stack"').length - 1, 1, page + ': тосты');
-  }
-});
-
-test('ссылки между версиями не потерялись', () => {
+test('одна версия: остались только index.html и мобильная раскладка', () => {
   const index = pageHtml('index.html');
-  assert.ok(index.includes('href="desktop.html"'), 'index: нет ссылки на desktop');
-  assert.ok(index.includes('href="mobile.html"'), 'index: нет ссылки на mobile');
+  // Внутренние ссылки ведут на единую страницу, а не на удалённые версии
+  assert.ok(index.includes('href="index.html"'), 'нет ссылок на index.html');
+  assert.ok(!index.includes('href="desktop.html"'), 'осталась ссылка на desktop.html');
+  assert.ok(!index.includes('href="mobile.html"'), 'осталась ссылка на mobile.html');
 
-  assert.ok(pageHtml('desktop.html').includes('href="mobile.html"'), 'desktop: нет ссылки на mobile');
-  assert.ok(pageHtml('mobile.html').includes('href="desktop.html"'), 'mobile: нет ссылки на desktop');
+  // Файлы отдельных версий удалены — собирать и поддерживать больше нечего
+  assert.ok(!fs.existsSync(path.join(SRC, 'pages', 'desktop.html')), 'остался шаблон desktop.html');
+  assert.ok(!fs.existsSync(path.join(SRC, 'pages', 'mobile.html')), 'остался шаблон mobile.html');
+  assert.ok(!fs.existsSync(path.join(SRC, 'partials', 'desktop')), 'осталась папка partials/desktop');
+  assert.ok(!fs.existsSync(path.join(ROOT, 'assets/css/desktop.css')), 'остался desktop.css');
 });
 
 test('якоря: у секций есть scroll-margin-top под закреплённую шапку', () => {
   // Без отступа переход по #catalog/#about/#subscribe/#contacts
-  // прячет заголовок под sticky-шапкой (74 px на десктопе, ~118 px на мобиле)
+  // прячет заголовок под sticky-шапкой (высота шапки — две строки, ~118 px)
   const base = fs.readFileSync(path.join(ROOT, 'assets/css/base.css'), 'utf8');
-  const desktop = fs.readFileSync(path.join(ROOT, 'assets/css/desktop.css'), 'utf8');
   const mobile = fs.readFileSync(path.join(ROOT, 'assets/css/mobile.css'), 'utf8');
 
   const rule = (css) => {
@@ -169,20 +162,18 @@ test('якоря: у секций есть scroll-margin-top под закреп
   };
 
   assert.ok(rule(base) !== null, 'base.css: нет базового scroll-margin-top');
-  assert.ok(rule(desktop) >= 74, 'desktop.css: отступ меньше высоты шапки');
   assert.ok(rule(mobile) >= 118, 'mobile.css: отступ меньше высоты шапки');
 });
 
-test('мобильная: нижнее меню оживлено, в настольной его нет', () => {
-  const mobile = pageHtml('mobile.html');
-  const desktop = pageHtml('desktop.html');
+test('витрина: нижнее меню оживлено', () => {
+  const mobile = pageHtml('index.html');
 
   // Бар целиком — отдельная навигация с подписью для скринридера
-  assert.match(mobile, /<nav class="tabbar" aria-label="[^"]+">/, 'нет нижнего меню в мобильной версии');
+  assert.match(mobile, /<nav class="tabbar" aria-label="[^"]+">/, 'нет нижнего меню');
 
-  // «Главная» — переход на главную страницу мобильной версии, как у логотипа.
+  // «Главная» — переход на главную страницу index.html, как у логотипа.
   // aria-current сообщает скринридеру, что пункт ведёт на текущую страницу.
-  assert.ok(mobile.includes('<a class="tabbar__item" href="mobile.html" aria-current="page">'), '«Главная» должна вести на mobile.html и быть помечена aria-current');
+  assert.ok(mobile.includes('<a class="tabbar__item" href="index.html" aria-current="page">'), '«Главная» должна вести на index.html и быть помечена aria-current');
   assert.ok(!mobile.includes('href="#top"'), 'у «Главной» остался якорь #top вместо перехода на главную');
   assert.ok(!mobile.includes('<body id="top">'), 'id="top" больше не нужен — якорь не используется');
 
@@ -206,14 +197,10 @@ test('мобильная: нижнее меню оживлено, в насто�
   assert.deepStrictEqual(actions, ['favorites', 'cart', 'profile'], 'неверный набор действий в баре');
   // Подпись «Профиля» обновляет renderProfile(): после входа туда попадает имя
   assert.ok(bar.includes('data-profile-label'), 'у «Профиля» нет подписи для скринридера');
-
-  // В настольной версии нижнего меню быть не должно
-  assert.ok(!desktop.includes('class="tabbar"'), 'нижнее меню попало в настольную версию');
 });
 
-test('мобильная: шторка входа и регистрации подключена, в настольной её нет', () => {
-  const mobile = pageHtml('mobile.html');
-  const desktop = pageHtml('desktop.html');
+test('витрина: шторка входа и регистрации подключена', () => {
+  const mobile = pageHtml('index.html');
 
   // Панель одна на страницу: openPanel берёт первую, вторая «молчала» бы
   assert.strictEqual(mobile.split('data-panel="profile"').length - 1, 1, 'шторка профиля должна быть одна');
@@ -227,10 +214,6 @@ test('мобильная: шторка входа и регистрации по
     2,
     'вход в профиль должен быть из нижнего меню и из меню разделов'
   );
-
-  // На настольной версии кнопки входа нет — и шторка не нужна
-  assert.ok(!desktop.includes('data-panel="profile"'), 'шторка профиля попала в настольную версию');
-  assert.ok(!desktop.includes('data-open-panel="profile"'), 'в настольной появился вход в профиль');
 });
 
 test('мобильная: нижнее меню не перекрывает контент и тосты', () => {
@@ -252,8 +235,8 @@ test('мобильная: нижнее меню не перекрывает ко
   assert.match(css, /\.toast-stack\s*\{\s*bottom:\s*calc\(\d+px \+ env\(safe-area-inset-bottom\)\)/, 'toast-stack: тосты спрячутся под меню');
 });
 
-test('мобильная: в шапке остался только крупный бургер', () => {
-  const html = pageHtml('mobile.html');
+test('витрина: в шапке остался только крупный бургер', () => {
+  const html = pageHtml('index.html');
   const header = html.slice(html.indexOf('<header class="header"'), html.indexOf('</header>'));
 
   // Кнопки избранного и корзины переехали в нижнее меню
@@ -294,9 +277,9 @@ test('мобильная: корзина и избранное на весь э�
   );
 });
 
-test('мобильная: нет мёртвого CSS после переезда кнопок в нижнее меню', () => {
+test('витрина: нет мёртвого CSS после переезда кнопок в нижнее меню', () => {
   const css = fs.readFileSync(path.join(ROOT, 'assets/css/mobile.css'), 'utf8');
-  const html = pageHtml('mobile.html');
+  const html = pageHtml('index.html');
 
   // В мобильной разметке бейджей шапки больше нет — правило .tool__badge не работает
   assert.strictEqual(html.split('class="tool__badge"').length - 1, 0, 'в мобильной разметке остался tool__badge');
@@ -315,7 +298,7 @@ test('мобильная: safe-area не дублируется, фокус в �
   assert.match(css, /\.tabbar__item:focus-visible\s*\{\s*outline-offset:\s*-?\d+px/, 'фокус-кольцо в баре может обрезаться');
 });
 
-test('мобильная: каталог по две книги в строку', () => {
+test('каталог: карточки вертикальные на всех экранах, сетка 2 → 3 колонки', () => {
   const css = fs.readFileSync(path.join(ROOT, 'assets/css/mobile.css'), 'utf8');
 
   // Базовая сетка (телефон) — ровно две колонки
@@ -324,18 +307,32 @@ test('мобильная: каталог по две книги в строку'
   assert.match(baseGrid, /grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/, 'сетка каталога не в две колонки');
   assert.ok(!/\.grid\s*\{[^}]*repeat\(1,/.test(css), 'сетка схлопывается в одну колонку');
 
-  // Карточка на телефоне вертикальная: обложка сверху, текст под ней
+  // Карточка вертикальная: обложка сверху, текст под ней
   const baseCard = (css.match(/\.book-card\s*\{[^}]*\}/) || [''])[0];
   assert.ok(baseCard, 'нет правила .book-card');
   assert.match(baseCard, /flex-direction:\s*column/, 'карточка не вертикальная');
   assert.ok(!baseCard.includes('96px'), 'в базовой карточке осталась обложка 96px');
 
-  // От 640px карточка снова горизонтальная (обложка слева), сетка та же — две колонки
+  // От 640px карточка остаётся вертикальной: горизонтальной раскладки
+  // (обложка слева 96px) в медиазапросах быть не должно
   const wide = css.slice(css.indexOf('@media (min-width: 640px)'));
   assert.ok(wide, 'нет медиазапроса для широких экранов');
-  const wideCard = (wide.match(/\.book-card\s*\{[^}]*\}/) || [''])[0];
-  assert.match(wideCard, /grid-template-columns:\s*96px minmax\(0,\s*1fr\)/, 'на широком экране карточка не горизонтальная');
-  assert.match(wide, /\.grid\s*\{[^}]*gap:/, 'на широком экране потеряна сетка');
+  assert.ok(!css.includes('grid-template-columns: 96px'), 'вернулась горизонтальная карточка с обложкой слева');
+  assert.ok(!/\.book-card\s*\{[^}]*grid-template-columns/.test(wide), 'на широком экране карточка снова горизонтальная');
+  // Сетка сама набирает колонки под ширину экрана, карточка не разрастается
+  assert.match(
+    wide,
+    /\.grid\s*\{[^}]*repeat\(auto-fill,\s*minmax\(170px,\s*1fr\)\)/,
+    'на широком экране сетка не подстраивает число колонок'
+  );
+
+  // От 960px обложка ограничена высотой экрана — в кадр влезают две карточки
+  const desktop = css.slice(css.indexOf('@media (min-width: 960px)'));
+  assert.match(
+    desktop,
+    /\.book-card \.cover,\s*\.book-card \.book-photo\s*\{[^}]*height:\s*2\dvh/,
+    'на широком экране обложка не ограничена высотой экрана'
+  );
 });
 
 test('мобильная: под фото цена, название, автор, затем кнопка «Купить»', () => {
@@ -366,16 +363,14 @@ test('мобильная: под фото цена, название, автор
   assert.match(baseBtn, /width:\s*100%/, 'кнопка «Купить» не на всю ширину');
   assert.match(baseBtn, /margin-top:\s*auto/, 'кнопка не прижата к низу карточки');
 
-  // От 640px карточка горизонтальная — прежний порядок и цена с кнопкой в строке
+  // На широком экране карточка остаётся вертикальной, поэтому порядок тот же:
+  // низ карточки не собирают обратно в строку, order не сбрасывают,
+  // кнопка остаётся на всю ширину карточки
   const wide = css.slice(css.indexOf('@media (min-width: 640px)'));
-  const wideFoot = (wide.match(/\.book-card__foot\s*\{[^}]*\}/) || [''])[0];
-  assert.match(wideFoot, /display:\s*flex/, 'на широком экране низ карточки не собран обратно');
-  assert.match(wideFoot, /flex-direction:\s*row/, 'на широком экране цена и кнопка должны идти в строку');
-  const wideTitle = (wide.match(/\.book-card__title\s*\{[^}]*\}/) || [''])[0];
-  assert.match(wideTitle, /order:\s*0/, 'на широком экране порядок блоков не сброшен');
-  const wideBtn = (wide.match(/\.add-btn\s*\{[^}]*\}/) || [''])[0];
-  assert.match(wideBtn, /order:\s*0/, 'на широком экране кнопка осталась последней по order');
-  assert.match(wideBtn, /width:\s*auto/, 'на широком экране кнопка не должна растягиваться');
+  assert.ok(!/\.book-card__foot\s*\{[^}]*display:\s*flex/.test(wide), 'на широком экране низ карточки собрали в строку');
+  assert.ok(!/\.book-card__title\s*\{[^}]*order:/.test(wide), 'на широком экране название переставили');
+  assert.ok(!/\.book-card__author\s*\{[^}]*order:/.test(wide), 'на широком экране автора переставили');
+  assert.ok(!/\.add-btn\s*\{[^}]*width:\s*auto/.test(wide), 'на широком экране кнопка перестала быть на всю ширину');
 });
 
 test('мобильная: меню из бургера открывается на весь экран', () => {
@@ -405,10 +400,9 @@ test('мобильная: меню из бургера открывается н
   );
 });
 
-test('карточка: цена, название и автор крупнее, строки года нет', () => {
+test('карточка: название крупнее автора, строки года нет', () => {
   const css = fs.readFileSync(path.join(ROOT, 'assets/css/mobile.css'), 'utf8');
   const base = fs.readFileSync(path.join(ROOT, 'assets/css/base.css'), 'utf8');
-  const wide = css.slice(css.indexOf('@media (min-width: 640px)'));
 
   // Достаёт font-size из первого правила с нужным селектором
   const size = (source, selector) => {
@@ -432,25 +426,24 @@ test('карточка: цена, название и автор крупнее,
   atLeast(css, '\\.price', { value: 1.25, unit: 'rem' });
   atLeast(css, '\\.book-card__title', { value: 1.1, unit: 'rem' });
 
-  // От 640px карточка не должна снова мельчать
-  atLeast(wide, '\\.price', { value: 1.1, unit: 'rem' });
-  atLeast(wide, '\\.book-card__title', { value: 1.15, unit: 'rem' });
-
   // Настольная версия: цена и название крупнее прежних
   atLeast(base, '\\.price', { value: 1.3, unit: 'rem' });
   atLeast(base, '\\.book-card__title', { value: 1.25, unit: 'rem' });
 
-  // Автор идёт тем же размером, что и название — во всех трёх наборах правил
-  const sameSize = (source, one, two) => {
-    assert.deepStrictEqual(
-      size(source, one),
-      size(source, two),
-      one + ' и ' + two + ': размеры шрифта расходятся'
+  // Название крупнее автора (правка 2026-12-16). Карточка одна на все ширины,
+  // поэтому размеры из mobile.css действуют и на широком экране
+  const titleBigger = (source, where) => {
+    const title = size(source, '\\\.book-card__title');
+    const author = size(source, '\\\.book-card__author');
+    assert.ok(title && author, where + ': нет font-size у названия или автора');
+    assert.strictEqual(title.unit, author.unit, where + ': разные единицы размера шрифта');
+    assert.ok(
+      title.value > author.value,
+      where + ': название (' + title.value + title.unit + ') не крупнее автора (' + author.value + author.unit + ')'
     );
   };
-  sameSize(css, '\\.book-card__author', '\\.book-card__title');
-  sameSize(wide, '\\.book-card__author', '\\.book-card__title');
-  sameSize(base, '\\.book-card__author', '\\.book-card__title');
+  titleBigger(css, 'витрина (все ширины)');
+  titleBigger(base, 'base.css');
 
   // Цена выделена цветом акцента, а не обычным цветом текста
   const priceRule = (base.match(/\.price\s*\{[^}]*\}/) || [''])[0];
@@ -461,41 +454,37 @@ test('карточка: цена, название и автор крупнее,
   assert.ok(!base.includes('.book-card__meta'), 'в base.css осталось мёртвое правило .book-card__meta');
 });
 
-test('обе версии: каждая кнопка панели связана с существующей панелью', () => {
+test('витрина: каждая кнопка панели связана с существующей панелью', () => {
   // Ловит расхождение разметки: кнопка с data-open-panel="X" без [data-panel="X"]
   // в браузере «молчит», хотя обработчик в shop.js исправен
-  for (const page of ['desktop.html', 'mobile.html']) {
-    const html = pageHtml(page);
-    const openers = new Set(Array.from(html.matchAll(/data-open-panel="([^"]+)"/g), (m) => m[1]));
-    const panels = new Set(Array.from(html.matchAll(/data-panel="([^"]+)"/g), (m) => m[1]));
-    const orphans = [...openers].filter((name) => !panels.has(name));
-    assert.deepStrictEqual(orphans, [], page + ': кнопки без панелей: ' + orphans.join(', '));
-  }
+  const html = pageHtml('index.html');
+  const openers = new Set(Array.from(html.matchAll(/data-open-panel="([^"]+)"/g), (m) => m[1]));
+  const panels = new Set(Array.from(html.matchAll(/data-panel="([^"]+)"/g), (m) => m[1]));
+  const orphans = [...openers].filter((name) => !panels.has(name));
+  assert.deepStrictEqual(orphans, [], 'кнопки без панелей: ' + orphans.join(', '));
 });
 
-test('обе версии: облачко подсказок подключено и полно', () => {
-  // Подсказки одни на обе версии (shared/hints.html): затемнение, подсветка,
+test('витрина: облачко подсказок подключено и полно', () => {
+  // Подсказки (shared/hints.html): затемнение, подсветка,
   // облачко со стрелкой и кнопками. Тексты шагов и адреса целей — в shop.js.
-  for (const page of ['desktop.html', 'mobile.html']) {
-    const html = pageHtml(page);
+  const html = pageHtml('index.html');
 
-    assert.ok(html.includes('data-hints'), page + ': нет подсказок');
-    assert.ok(html.includes('data-hints-scrim') || html.includes('data-close-hints'), page + ': нет затемнения подсказок');
-    assert.ok(html.includes('data-hints-spot'), page + ': нет подсветки элемента');
-    assert.ok(html.includes('data-hints-bubble'), page + ': нет облачка');
-    assert.ok(html.includes('data-hints-arrow'), page + ': нет стрелки облачка');
-    assert.ok(html.includes('role="dialog"'), page + ': облачко без role="dialog"');
-    assert.ok(html.includes('aria-labelledby="hints-title"'), page + ': заголовок облачка не связан');
-    assert.ok(html.includes('id="hints-title"'), page + ': нет заголовка подсказок');
-    assert.ok(html.includes('data-hints-counter'), page + ': нет счётчика шага');
-    assert.ok(html.includes('data-hints-text'), page + ': нет текста шага');
-    assert.ok(html.includes('data-hints-dots'), page + ': нет точек-индикаторов');
-    assert.ok(html.includes('data-hints-next'), page + ': нет кнопки «Дальше»');
-    assert.ok(html.includes('data-hints-skip'), page + ': нет кнопки «Пропустить»');
-  }
+  assert.ok(html.includes('data-hints'), 'нет подсказок');
+  assert.ok(html.includes('data-hints-scrim') || html.includes('data-close-hints'), 'нет затемнения подсказок');
+  assert.ok(html.includes('data-hints-spot'), 'нет подсветки элемента');
+  assert.ok(html.includes('data-hints-bubble'), 'нет облачка');
+  assert.ok(html.includes('data-hints-arrow'), 'нет стрелки облачка');
+  assert.ok(html.includes('role="dialog"'), 'облачко без role="dialog"');
+  assert.ok(html.includes('aria-labelledby="hints-title"'), 'заголовок облачка не связан');
+  assert.ok(html.includes('id="hints-title"'), 'нет заголовка подсказок');
+  assert.ok(html.includes('data-hints-counter'), 'нет счётчика шага');
+  assert.ok(html.includes('data-hints-text'), 'нет текста шага');
+  assert.ok(html.includes('data-hints-dots'), 'нет точек-индикаторов');
+  assert.ok(html.includes('data-hints-next'), 'нет кнопки «Дальше»');
+  assert.ok(html.includes('data-hints-skip'), 'нет кнопки «Пропустить»');
 });
 
-test('обе версии: окно подсказок лежит поверх панелей, но ниже тостов', () => {
+test('витрина: окно подсказок лежит поверх панелей, но ниже тостов', () => {
   // Слои: оверлей 60 → шторки 70 → нижний бар 75 → меню 76 → модалка 80 →
   // подсказки 85 → тосты 90. Если подсказки уйдут под шторку, их не увидят.
   const base = fs.readFileSync(path.join(ROOT, 'assets/css/base.css'), 'utf8');
@@ -507,7 +496,7 @@ test('обе версии: окно подсказок лежит поверх �
   assert.match(rule, /position:\s*fixed/, 'окно подсказок не фиксировано на экране');
 });
 
-test('обе версии: подсказки — облачко с подсветкой, без окна по центру', () => {
+test('витрина: подсказки — облачко с подсветкой, без окна по центру', () => {
   // Подсказка привязана к месту: затемнение с «вырезом» (spot) и облачко
   // со стрелкой. Окна по центру экрана (hints__panel) быть не должно.
   const base = fs.readFileSync(path.join(ROOT, 'assets/css/base.css'), 'utf8');
@@ -532,42 +521,37 @@ test('мобильная: в облачке подсказок крупные к
   assert.match(css, /\.hints__bubble \{[^}]*padding/, 'на телефоне не заданы отступы облачка');
 });
 
-test('обе версии: плашка про куки одна на страницу и полноценна', () => {
-  // Плашка общая (shared/cookies.html) и нужна на обеих версиях: человек
-  // попадает на витрину с любого устройства. Вторая копия молча спорила бы
-  // с первой за нижние пиксели экрана.
-  for (const page of ['desktop.html', 'mobile.html']) {
-    const html = pageHtml(page);
+test('витрина: плашка про куки одна на страницу и полноценна', () => {
+  // Плашка (shared/cookies.html) одна на страницу: вторая копия молча
+  // спорила бы с первой за нижние пиксели экрана.
+  const html = pageHtml('index.html');
 
-    // Все проверки — по тегу плашки: aria-hidden="true" в собранной странице
-    // есть и у шторок, и у иконок, поэтому поиск по подстроке прошёл бы
-    // и со сломанной плашкой
-    const bar = (html.match(/<div class="cookies"[^>]*>/) || [''])[0];
-    assert.ok(bar, page + ': плашка про куки не найдена');
-    assert.strictEqual((html.match(/<div class="cookies"/g) || []).length, 1, page + ': плашка должна быть одна');
-    assert.match(bar, /data-cookies/, page + ': у плашки нет data-cookies');
-    assert.match(bar, /role="region"/, page + ': плашка без role="region"');
-    assert.match(bar, /aria-label="Файлы cookie"/, page + ': у плашки нет подписи для скринридера');
-    assert.match(bar, /aria-hidden="true"/, page + ': плашка не скрыта до показа');
-    assert.ok(html.includes('data-cookies-accept'), page + ': нет кнопки «Принять»');
-    assert.ok(html.includes('data-cookies-more'), page + ': нет кнопки «Подробнее»');
-    assert.ok(html.includes('Куки и память браузера'), page + ': нет заголовка плашки');
-  }
+  // Все проверки — по тегу плашки: aria-hidden="true" в собранной странице
+  // есть и у шторок, и у иконок, поэтому поиск по подстроке прошёл бы
+  // и со сломанной плашкой
+  const bar = (html.match(/<div class="cookies"[^>]*>/) || [''])[0];
+  assert.ok(bar, 'плашка про куки не найдена');
+  assert.strictEqual((html.match(/<div class="cookies"/g) || []).length, 1, 'плашка должна быть одна');
+  assert.match(bar, /data-cookies/, 'у плашки нет data-cookies');
+  assert.match(bar, /role="region"/, 'плашка без role="region"');
+  assert.match(bar, /aria-label="Файлы cookie"/, 'у плашки нет подписи для скринридера');
+  assert.match(bar, /aria-hidden="true"/, 'плашка не скрыта до показа');
+  assert.ok(html.includes('data-cookies-accept'), 'нет кнопки «Принять»');
+  assert.ok(html.includes('data-cookies-more'), 'нет кнопки «Подробнее»');
+  assert.ok(html.includes('Куки и память браузера'), 'нет заголовка плашки');
 });
 
-test('обе версии: модальное окно связано с заголовком, крестик подписан честно', () => {
+test('витрина: модальное окно связано с заголовком, крестик подписан честно', () => {
   // Окно одно на карточку книги и на плашку про куки: заголовок приходит
   // из JS (id="modal-title"), поэтому в разметке проверяем связь и подпись
-  for (const page of ['desktop.html', 'mobile.html']) {
-    const html = pageHtml(page);
+  const html = pageHtml('index.html');
 
-    assert.match(html, /data-modal[^>]*aria-labelledby="modal-title"/, page + ': окно не связано с заголовком');
-    assert.ok(html.includes('aria-label="Закрыть окно"'), page + ': крестик окна подписан как карточка книги');
-    assert.ok(!html.includes('aria-labelledby="book-detail-title"'), page + ': осталась старая связь заголовка');
-  }
+  assert.match(html, /data-modal[^>]*aria-labelledby="modal-title"/, 'окно не связано с заголовком');
+  assert.ok(html.includes('aria-label="Закрыть окно"'), 'крестик окна подписан как карточка книги');
+  assert.ok(!html.includes('aria-labelledby="book-detail-title"'), 'осталась старая связь заголовка');
 });
 
-test('обе версии: плашка про куки ниже оверлея, на телефоне — над нижним меню', () => {
+test('витрина: плашка про куки ниже оверлея, на телефоне — над нижним меню', () => {
   // Слои: плашка 58 → оверлей 60 → шторки 70 → бар 75. Открытая корзина
   // должна накрывать плашку, а не спорить с ней за нижние пиксели экрана.
   const base = fs.readFileSync(path.join(ROOT, 'assets/css/base.css'), 'utf8');
@@ -595,10 +579,8 @@ test('каталог: страницы берут данные из API, дем�
     assert.ok(!html.includes('assets/js/data.js'), page + ': подключён демо-каталог data.js');
   }
 
-  for (const page of ['desktop.html', 'mobile.html']) {
-    const html = pageHtml(page);
-    assert.ok(html.includes('assets/js/api.js'), page + ': нет подключения api.js');
-  }
+  const html = pageHtml('index.html');
+  assert.ok(html.includes('assets/js/api.js'), 'нет подключения api.js');
 
   assert.ok(
     !fs.existsSync(path.join(ROOT, 'assets/js/data.js')),
@@ -611,10 +593,10 @@ test('каталог: страницы берут данные из API, дем�
 });
 
 
-test('первый экран: настольный hero без вымышленных книг и без мёртвых правил', () => {
+test('первый экран: hero без вымышленных книг и без мёртвых правил', () => {
   // Раньше справа от текста стояли три декоративные обложки с названиями
   // вымышленных лотов — на пустой витрине они выглядели как товары
-  const hero = fs.readFileSync(path.join(SRC, 'partials', 'desktop', 'hero.html'), 'utf8');
+  const hero = fs.readFileSync(path.join(SRC, 'partials', 'mobile', 'hero.html'), 'utf8');
 
   assert.ok(!hero.includes('hero__covers'), 'в hero вернулись декоративные обложки');
   assert.ok(!hero.includes('cover__title'), 'в hero остались подписи книг');
@@ -622,8 +604,8 @@ test('первый экран: настольный hero без вымышлен
     assert.ok(!hero.includes(title), 'в hero осталась книга: ' + title);
   });
 
-  // Стили под эти обложки больше не нужны ни одной версии
-  for (const file of ['desktop.css', 'mobile.css', 'base.css']) {
+  // Стили под эти обложки больше не нужны
+  for (const file of ['mobile.css', 'base.css']) {
     const css = fs.readFileSync(path.join(ROOT, 'assets/css', file), 'utf8');
     assert.ok(!css.includes('hero__covers'), file + ': осталось мёртвое правило .hero__covers');
   }
@@ -634,9 +616,9 @@ test('первый экран: настольный hero без вымышлен
 });
 
 
-test('карусель фото: на телефоне без стрелок, на настольном — со стрелками', () => {
-  // Решение человека 2026-12-12: в мобильной версии листаем свайпом и точками,
-  // стрелки ‹ › оставляем только на настольной версии
+test('карусель фото: листаем свайпом и точками, стрелки скрыты', () => {
+  // Решение человека 2026-12-12: в мобильной раскладке листаем свайпом и точками;
+  // единая версия оставляет это поведение на всех ширинах экрана
   const mobile = fs.readFileSync(path.join(ROOT, 'assets/css/mobile.css'), 'utf8');
   const base = fs.readFileSync(path.join(ROOT, 'assets/css/base.css'), 'utf8');
   const shop = fs.readFileSync(path.join(ROOT, 'assets/js/shop.js'), 'utf8');
@@ -653,5 +635,40 @@ test('карусель фото: на телефоне без стрелок, н
   // Разметка стрелок остаётся в шаблоне: их рисует общая карусель
   assert.ok(shop.includes('data-carousel-prev'), 'из шаблона пропала стрелка «назад»');
   assert.ok(shop.includes('data-carousel-dot'), 'из шаблона пропали точки карусели');
+});
+
+test('адаптивность: от 960px одна и та же страница перестраивается сама', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'assets/css/mobile.css'), 'utf8');
+  const wide = css.slice(css.indexOf('@media (min-width: 960px)'));
+  assert.ok(wide, 'нет медиазапроса для широких экранов (960px)');
+
+  // Каталог: компактные вертикальные карточки — обложка по высоте экрана,
+  // чтобы в кадр помещались две карточки; название по-прежнему крупнее автора
+  assert.match(
+    wide,
+    /\.book-card \.cover,\s*\.book-card \.book-photo\s*\{[^}]*height:\s*2\dvh/,
+    'на широком экране обложка не ограничена высотой экрана'
+  );
+  const compactTitle = (wide.match(/\.book-card__title\s*\{[^}]*\}/) || [''])[0];
+  const compactAuthor = (wide.match(/\.book-card__author\s*\{[^}]*\}/) || [''])[0];
+  const fontValue = (rule) => Number((rule.match(/font-size:\s*([\d.]+)rem/) || [])[1]);
+  assert.ok(
+    fontValue(compactTitle) > fontValue(compactAuthor),
+    'на широком экране название должно остаться крупнее автора'
+  );
+
+  // Панели — колонка справа фиксированной ширины, а не полноэкранная шторка
+  assert.match(
+    wide,
+    /\.drawer,\s*\.drawer--menu,[\s\S]*?\.drawer\[data-panel="profile"\]\s*\{[^}]*width:\s*min\(480px,\s*100%\)/,
+    'панели остались на весь экран'
+  );
+
+  // Нижнее меню — компактная полоса по центру
+  assert.match(wide, /\.tabbar\s*\{[^}]*left:\s*50%/, 'нижнее меню не отцентрировано');
+  assert.match(wide, /\.tabbar\s*\{[^}]*width:\s*min\(640px,\s*100%\)/, 'нижнее меню растянуто на весь экран');
+
+  // Модалка снова по центру экрана, а не нижняя шторка
+  assert.match(wide, /\.modal\s*\{[^}]*align-items:\s*center/, 'модальное окно осталось прижатым к низу');
 });
 

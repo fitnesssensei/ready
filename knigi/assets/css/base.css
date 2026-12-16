@@ -27,7 +27,7 @@ html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
 
 /* Плавная прокрутка по якорям: отступ сверху, чтобы закреплённая шапка
    не накрывала заголовок секции (#catalog, #about, #subscribe, #contacts).
-   В mobile.css и desktop.css значение уточняется под высоту шапки. */
+   В mobile.css значение уточняется под высоту шапки. */
 section[id], footer[id] { scroll-margin-top: 16px; }
 
 body {
@@ -344,9 +344,10 @@ select { border-radius: var(--radius); }
 
 .book-card__body { display: flex; flex: 1; flex-direction: column; gap: 5px; }
 /* Автор, название и цена крупнее: карточку читают с телефона и планшета.
-   Автор идёт тем же размером, что и название, — различаются цветом и трекингом */
-.book-card__author { font-size: 1.3rem; letter-spacing: 0.06em; color: var(--muted); }
-.book-card__title { font-family: var(--font-serif); font-size: 1.3rem; font-weight: 500; line-height: 1.24; }
+   Название крупнее автора (правка 2026-12-16): главное в карточке — книга,
+   автор идёт меньшим кеглем, различаются ещё цветом и трекингом */
+.book-card__author { font-size: 0.95rem; letter-spacing: 0.06em; color: var(--muted); }
+.book-card__title { font-family: var(--font-serif); font-size: 1.6rem; font-weight: 500; line-height: 1.2; }
 .book-card__title button { text-align: left; transition: color 0.2s var(--ease); }
 .book-card__title button:hover { color: var(--violet); }
 

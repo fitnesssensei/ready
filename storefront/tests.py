@@ -60,6 +60,33 @@ class CatalogApiTests(TestCase):
         self.assertEqual(data['results'][0]['id'], visible.pk)
         self.assertEqual(data['results'][0]['title'], 'Евгений Онегин')
 
+    def test_title_without_author_suffix(self):
+        """Ozon-выгрузка склеивает «Название | Автор»: витрина показывает только название."""
+        make_book(title='Анна Каренина | Толстой Лев Николаевич', author='Толстой Лев Николаевич')
+
+        card = self.client.get('/api/books/').json()['results'][0]
+
+        self.assertEqual(card['title'], 'Анна Каренина')
+        self.assertEqual(card['author'], 'Толстой Лев Николаевич')
+
+    def test_title_without_ozon_mark(self):
+        """Метка «Книга б/у» из выгрузки тоже не попадает в название на витрине."""
+        make_book(
+            title='Война и мир | Толстой Лев Николаевич | Книга б/у',
+            author='Толстой Лев Николаевич',
+        )
+
+        card = self.client.get('/api/books/').json()['results'][0]
+
+        self.assertEqual(card['title'], 'Война и мир')
+
+    def test_title_keeps_unknown_pipe_segment(self):
+        make_book(title='Сборник | Часть 1', author='Иванов Иван')
+
+        card = self.client.get('/api/books/').json()['results'][0]
+
+        self.assertEqual(card['title'], 'Сборник | Часть 1')
+
     def test_card_fields_present(self):
         make_book()
         card = self.client.get('/api/books/').json()['results'][0]
@@ -516,8 +543,14 @@ class ShowcasePageTests(TestCase):
         # cookie нужен для POST /api/orders/ с той же страницы
         self.assertIn('csrftoken', index.cookies)
 
-        for page in ('/index.html', '/desktop.html', '/mobile.html'):
-            self.assertEqual(self.client.get(page).status_code, 200, page)
+        # Одна адаптивная страница витрины
+        self.assertEqual(self.client.get('/index.html').status_code, 200)
+
+        # Старые адреса двух версий ведут постоянным редиректом на /
+        for legacy in ('/desktop.html', '/mobile.html'):
+            response = self.client.get(legacy)
+            self.assertEqual(response.status_code, 301, legacy)
+            self.assertEqual(response['Location'], '/', legacy)
 
         robots = self.client.get('/robots.txt')
         self.assertEqual(robots.status_code, 200)
@@ -532,7 +565,7 @@ class ShowcasePageTests(TestCase):
 
     def test_pages_return_etag_and_answer_304(self):
         """Слой 1: повторный заход — пустой 304 вместо 480 КБ."""
-        for page in ('/index.html', '/desktop.html', '/mobile.html'):
+        for page in ('/index.html',):
             first = self.client.get(page)
             etag = first['ETag']
             self.assertTrue(etag, page + ': нет ETag')
@@ -551,21 +584,20 @@ class ShowcasePageTests(TestCase):
         source = Path(settings.SHOWCASE_DIST_DIR)
         with tempfile.TemporaryDirectory() as tmp:
             dist = Path(tmp)
-            for name in ('index.html', 'desktop.html', 'mobile.html'):
-                shutil.copy(source / name, dist / name)
+            shutil.copy(source / 'index.html', dist / 'index.html')
 
             with override_settings(SHOWCASE_DIST_DIR=str(dist)):
-                etag = self.client.get('/mobile.html')['ETag']
-                page = dist / 'mobile.html'
+                etag = self.client.get('/index.html')['ETag']
+                page = dist / 'index.html'
                 os.utime(page, (page.stat().st_atime, page.stat().st_mtime + 5))
 
-                changed = self.client.get('/mobile.html', HTTP_IF_NONE_MATCH=etag)
+                changed = self.client.get('/index.html', HTTP_IF_NONE_MATCH=etag)
 
             self.assertEqual(changed.status_code, 200)
             self.assertNotEqual(changed['ETag'], etag)
 
     def test_pages_are_compressed(self):
-        response = self.client.get('/desktop.html', HTTP_ACCEPT_ENCODING='gzip')
+        response = self.client.get('/index.html', HTTP_ACCEPT_ENCODING='gzip')
         self.assertEqual(response.status_code, 200)
         self.assertIn('gzip', response.get('Content-Encoding', ''), 'страница ушла без сжатия')
 
@@ -576,7 +608,7 @@ class ShowcasePageTests(TestCase):
         self.assertFalse(response.get('Content-Encoding'), 'админка ушла со сжатием')
 
     def test_pages_cache_control_is_public(self):
-        control = self.client.get('/desktop.html')['Cache-Control']
+        control = self.client.get('/index.html')['Cache-Control']
         self.assertIn('public', control, 'страницы витрины должны быть общими для всех')
         self.assertIn('max-age=', control)
 

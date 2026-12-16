@@ -26,6 +26,7 @@ import hashlib
 from django.conf import settings
 
 from admin_panel import constants
+from admin_panel.models import clean_book_title
 
 # Палитры обложек взяты из демо-данных knigi (data.js), чтобы вёрстка
 # выглядела одинаково и на реальных книгах.
@@ -121,7 +122,9 @@ def book_to_dict(book, detailed=False):
     data = {
         'id': book.pk,
         'sku': book.sku or '',
-        'title': book.title or '',
+        # Уже загруженные из Ozon книги хранят «Название | Автор»: на витрине
+        # автор в названии не нужен, он идёт отдельным полем author.
+        'title': clean_book_title(book.title, book.author),
         'author': book.author or '',
         'year': year,
         'publisher': book.publisher or '',

@@ -9,8 +9,9 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 
-const PAGES = ['index.html', 'desktop.html', 'mobile.html'];
-const ARCHIVE_PAGES = ['desktop.html', 'mobile.html'];
+// Одна адаптивная страница: отдельные desktop.html и mobile.html больше не собираются
+const PAGES = ['index.html'];
+const ARCHIVE_PAGES = ['index.html'];
 const INCLUDE_RE = /^<!-- include: (.+?) -->$/;
 const DEFAULT_ROOT = path.join(__dirname, '..', '..');
 

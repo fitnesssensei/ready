@@ -64,14 +64,13 @@ server {
         add_header Cache-Control "public, max-age=300";
     }
 
+    # Старые адреса двух версий: постоянный редирект на единую витрину
     location = /desktop.html {
-        try_files /desktop.html =404;
-        add_header Cache-Control "public, max-age=300";
+        return 301 /;
     }
 
     location = /mobile.html {
-        try_files /mobile.html =404;
-        add_header Cache-Control "public, max-age=300";
+        return 301 /;
     }
 
     # Архив сайта отдавать наружу не нужно

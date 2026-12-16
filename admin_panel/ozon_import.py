@@ -33,7 +33,7 @@ from .constants import (
     PAPER_TYPES,
     SOURCE_OZON,
 )
-from .models import Book, normalize_isbn
+from .models import Book, clean_book_title, normalize_isbn
 
 # Файл выгрузки по умолчанию (в git не попадает, лежит рядом с проектом).
 DEFAULT_SOURCE_FILE = 'JSONSS/books.json'
@@ -216,13 +216,18 @@ def map_row(row):
             default=UNKNOWN_LANGUAGE_CODE,
         )
 
+    # Автор нужен ещё и для чистки названия: в выгрузке название склеено
+    # с автором («Название | Автор»), см. clean_book_title.
+    author = _clip(clean_text(row.get('author')), 100)
+    title = clean_book_title(clean_text(row.get('title')), author)
+
     return {
         'source': SOURCE_OZON,
-        'title': _clip(clean_text(row.get('title')), 200),
+        'title': _clip(title, 200),
         # Артикул продавца (поле «Артикул» в админке, model Book.sku).
         # Пустое значение — None, а не '': поле unique, пустая строка может быть одна.
         'sku': _clip(clean_text(row.get('sku')), 50) or None,
-        'author': _clip(clean_text(row.get('author')), 100),
+        'author': author,
         'author_oblozh': _clip(clean_text(row.get('author_oblozh')), 100) or None,
         'publisher': _clip(clean_text(row.get('publisher')), 100),
         'series': _clip(clean_text(row.get('series')), 200) or None,

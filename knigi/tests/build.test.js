@@ -20,7 +20,7 @@ function makeTmpDir(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
-test('build: собирает три страницы и архив, убирает временную папку', (t) => {
+test('build: собирает одну страницу и архив, убирает временную папку', (t) => {
   const dist = makeTmpDir('knigi-build-');
   t.after(() => fs.rmSync(dist, { recursive: true, force: true }));
 
@@ -67,7 +67,7 @@ test('build: повторная сборка даёт те же HTML (детер
   }
 });
 
-test('build: в архиве две автономные страницы и лицензии шрифтов', (t) => {
+test('build: в архиве одна автономная страница и лицензии шрифтов', (t) => {
   const dist = makeTmpDir('knigi-zip-');
   t.after(() => fs.rmSync(dist, { recursive: true, force: true }));
   const { zipPath } = build({ root: ROOT, dist, quiet: true });
@@ -75,14 +75,15 @@ test('build: в архиве две автономные страницы и л�
   // Читаем оглавление zip как текст: имена файлов лежат в заголовках без сжатия
   const listing = fs.readFileSync(zipPath).toString('latin1');
   for (const entry of [
-    'gory-knig/desktop.html',
-    'gory-knig/mobile.html',
+    'gory-knig/index.html',
     'gory-knig/licenses/LICENSE-Inter.txt',
     'gory-knig/licenses/LICENSE-Cormorant-Garamond.txt',
   ]) {
     assert.ok(listing.includes(entry), 'в архиве нет ' + entry);
   }
-  assert.ok(!listing.includes('gory-knig/index.html'), 'в архиве лишний index.html');
+  // Старые отдельные версии в архив больше не попадают
+  assert.ok(!listing.includes('gory-knig/desktop.html'), 'в архиве лишний desktop.html');
+  assert.ok(!listing.includes('gory-knig/mobile.html'), 'в архиве лишний mobile.html');
 });
 
 test('inlineAssets: встраивает CSS и JS, подменяет шрифты на base64', () => {

@@ -4,7 +4,7 @@
    элемент, облачко встаёт рядом, стрелка смотрит на элемент.
    Проверяем assets/js/shop.js: показ только при первом входе, листание
    шагов с переездом облачка, закрытие («Понятно», «Пропустить»,
-   затемнение, Escape), флаг в localStorage и разные цели у версий.
+   затемнение, Escape), флаг в localStorage и цели шагов единой версии.
    DOM заменён минимальным стабом (tests/helpers/dom.js).
    ============================================================ */
 
@@ -83,7 +83,7 @@ function createHintsEnv(options = {}) {
   return { env, hints, counter, title, text, dots, next, spot, bubble, arrow };
 }
 
-// Окружение мобильной версии: панель меню из бургера есть только на телефоне
+// Окружение витрины: панель меню из бургера есть в разметке единой страницы
 function createMobileEnv() {
   return createHintsEnv({
     nodes: {
@@ -196,23 +196,18 @@ test('подсказки: «Дальше» переводит облачко к 
   assert.match(spot.attrs.style, /top: 754px/, 'подсветка не переехала к нижнему меню');
 });
 
-test('подсказки: на мобильной пять шагов, на настольной четыре', () => {
-  // На телефоне есть бургер — отдельный шаг; на настольной его нет
-  const mobile = createMobileEnv();
-  clickNext(mobile.env, 4);
-  assert.strictEqual(mobile.counter.textContent, 'Шаг 5 из 5', 'на мобильной должно быть пять шагов');
-  assert.strictEqual(mobile.next.textContent, 'Понятно', 'последний шаг мобильной версии');
-
-  const desktop = createHintsEnv({ nodes: { '.book-card': [target(box(300, 40, 220, 320))] } });
-  clickNext(desktop.env, 3);
-  assert.strictEqual(desktop.counter.textContent, 'Шаг 4 из 4', 'на настольной должно быть четыре шага');
-  assert.strictEqual(desktop.next.textContent, 'Понятно', 'последний шаг настольной версии');
+test('подсказки: в единой версии пять шагов', () => {
+  // Разметка одна (адаптивная, на основе мобильной): бургер — отдельный шаг
+  const env = createMobileEnv();
+  clickNext(env.env, 4);
+  assert.strictEqual(env.counter.textContent, 'Шаг 5 из 5', 'должно быть пять шагов');
+  assert.strictEqual(env.next.textContent, 'Понятно', 'последний шаг единой версии');
 });
 
 test('подсказки: «Понятно» на последнем шаге закрывает окно и запоминает показ', () => {
   const { env, hints } = createHintsEnv();
 
-  clickNext(env, 4);
+  clickNext(env, 5);
 
   assert.ok(!hints.classList.contains('is-open'), 'окно не закрылось');
   assert.strictEqual(hints.attrs['aria-hidden'], 'true');
@@ -291,30 +286,6 @@ test('подсказки: если места нет ни сверху, ни с�
   assert.match(bubble.attrs.style, /left: 12px/, 'облачко уехало за левый край');
 });
 
-test('подсказки: на настольной версии другие цели и тексты', () => {
-  // Настольную версию определяем по отсутствию панели меню из бургера
-  const desktop = createHintsEnv({
-    nodes: {
-      '.book-card': [target(box(300, 40, 220, 320))],
-      '[data-search]': [target(box(20, 700, 200, 40))],
-      '.catalog__side': [target(box(300, 40, 240, 600))],
-      '.tools': [target(box(20, 980, 160, 40))],
-    },
-  });
-
-  clickNext(desktop.env, 2);
-  assert.strictEqual(desktop.title.textContent, 'Фильтры');
-  assert.ok(desktop.text.textContent.includes('колонке'), 'нет настольного текста про колонку фильтров');
-  // Подсветка на колонке фильтров: ширина 240 + 12 = 252
-  assert.match(desktop.spot.attrs.style, /width: 252px/, 'подсветка не на колонке фильтров');
-
-  clickNext(desktop.env, 1);
-  assert.strictEqual(desktop.title.textContent, 'Избранное и корзина');
-  // Подсветка на счётчиках в шапке: высота 40 + 12 = 52
-  assert.match(desktop.spot.attrs.style, /height: 52px/, 'подсветка не на счётчиках в шапке');
-});
-
-
 test('подсказки: при закрытии снимается обработчик ресайза', () => {
   // Обработчик подписывается при открытии окна и пересчитывает посадку,
   // пока окно открыто. После закрытия он не нужен и не должен висеть.
@@ -327,9 +298,8 @@ test('подсказки: при закрытии снимается обраб�
 });
 
 test('подсказки: если цели шага нет на странице, стрелка не висит в пустоте', () => {
-  // Пустой каталог: карточек книг ещё нет, а первый шаг настольной версии
-  // привязан именно к карточке. Подсветка и стрелка должны исчезнуть,
-  // а не остаться от прошлого шага.
+  // Первый шаг привязан к кнопке-бургеру, а её в этом окружении нет.
+  // Подсветка и стрелка должны исчезнуть, а не остаться от прошлого шага.
   const { env, hints, spot, arrow, bubble } = createHintsEnv({
     innerWidth: 1280,
     innerHeight: 800,

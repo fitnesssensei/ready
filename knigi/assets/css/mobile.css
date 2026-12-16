@@ -1,5 +1,9 @@
 /* ============================================================
-   ГОРЫ-КНИГ — мобильная версия
+   ГОРЫ-КНИГ — единая адаптивная витрина (мобильная раскладка)
+   Одна версия вместо двух: до 640px — две колонки, от 640px — сетка сама
+   набирает колонки (карточки остаются вертикальными), от 960px — компактные
+   карточки с обложкой по высоте экрана, боковые панели и центрированное
+   нижнее меню. Никаких отдельных desktop/mobile страниц.
    ============================================================ */
 
 .shell { padding: 0 16px; }
@@ -111,8 +115,10 @@ section[id], footer[id] { scroll-margin-top: 132px; }
    элементами колонки, поэтому цену можно поднять над названием через order */
 .book-card__foot { display: contents; }
 .book-card__price-box { order: 1; margin-bottom: 8px; }
-.book-card__title { order: 2; font-size: 1.12rem; line-height: 1.24; }
-.book-card__author { order: 3; margin-bottom: 10px; font-size: 1.12rem; letter-spacing: 0.05em; }
+/* Название крупнее автора (правка 2026-12-16): взгляд цепляется за книгу,
+   а не за фамилию; автор — меньшим кеглем и приглушённым цветом */
+.book-card__title { order: 2; font-size: 1.5rem; line-height: 1.2; }
+.book-card__author { order: 3; margin-bottom: 10px; font-size: 0.92rem; letter-spacing: 0.05em; }
 .book-card__tag { display: none; }
 .book-card__fav { top: 4px; right: 4px; width: 26px; height: 26px; }
 .book-card__fav svg { width: 13px; height: 13px; }
@@ -380,30 +386,16 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
   .shell { padding: 0 24px; }
   /* Возвращаем вертикальные отступы строки поиска после переопределения .shell */
   .header__search { padding: 10px 24px 12px; }
-  .grid { gap: 0 24px; }
+  /* Карточки книг остаются вертикальными на всех экранах — как на телефоне:
+     обложка сверху, под ней цена → название → автор → кнопка.
+     Сетка сама набирает колонки: ширина карточки держится около 170–220px
+     (на телефоне — две колонки, дальше больше), поэтому карточки
+     не разрастаются на планшете и мониторе */
+  .grid { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 0 20px; }
 
-  /* От 640px места хватает на горизонтальную карточку: обложка слева, текст справа */
-  .book-card {
-    display: grid;
-    grid-template-columns: 96px minmax(0, 1fr);
-    gap: 14px;
-    padding: 16px 0;
-  }
-  .book-card__media { margin-bottom: 0; }
-  .book-card .cover { aspect-ratio: 3 / 4; }
-  .book-card .book-photo { aspect-ratio: 3 / 4; }
-  /* Планшет: фото слева, текст справа */
+  /* Планшет: в подробной карточке (модальное окно) фото слева, текст справа */
   .book-detail { grid-template-columns: 200px minmax(0, 1fr); }
   .book-detail__media { height: 52vh; }
-  .book-card__body { gap: 4px; }
-  /* Возвращаем привычный порядок: автор, название, цена и кнопка в одной строке */
-  .book-card__foot { display: flex; flex-direction: row; flex-wrap: nowrap; gap: 8px; padding-top: 10px; }
-  .book-card__price-box { order: 0; margin-bottom: 0; }
-  .book-card__title { order: 0; font-size: 1.16rem; line-height: 1.2; }
-  .book-card__author { order: 0; margin-bottom: 0; font-size: 1.16rem; letter-spacing: 0.06em; }
-  .book-card__fav { top: 3px; right: 3px; }
-  .price { font-size: 1.15rem; }
-  .add-btn { order: 0; margin-top: 0; width: auto; justify-content: flex-start; padding: 6px 9px; font-size: 11.5px; }
 }
 
 /* ---------- Подсказки при первом входе ---------- */
@@ -414,4 +406,101 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
 .hints__title { font-size: 1.15rem; }
 .hints__text { font-size: 0.95rem; }
 .hints__actions .btn { min-height: 44px; }
+
+/* ---------- Широкие экраны: та же раскладка подстраивается сама ---------- */
+
+/* От 960px (ноутбук, монитор) — та же мобильная разметка, но:
+   компактные карточки в несколько колонок, боковые панели вместо
+   полноэкранных шторок, нижнее меню по центру и модальное окно по центру. */
+@media (min-width: 960px) {
+  /* Поля как у .shell в base.css: контент не липнет к краям монитора */
+  .shell { padding: 0 32px; }
+  .header__search { padding: 10px 32px 12px; }
+
+  .hero { padding-block: 44px 32px; gap: 16px; }
+  .hero .h1 { font-size: clamp(2.4rem, 4.6vw, 3.5rem); }
+  .hero__text { max-width: 62ch; font-size: 15px; }
+
+  /* Каталог: карточки те же вертикальные, но компактнее — сетка набирает
+     колонки сама (на 1140px их пять), а обложка ограничена высотой экрана:
+     в кадр помещаются две карточки (правка 2026-12-16) */
+  .book-card { padding: 12px 0 14px; }
+  .book-card .cover,
+  .book-card .book-photo { aspect-ratio: auto; height: 22vh; }
+  .book-card__title { font-size: 1.25rem; }
+  .book-card__author { font-size: 0.86rem; }
+  .price { font-size: 1.18rem; }
+
+  /* Панели — колонка справа, а не растянутая на весь монитор шторка */
+  .drawer,
+  .drawer--menu,
+  .drawer[data-panel="cart"],
+  .drawer[data-panel="favorites"],
+  .drawer[data-panel="profile"] {
+    top: 0;
+    bottom: 0;
+    left: auto;
+    right: 0;
+    width: min(480px, 100%);
+    height: 100%;
+    max-height: none;
+    border-radius: 0;
+  }
+
+  /* Закрытая боковая панель ждёт за правым краем экрана */
+  .drawer { transform: translateX(101%); }
+  .drawer.is-open { transform: none; }
+  .drawer--menu { transform: translateX(101%); }
+  .drawer--menu.is-open { transform: none; }
+
+  /* Панель выше затемнения и нижнего меню: пока она открыта, бар под оверлеем,
+     поэтому кнопки внизу панели больше не нужно поднимать над баром */
+  .drawer[data-panel="cart"] .drawer__foot,
+  .drawer[data-panel="favorites"] .drawer__foot { padding-bottom: 16px; }
+  .drawer[data-panel="profile"] .drawer__body { padding-bottom: 18px; }
+  .drawer--menu .drawer__body { padding-bottom: 18px; }
+
+  /* Нижнее меню — компактная полоса по центру. z-index ниже оверлея (60):
+     открытая панель затемняет и накрывает его, как обычно на широком экране */
+  .tabbar {
+    left: 50%;
+    right: auto;
+    width: min(640px, 100%);
+    transform: translateX(-50%);
+    z-index: 55;
+    border-left: 1px solid var(--line);
+    border-right: 1px solid var(--line);
+    border-radius: 10px 10px 0 0;
+  }
+
+  /* Модальное окно — по центру экрана, а не нижняя шторка */
+  .modal { padding: 24px; align-items: center; }
+  .modal__panel {
+    width: min(880px, 100%);
+    max-height: min(88vh, 780px);
+    padding: 32px;
+    border-radius: var(--radius);
+  }
+  .book-detail { grid-template-columns: minmax(0, 320px) minmax(0, 1fr); gap: 32px; }
+  .book-detail__media { height: 56vh; }
+
+  /* Плашка про куки — одной строкой: текст слева, кнопки справа */
+  .cookies { padding: 12px 0 14px; }
+  .cookies__text { flex: 1 1 320px; font-size: 12.5px; }
+  .cookies__actions { width: auto; margin-left: auto; }
+  .cookies__actions .btn { flex: 0 0 auto; min-height: 40px; }
+
+  /* О магазине, подписка и подвал — в две колонки, строки не растягиваются */
+  .about { grid-template-columns: 280px minmax(0, 1fr); gap: 20px 32px; padding-block: 44px; }
+  .about__text { max-width: 62ch; }
+  .subscribe {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 420px);
+    align-items: center;
+    gap: 32px;
+    padding-block: 36px;
+  }
+  .footer { grid-template-columns: minmax(0, 1fr) auto; gap: 12px 32px; padding-block: 32px 28px; }
+  .footer__links { justify-content: flex-end; }
+  .footer__note { grid-column: 1 / -1; }
+}
 
