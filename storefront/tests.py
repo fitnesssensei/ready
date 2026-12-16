@@ -8,10 +8,14 @@
 """
 
 import json
+import os
+import shutil
+import tempfile
+from pathlib import Path
 
 from django.conf import settings
 from django.core.cache import cache
-from django.test import Client, TestCase
+from django.test import Client, TestCase, override_settings
 
 from admin_panel import constants
 from admin_panel.models import Book, Order, Subscription
@@ -174,10 +178,12 @@ class CatalogApiTests(TestCase):
         self.assertEqual([row['id'] for row in desc], [pricey.pk, cheap.pk])
         self.assertEqual([row['id'] for row in by_year], [cheap.pk, pricey.pk])
 
-    def test_single_page_costs_two_queries(self):
+    def test_single_page_queries(self):
         for index in range(3):
             make_book(title='Книга ' + str(index))
-        with self.assertNumQueries(2):  # COUNT + выборка страницы
+        with self.assertNumQueries(3):  # отпечаток каталога + COUNT + выборка страницы
+            self.client.get('/api/books/')
+        with self.assertNumQueries(1):  # только отпечаток: каталог из кэша
             self.client.get('/api/books/')
 
     def test_book_detail_and_404(self):
@@ -203,6 +209,157 @@ class CatalogApiTests(TestCase):
         conditions = self.client.get('/api/conditions/').json()
         self.assertEqual({row['code']: row['count'] for row in conditions}, {'good': 2, 'excellent': 1})
 
+
+
+class CatalogCacheTests(TestCase):
+    """Слой 2: готовые ответы каталога в django.core.cache + ETag/304.
+
+    Ключ привязан к отпечатку каталога (число видимых книг + max(updated_at)):
+    правка книги сразу даёт новый ключ, а массовые update() ждут TTL.
+    """
+
+    def setUp(self):
+        cache.clear()
+
+    def test_second_request_comes_from_cache(self):
+        make_book()
+        first = self.client.get('/api/books/').json()
+
+        with self.assertNumQueries(1):  # только отпечаток, книги не выбираем
+            second = self.client.get('/api/books/').json()
+
+        self.assertEqual(first, second)
+
+    def test_admin_edit_invalidates_cache(self):
+        book = make_book(price=1000)
+        self.assertEqual(self.client.get('/api/books/').json()['results'][0]['price'], 1000)
+
+        book.price = 2000
+        book.save()
+
+        self.assertEqual(
+            self.client.get('/api/books/').json()['results'][0]['price'],
+            2000,
+            'после правки в админке витрина отдала старую цену',
+        )
+
+    def test_order_stock_change_invalidates_cache(self):
+        book = make_book(stock=1)
+        self.assertEqual(self.client.get('/api/books/').json()['count'], 1)
+
+        self.client.post(
+            '/api/orders/',
+            data=json.dumps({
+                'name': 'Анна', 'phone': '+79000000000',
+                'items': [{'id': book.pk, 'qty': 1}],
+            }),
+            content_type='application/json',
+        )
+
+        self.assertEqual(self.client.get('/api/books/').json()['count'], 0,
+                         'книга с нулевым остатком осталась в кэше каталога')
+
+    def test_filters_do_not_share_cache(self):
+        make_book(title='Поэма', genre='poetry')
+        make_book(title='Роман', genre='classic')
+
+        poetry = self.client.get('/api/books/?category=poetry').json()
+        classic = self.client.get('/api/books/?category=classic').json()
+
+        self.assertEqual([row['title'] for row in poetry['results']], ['Поэма'])
+        self.assertEqual([row['title'] for row in classic['results']], ['Роман'])
+
+    def test_bulk_update_waits_for_ttl_backstop(self):
+        """queryset.update() не двигает auto_now — это описано в докстроке."""
+        book = make_book(price=1000)
+        self.assertEqual(self.client.get('/api/books/').json()['results'][0]['price'], 1000)
+
+        Book.objects.filter(pk=book.pk).update(price=3000)
+
+        self.assertEqual(self.client.get('/api/books/').json()['results'][0]['price'], 1000,
+                         'отпечаток не изменился — кэш обязан отдать старое значение')
+        cache.clear()  # TTL — предохранитель: до него живёт старое значение
+        self.assertEqual(self.client.get('/api/books/').json()['results'][0]['price'], 3000)
+
+    def test_etag_gives_304(self):
+        make_book()
+        first = self.client.get('/api/books/')
+        etag = first['ETag']
+        self.assertTrue(etag, 'у каталога нет ETag')
+
+        repeat = self.client.get('/api/books/', HTTP_IF_NONE_MATCH=etag)
+
+        self.assertEqual(repeat.status_code, 304)
+        self.assertEqual(repeat.content, b'', 'у 304 не должно быть тела')
+
+    def test_etag_changes_after_edit(self):
+        book = make_book()
+        first = self.client.get('/api/books/')
+        etag = first['ETag']
+
+        book.price = 777
+        book.save()
+
+        changed = self.client.get('/api/books/', HTTP_IF_NONE_MATCH=etag)
+
+        self.assertEqual(changed.status_code, 200, 'книгу изменили, а сервер ответил 304')
+        self.assertNotEqual(changed['ETag'], etag)
+
+    def test_book_detail_is_cached_and_conditional(self):
+        book = make_book()
+        url = '/api/books/' + str(book.pk) + '/'
+
+        first = self.client.get(url)
+        self.assertEqual(first.status_code, 200)
+        etag = first['ETag']
+
+        with self.assertNumQueries(1):  # только отпечаток каталога
+            second = self.client.get(url)
+        self.assertEqual(first.json(), second.json())
+
+        self.assertEqual(self.client.get(url, HTTP_IF_NONE_MATCH=etag).status_code, 304)
+
+    def test_missing_book_is_not_cached(self):
+        make_book()
+        self.assertEqual(self.client.get('/api/books/999999/').status_code, 404)
+        self.assertEqual(self.client.get('/api/books/999999/').status_code, 404)
+
+    def test_missing_book_with_star_etag_is_still_404(self):
+        """If-None-Match: * значит «если существует», а книги нет — отдаём 404."""
+        make_book()
+        response = self.client.get('/api/books/999999/', HTTP_IF_NONE_MATCH='*')
+        self.assertEqual(response.status_code, 404, 'несуществующая книга отдала 304')
+
+    def test_multiple_and_weak_etags_are_understood(self):
+        make_book()
+        etag = self.client.get('/api/books/')['ETag']
+        self.assertTrue(etag.startswith('W/'), 'ETag должен быть слабым: ответ сжимается')
+
+        listed = self.client.get('/api/books/', HTTP_IF_NONE_MATCH='"чужой-тег", ' + etag)
+        self.assertEqual(listed.status_code, 304, 'список ETag не разобран')
+
+        weak = self.client.get('/api/books/', HTTP_IF_NONE_MATCH=etag.replace('W/', ''))
+        self.assertEqual(weak.status_code, 304, 'weak-сравнение ETag не работает')
+
+    def test_read_answers_are_revalidated_not_stored_forever(self):
+        make_book()
+        response = self.client.get('/api/books/')
+
+        control = response['Cache-Control']
+        self.assertIn('no-cache', control, 'без no-cache браузер не переспросит сервер')
+        self.assertIn('public', control)
+
+    def test_categories_follow_catalog_changes(self):
+        make_book(genre='classic')
+        self.assertEqual(self.client.get('/api/categories/').json()[0]['count'], 1)
+
+        make_book(title='Вторая', genre='classic')
+
+        self.assertEqual(
+            self.client.get('/api/categories/').json()[0]['count'],
+            2,
+            'справочник жанров залип на старом количестве',
+        )
 
 
 class OrderApiTests(TestCase):
@@ -372,4 +529,54 @@ class ShowcasePageTests(TestCase):
 
     def test_unknown_page_is_404(self):
         self.assertEqual(self.client.get('/unknown.html').status_code, 404)
+
+    def test_pages_return_etag_and_answer_304(self):
+        """Слой 1: повторный заход — пустой 304 вместо 480 КБ."""
+        for page in ('/index.html', '/desktop.html', '/mobile.html'):
+            first = self.client.get(page)
+            etag = first['ETag']
+            self.assertTrue(etag, page + ': нет ETag')
+            self.assertTrue(first['Last-Modified'], page + ': нет Last-Modified')
+
+            repeat = self.client.get(page, HTTP_IF_NONE_MATCH=etag)
+            self.assertEqual(repeat.status_code, 304, page)
+            self.assertEqual(repeat.content, b'', page + ': у 304 есть тело')
+
+            # If-Modified-Since: ресурс не менялся с указанной даты (берём будущее)
+            future = self.client.get(page, HTTP_IF_MODIFIED_SINCE='Sat, 01 Jan 2050 00:00:00 GMT')
+            self.assertEqual(future.status_code, 304, page + ': If-Modified-Since не сработал')
+
+    def test_changed_page_gets_new_etag(self):
+        """Пересборка dist меняет mtime — браузер обязан забрать новую страницу."""
+        source = Path(settings.SHOWCASE_DIST_DIR)
+        with tempfile.TemporaryDirectory() as tmp:
+            dist = Path(tmp)
+            for name in ('index.html', 'desktop.html', 'mobile.html'):
+                shutil.copy(source / name, dist / name)
+
+            with override_settings(SHOWCASE_DIST_DIR=str(dist)):
+                etag = self.client.get('/mobile.html')['ETag']
+                page = dist / 'mobile.html'
+                os.utime(page, (page.stat().st_atime, page.stat().st_mtime + 5))
+
+                changed = self.client.get('/mobile.html', HTTP_IF_NONE_MATCH=etag)
+
+            self.assertEqual(changed.status_code, 200)
+            self.assertNotEqual(changed['ETag'], etag)
+
+    def test_pages_are_compressed(self):
+        response = self.client.get('/desktop.html', HTTP_ACCEPT_ENCODING='gzip')
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('gzip', response.get('Content-Encoding', ''), 'страница ушла без сжатия')
+
+    def test_admin_is_not_compressed(self):
+        """В админке CSRF-токены: сжимать такие ответы — лишний риск BREACH."""
+        response = self.client.get('/admin/login/', HTTP_ACCEPT_ENCODING='gzip')
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.get('Content-Encoding'), 'админка ушла со сжатием')
+
+    def test_pages_cache_control_is_public(self):
+        control = self.client.get('/desktop.html')['Cache-Control']
+        self.assertIn('public', control, 'страницы витрины должны быть общими для всех')
+        self.assertIn('max-age=', control)
 

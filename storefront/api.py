@@ -12,8 +12,16 @@ JSON API витрины «Горы книг» (без DRF — только ``Jso
 
 Правила из плана (§7): публично только чтение, ``page_size`` ≤ 60, никаких
 ``SELECT *`` (``only()``), ошибки одним форматом ``{"error", "detail"}``.
+
+Кэширование чтения (слой 2): готовые ответы каталога лежат в ``django.core.cache``
+под ключом с отпечатком каталога — число видимых книг + ``max(updated_at)``.
+Правка книги в админке или заказ (списание остатка) сдвигают ``updated_at``,
+и старые ключи перестают читаться; массовые ``queryset.update()`` проходят мимо
+``auto_now``, для них есть предохранитель ``STOREFRONT_CATALOG_CACHE_TTL``.
+У каждого ответа есть ETag: повторный запрос с ``If-None-Match`` получает 304.
 """
 
+import hashlib
 import json
 import logging
 import re
@@ -23,8 +31,9 @@ from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.db import transaction
-from django.db.models import Count, Q
+from django.db.models import Count, Max, Q
 from django.http import JsonResponse
+from django.utils.cache import get_conditional_response, patch_cache_control
 from django.views.decorators.http import require_GET, require_POST
 
 from admin_panel import constants
@@ -37,6 +46,8 @@ logger = logging.getLogger(__name__)
 DEFAULT_PAGE_SIZE = getattr(settings, 'STOREFRONT_PAGE_SIZE', 24)
 MAX_PAGE_SIZE = getattr(settings, 'STOREFRONT_MAX_PAGE_SIZE', 60)
 CACHE_TTL = getattr(settings, 'STOREFRONT_CACHE_TTL', 300)
+# Кэш каталога короче справочников: данные меняются заказами (остатки).
+CATALOG_CACHE_TTL = getattr(settings, 'STOREFRONT_CATALOG_CACHE_TTL', 120)
 ORDER_RATE_LIMIT = getattr(settings, 'STOREFRONT_ORDER_RATE_LIMIT', 5)
 RATE_WINDOW = 60
 RARE_YEAR_MAX = 1955
@@ -128,11 +139,97 @@ def _phone_digits(value):
 
 
 # ──────────────────────────────────────────────
+# Кэш каталога и условные ответы (ETag / 304)
+# ──────────────────────────────────────────────
+
+def _catalog_fingerprint():
+    """Отпечаток каталога: сколько книг видно и когда последний раз меняли.
+
+    Входит в ключ кэша, поэтому сохранение книги в админке или заказ со
+    списанием остатка (там ``save(update_fields=[..., 'updated_at'])``) сразу
+    дают новый ключ, а старые записи просто истекают по TTL.
+    Один дешёвый агрегат на запрос — плата за то, что кэш не «залипает».
+    """
+    row = (
+        Book.objects
+        .filter(is_published=True, stock__gt=0, price__gt=0)
+        .aggregate(updated=Max('updated_at'), total=Count('id'))
+    )
+    stamp = row['updated'].isoformat() if row['updated'] else 'empty'
+    return str(row['total']) + ':' + stamp
+
+
+def _request_digest(request):
+    """Короткий хэш query-строки: разные фильтры — разные ключи кэша."""
+    raw = request.META.get('QUERY_STRING', '')
+    return hashlib.sha1(raw.encode('utf-8')).hexdigest()[:16]
+
+
+def _response_etag(*parts):
+    """Слабый ETag: представление зависит от gzip (GZipMiddleware)."""
+    digest = hashlib.sha1('|'.join(parts).encode('utf-8')).hexdigest()[:20]
+    return 'W/"' + digest + '"'
+
+
+def _cache_get(cache_key):
+    """Чтение кэша: сбой бэкенда не должен ронять витрину (как и запись)."""
+    try:
+        return cache.get(cache_key)
+    except Exception:  # noqa: BLE001 — любой сбой кэша = просто промах
+        logger.warning('кэш каталога: ошибка чтения ключа %s', cache_key, exc_info=True)
+        return None
+
+
+def _cache_set(cache_key, payload, ttl):
+    try:
+        cache.set(cache_key, payload, ttl)
+    except Exception:  # noqa: BLE001 — без кэша витрина работает, лишь медленнее
+        logger.warning('кэш каталога: ошибка записи ключа %s', cache_key, exc_info=True)
+
+
+def _cached_json(request, cache_key, etag, builder, ttl=None):
+    """JSON из кэша с ETag; ``None`` — если данных нет (вызывающий отдаст 404).
+
+    Сначала достаём данные (или собираем), и только потом сравниваем ETag:
+    иначе ``If-None-Match: *`` вернул бы 304 на несуществующую книгу.
+    ``Cache-Control: public, no-cache`` — браузер обязан переспросить, но при
+    совпадении ETag получает пустой 304 вместо тела ответа.
+    """
+    payload = _cache_get(cache_key)
+    if payload is None:
+        payload = builder()
+        if payload is not None:
+            _cache_set(cache_key, payload, CATALOG_CACHE_TTL if ttl is None else ttl)
+    if payload is None:
+        return None
+
+    # Сравнение по RFC 9110: слабый ETag, список тегов и «*» — силами Django
+    response = get_conditional_response(request, etag=etag)
+    if response is None:
+        response = JsonResponse(payload, safe=False)
+    response['ETag'] = etag
+    patch_cache_control(response, public=True, no_cache=True)
+    return response
+
+
+# ──────────────────────────────────────────────
 # Чтение каталога
 # ──────────────────────────────────────────────
 
 @require_GET
 def books(request):
+    fingerprint = _catalog_fingerprint()
+    digest = _request_digest(request)
+    return _cached_json(
+        request,
+        cache_key='storefront:books:' + fingerprint + ':' + digest,
+        etag=_response_etag(fingerprint, 'books', digest),
+        builder=lambda: _catalog_payload(request),
+    )
+
+
+def _catalog_payload(request):
+    """Собирает ответ каталога: фильтры, сортировка, пагинация."""
     queryset = visible_books()
 
     genre = (request.GET.get('category') or request.GET.get('genre') or '').strip()
@@ -176,61 +273,82 @@ def books(request):
     offset = (page - 1) * page_size
     chunk = queryset.only(*CARD_FIELDS)[offset:offset + page_size]
 
-    return JsonResponse({
+    return {
         'count': total,
         'page': page,
         'pages': pages,
         'page_size': page_size,
         'results': [book_to_dict(book) for book in chunk],
-    })
+    }
 
 
 @require_GET
 def book_detail(request, pk):
-    book = visible_books().only(*CARD_FIELDS).filter(pk=pk).first()
-    if book is None:
+    fingerprint = _catalog_fingerprint()
+    response = _cached_json(
+        request,
+        cache_key='storefront:book:' + fingerprint + ':' + str(pk),
+        etag=_response_etag(fingerprint, 'book', str(pk)),
+        builder=lambda: _book_payload(pk),
+    )
+    if response is None:
         return error('not_found', 'Книга не найдена или снята с витрины.', status=404)
-    return JsonResponse(book_to_dict(book, detailed=True))
+    return response
+
+
+def _book_payload(pk):
+    book = visible_books().only(*CARD_FIELDS).filter(pk=pk).first()
+    return book_to_dict(book, detailed=True) if book is not None else None
 
 
 @require_GET
 def categories(request):
     """Жанры, которые реально есть на витрине, с количеством книг."""
-    cache_key = 'storefront:categories'
-    cached = cache.get(cache_key)
-    if cached is not None:
-        return JsonResponse(cached, safe=False)
+    fingerprint = _catalog_fingerprint()
+    return _cached_json(
+        request,
+        cache_key='storefront:categories:' + fingerprint,
+        etag=_response_etag(fingerprint, 'categories'),
+        builder=_categories_payload,
+        ttl=CACHE_TTL,
+    )
 
+
+def _categories_payload():
     rows = (
         visible_books()
         .values('genre')
         .annotate(count=Count('id'))
         .order_by('-count', 'genre')
     )
-    data = [
+    return [
         {'code': row['genre'], 'label': GENRE_LABELS.get(row['genre'], row['genre']), 'count': row['count']}
         for row in rows
         if row['genre']
     ]
-    cache.set(cache_key, data, CACHE_TTL)
-    return JsonResponse(data, safe=False)
 
 
 @require_GET
 def conditions(request):
     """Варианты сохранности, которые реально есть на витрине."""
-    cache_key = 'storefront:conditions'
-    cached = cache.get(cache_key)
-    if cached is not None:
-        return JsonResponse(cached, safe=False)
+    fingerprint = _catalog_fingerprint()
+    return _cached_json(
+        request,
+        cache_key='storefront:conditions:' + fingerprint,
+        etag=_response_etag(fingerprint, 'conditions'),
+        builder=_conditions_payload,
+        ttl=CACHE_TTL,
+    )
 
+
+def _conditions_payload():
     rows = (
         visible_books()
         .values('condition')
         .annotate(count=Count('id'))
         .order_by('-count', 'condition')
     )
-    data = [
+    return [
         {
             'code': row['condition'],
             'label': CONDITION_LABELS.get(row['condition'], row['condition']),
@@ -239,8 +357,6 @@ def conditions(request):
         for row in rows
         if row['condition']
     ]
-    cache.set(cache_key, data, CACHE_TTL)
-    return JsonResponse(data, safe=False)
 
 
 # ──────────────────────────────────────────────

@@ -14,7 +14,7 @@ const CART_KEY = 'gory-knig:cart:v1';
 
 // Подставной слой API: записывает вызовы и отдаёт заранее заданные ответы
 function makeApi(options = {}) {
-  const calls = { books: [], filters: 0, orders: [] };
+  const calls = { books: [], filters: 0, orders: [], cacheCleared: 0 };
   const books = options.books || [
     {
       id: '101', title: 'Книга из БД', author: 'Автор', price: 42000, oldPrice: 0,
@@ -24,6 +24,9 @@ function makeApi(options = {}) {
 
   return {
     calls,
+    clearCache() {
+      calls.cacheCleared += 1;
+    },
     loadBooks(state, page, pageSize) {
       calls.books.push({ state: Object.assign({}, state), page, pageSize });
       if (options.rejectBooks) return Promise.reject(new Error('нет связи'));
@@ -155,6 +158,10 @@ test('API-режим: заказ уходит на сервер, номер бе
   assert.strictEqual(JSON.stringify(api.calls.orders[0].items), JSON.stringify([{ id: 101, qty: 1 }]));
   assert.strictEqual(api.calls.orders[0].phone, '+7 999 123-45-67');
 
+  // Заказ списал остатки: клиентский кэш сброшен, каталог запрошен заново
+  assert.strictEqual(api.calls.cacheCleared, 1, 'кэш каталога не сброшен после заказа');
+  assert.strictEqual(api.calls.books.length, 2, 'каталог не перезапрошен после заказа');
+
   assert.strictEqual(env.storage.get(CART_KEY), JSON.stringify([]), 'корзина не очищена');
   assert.ok(
     env.nodes['[data-cart-body]'][0].innerHTML.includes('GK-000042'),
@@ -199,5 +206,80 @@ test('API недоступен: витрина остаётся пустой, в
     env.nodes['[data-catalog-status]'][0].textContent.includes('недоступен'),
     'нет плашки о недоступности каталога'
   );
+});
+
+
+test('API-режим: перед оформлением заказа каталог обновляется', async () => {
+  const api = makeApi();
+  const env = createApiEnv(api);
+  await flush();
+  assert.strictEqual(api.calls.books.length, 1);
+
+  env.click(clickTarget('[data-checkout]', {}));
+  await flush();
+
+  assert.strictEqual(api.calls.books.length, 2, 'цены не перезапрошены перед оформлением');
+  assert.strictEqual(api.calls.books[1].page, 1, 'обновление должно начинаться с первой страницы');
+});
+
+test('API-режим: кэш показан сразу, свежие данные догоняют его', async () => {
+  const cachedBook = {
+    id: '55', title: 'Книга из кэша', author: 'Автор', price: 1000, oldPrice: 0,
+    category: 'Поэзия', genreCode: 'poetry', year: 1900, condition: 'Отличная', rare: false,
+  };
+  const freshBook = Object.assign({}, cachedBook, { title: 'Книга из сети', price: 2000 });
+
+  const api = makeApi({ books: [cachedBook] });
+  let update = null;
+  api.loadBooks = function (state, page, pageSize, onUpdate) {
+    api.calls.books.push({ state: Object.assign({}, state), page, pageSize });
+    update = onUpdate;
+    return Promise.resolve({ books: [cachedBook], count: 1, page: 1, pages: 1, cached: true });
+  };
+
+  const env = createApiEnv(api);
+  await flush();
+
+  assert.ok(
+    env.nodes['[data-catalog]'][0].innerHTML.includes('Книга из кэша'),
+    'кэш не отрисован до ответа сети'
+  );
+  assert.strictEqual(typeof update, 'function', 'shop.js не передал onUpdate в loadBooks');
+
+  update({ books: [freshBook], count: 1, page: 1, pages: 1 });
+  const html = env.nodes['[data-catalog]'][0].innerHTML;
+
+  assert.ok(html.includes('Книга из сети'), 'свежие данные не заменили кэш');
+  assert.ok(!html.includes('Книга из кэша'), 'после обновления осталась старая карточка');
+});
+
+test('API-режим: устаревший ответ не затирает свежий каталог', async () => {
+  const api = makeApi();
+  const pending = [];
+  api.loadBooks = function (state, page, pageSize) {
+    api.calls.books.push({ state: Object.assign({}, state), page, pageSize });
+    return new Promise((resolve) => pending.push(resolve));
+  };
+
+  const env = createApiEnv(api);
+  await flush();  // первый запрос — из init()
+  pending[0]({ books: [{ id: '1', title: 'Стартовый каталог', price: 100 }], count: 1, page: 1, pages: 1 });
+  await flush();
+
+  env.click(clickTarget('[data-category]', { category: 'poetry' }));
+  await flush();
+  env.click(clickTarget('[data-category]', { category: 'classic' }));
+  await flush();
+  assert.strictEqual(pending.length, 3, 'запросы на смену фильтра не ушли');
+
+  // Новый запрос отвечает первым, старый — следом: старый не должен рисоваться
+  pending[2]({ books: [{ id: '3', title: 'Свежий ответ', price: 300 }], count: 1, page: 1, pages: 1 });
+  await flush();
+  pending[1]({ books: [{ id: '2', title: 'Устаревший ответ', price: 200 }], count: 1, page: 1, pages: 1 });
+  await flush();
+
+  const html = env.nodes['[data-catalog]'][0].innerHTML;
+  assert.ok(html.includes('Свежий ответ'), 'свежий ответ не отрисован');
+  assert.ok(!html.includes('Устаревший ответ'), 'устаревший ответ заменил каталог');
 });
 

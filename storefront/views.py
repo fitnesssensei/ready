@@ -4,13 +4,19 @@
 Страницы лежат в ``knigi/dist`` (собранные автономные HTML: CSS, JS и шрифты
 встроены внутрь). На проде их отдаёт nginx (``deploy/nginx-ready.conf.example``),
 а этот view нужен для локальной разработки и как запасной путь.
+
+Кэширование (слой 1): ответ получает ``ETag`` (время правки + размер файла)
+и ``Last-Modified``, поэтому повторный заход отдаёт пустой 304 вместо 480 КБ.
+После пересборки ``dist`` меняется ``mtime`` — ETag другой, браузер забирает
+свежую страницу даже при ``SHOWCASE_MAX_AGE > 0``.
 """
 
 from pathlib import Path
 
 from django.conf import settings
 from django.http import FileResponse, Http404, HttpResponse
-from django.utils.cache import patch_cache_control
+from django.utils.cache import get_conditional_response, patch_cache_control
+from django.utils.http import http_date
 from django.views.decorators.csrf import ensure_csrf_cookie
 
 PAGES = ('index.html', 'desktop.html', 'mobile.html')
@@ -18,6 +24,11 @@ PAGES = ('index.html', 'desktop.html', 'mobile.html')
 
 def _dist_dir():
     return Path(getattr(settings, 'SHOWCASE_DIST_DIR', Path(settings.BASE_DIR) / 'knigi' / 'dist'))
+
+
+def _page_etag(stat):
+    """Слабый ETag: gzip меняет байты, но не содержимое страницы."""
+    return 'W/"%x-%x"' % (stat.st_mtime_ns, stat.st_size)
 
 
 @ensure_csrf_cookie
@@ -31,9 +42,21 @@ def showcase(request, page='index.html'):
             'Витрина не собрана: нет файла ' + str(path) + '. Запустите `node scripts/build-site.js` в knigi/.'
         )
 
-    response = FileResponse(path.open('rb'), content_type='text/html; charset=utf-8')
+    stat = path.stat()
+    etag = _page_etag(stat)
+    # Django сравнивает с If-Modified-Since как с таймстампом (секунды)
+    last_modified = int(stat.st_mtime)
+
+    response = get_conditional_response(request, etag=etag, last_modified=last_modified)
+    if response is None:
+        response = FileResponse(path.open('rb'), content_type='text/html; charset=utf-8')
+    response['ETag'] = etag
+    response['Last-Modified'] = http_date(stat.st_mtime)
+
     max_age = getattr(settings, 'SHOWCASE_MAX_AGE', 0)
-    patch_cache_control(response, public=max_age > 0, max_age=max_age)
+    # public: страницы витрины одинаковы для всех; 0 — каждый раз переспросить
+    # сервер, но при совпадении ETag браузер получает 304 без тела.
+    patch_cache_control(response, public=True, max_age=max_age)
     return response
 
 
