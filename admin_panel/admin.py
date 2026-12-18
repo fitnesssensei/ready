@@ -7,7 +7,8 @@ from django.contrib import admin, messages
 from django.core.cache import cache
 from django.core.files.storage import default_storage
 from django.db import transaction
-from django.db.models import Count, Q
+from django.db.models import BigIntegerField, Case, Count, F, Q, Value, When
+from django.db.models.functions import Cast
 from django.http import JsonResponse
 from django.shortcuts import redirect
 from django.urls import path, reverse
@@ -1111,7 +1112,24 @@ class OzonBookAdmin(BaseBookAdmin):
     """Раздел «Книги из Ozon»: только книги с source='ozon'."""
 
     def get_queryset(self, request):
-        return super().get_queryset(request).filter(source=Book.SOURCE_OZON)
+        qs = super().get_queryset(request).filter(source=Book.SOURCE_OZON)
+        # Артикул хранится строкой, поэтому числовые артикулы сортируем как
+        # числа (11397 > 9999), а не посимвольно; нечисловые ('q0023' и т.п.)
+        # получают NULL и уходят в конец списка. Cast безопасен: он стоит
+        # только в ветке WHEN, куда попадают лишь строки из цифр.
+        return qs.annotate(
+            sku_num=Case(
+                When(sku__regex=r'^[0-9]{1,18}$', then=Cast('sku', BigIntegerField())),
+                default=Value(None),
+                output_field=BigIntegerField(),
+            ),
+        )
+
+    def get_ordering(self, request):
+        # Порядок по умолчанию — артикул по убыванию (большие номера сверху);
+        # нечисловые артикулы — в конце по убыванию текста. '-pk' — чтобы
+        # порядок был полностью определён.
+        return [F('sku_num').desc(nulls_last=True), '-sku', '-pk']
 
     def _set_source(self, obj):
         obj.source = Book.SOURCE_OZON

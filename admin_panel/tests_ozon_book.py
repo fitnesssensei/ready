@@ -48,6 +48,18 @@ class OzonBookAdminTests(TestCase):
 
         self.assertTrue(initial.get('is_published'))
 
+    def test_changelist_sorted_by_sku_desc(self):
+        """По умолчанию — артикул по убыванию, числа как числа, q* в конце."""
+        for sku in ('9999', '11397', '8008', 'q0023', 'q0025'):
+            Book.objects.create(sku=sku, title=f'Книга {sku}', source=Book.SOURCE_OZON)
+        self.client.login(username='root', password='secret12345')
+
+        response = self.client.get('/admin/admin_panel/ozonbook/')
+
+        self.assertEqual(response.status_code, 200)
+        skus = [book.sku for book in response.context['cl'].result_list]
+        self.assertEqual(skus, ['11397', '9999', '8008', 'q0025', 'q0023'])
+
     def test_ozon_section_is_proxy_over_same_table(self):
         """Раздел — прокси: данные общие, админка и права свои."""
         self.assertTrue(OzonBook._meta.proxy)
