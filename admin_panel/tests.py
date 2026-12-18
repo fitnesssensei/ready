@@ -9,6 +9,10 @@
 Тесты написаны на SimpleTestCase: база данных не нужна — кэш фильтра готовится
 вручную, а SQL компилируется без выполнения. Поэтому тестовый раннер не
 поднимает PostgreSQL и ничего не создаёт в реальной БД.
+
+Отдельный класс ManualBookFormLayoutTests проверяет форму «Каталог — админка»:
+флаг витрины (is_published) стоит последним полем под «Фотографиями» и подписан
+«ДОБАВИТЬ НА ВИТРИНУ» (в «Базе книг» — без изменений).
 """
 
 from unittest.mock import patch
@@ -124,6 +128,58 @@ class BookAdminFilterConfigTests(SimpleTestCase):
         for model in (EksmoBook, ManualBook):
             columns = list(self._model_admin(model).get_list_display(None))
             self.assertEqual(columns.count('pages'), 1, f'{model.__name__}: pages')
+
+
+class ManualBookFormLayoutTests(SimpleTestCase):
+    """Форма «Каталог — админка»: флаг витрины — внизу и подписан крупно."""
+
+    def setUp(self):
+        # request нужен только для сигнатуры get_fieldsets/formfield_for_dbfield
+        self.request = RequestFactory().get('/admin/admin_panel/manualbook/add/')
+
+    def _model_admin(self, model):
+        return django_admin.site.get_model_admin(model)
+
+    def _main_fields(self, model):
+        """Поля первого fieldset'а формы — «Основная информация»."""
+        fieldsets = self._model_admin(model).get_fieldsets(self.request)
+        name, options = fieldsets[0]
+        return name, list(options['fields'])
+
+    def test_is_published_last_after_photos(self):
+        """В ManualBook флаг стоит последним полем, сразу под «Фотографиями»."""
+        name, fields = self._main_fields(ManualBook)
+        self.assertEqual(name, 'Основная информация')
+        self.assertEqual(fields[-2:], ['photos', 'is_published'])
+
+    def test_other_fields_keep_base_order(self):
+        """Остальные поля не тронуты: состав и порядок как в BaseBookAdmin."""
+        base_fields = list(BaseBookAdmin.fieldsets[0][1]['fields'])
+        _name, fields = self._main_fields(ManualBook)
+        self.assertEqual(
+            [name for name in fields if name != 'is_published'],
+            [name for name in base_fields if name != 'is_published'],
+        )
+
+    def test_published_field_labelled_add_to_storefront(self):
+        """Подпись флага в manualbook: «ДОБАВИТЬ НА ВИТРИНУ» + класс для CSS."""
+        model_admin = self._model_admin(ManualBook)
+        field = model_admin.formfield_for_dbfield(
+            ManualBook._meta.get_field('is_published'), request=self.request,
+        )
+        self.assertEqual(field.label, 'ДОБАВИТЬ НА ВИТРИНУ')
+        self.assertIn('storefront-toggle', field.widget.attrs['class'])
+
+    def test_eksmo_not_affected(self):
+        """«База книг» (EksmoBookAdmin): своя подпись и старый порядок полей."""
+        model_admin = self._model_admin(EksmoBook)
+        field = model_admin.formfield_for_dbfield(
+            EksmoBook._meta.get_field('is_published'), request=self.request,
+        )
+        self.assertEqual(field.label, 'На витрине')
+        _name, fields = self._main_fields(EksmoBook)
+        self.assertEqual(fields.count('is_published'), 1)
+        self.assertNotEqual(fields[-1], 'is_published')
 
 
 class CreatedByFilterTests(SimpleTestCase):

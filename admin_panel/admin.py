@@ -914,6 +914,38 @@ class ManualBookAdmin(BaseBookAdmin):
     # плюс свой фильтр по автору записи — «Кем добавлена» (с мультивыбором).
     list_filter = (*BaseBookAdmin.list_filter, CreatedByFilter)
 
+    # Флаг витрины (is_published) — последним полем, сразу под «Фотографиями»
+    # (задача 18.12.2026): выше он стоял между «Остатком» и «Кодом ТН ВЭД»
+    # и при заполнении карточки его проскакивали. Остальной порядок как в
+    # BaseBookAdmin; в «Базе книг» (EksmoBookAdmin) порядок не меняли.
+    fieldsets = (
+        ('Основная информация', {
+            'fields': (
+                'sku', 'author', 'author_oblozh', 'title', 'publisher', 'publication_year', 'series', 'pages', 'isbn', 'isbn_2', 'description',
+                'category', 'book_type', 'condition', 'genre', 'cover_type', 'paper_type', 'language', 'translator', 'illustrator',
+                'target_audience', 'age_restrictions', 'is_adult', 'price', 'old_price', 'vat_rate', 'stock', 'tnved_code',
+                'weight', 'length', 'width', 'height', 'hashtags', 'photos', 'is_published',
+            )
+        }),
+        ('Служебное', {
+            'fields': ('source', 'publication_date', 'created_at', 'updated_at'),
+            'classes': ('collapse',),
+        }),
+    )
+
+    def formfield_for_dbfield(self, db_field, **kwargs):
+        formfield = super().formfield_for_dbfield(db_field, **kwargs)
+        if db_field.name == 'is_published':
+            # Крупная кнопка «ДОБАВИТЬ НА ВИТРИНУ»: подпись меняем только в
+            # форме «Каталога — админка» — в списке книг колонка по-прежнему
+            # «На витрине» (verbose_name модели не трогаем). Размер и рамку
+            # рисует CSS в admin_panel/manualbook_change_form.html по классу
+            # storefront-toggle.
+            formfield.label = 'ДОБАВИТЬ НА ВИТРИНУ'
+            classes = formfield.widget.attrs.get('class', '')
+            formfield.widget.attrs['class'] = f'{classes} storefront-toggle'.strip()
+        return formfield
+
     def get_queryset(self, request):
         return super().get_queryset(request).filter(source=Book.SOURCE_MANUAL)
 
