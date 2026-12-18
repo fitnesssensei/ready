@@ -4,9 +4,12 @@
 
     shops/<магазин>/<папка книги>/01.jpg, 02.jpg, ..., info.json
 
-В `info.json` лежит `name` — то же название, что в `Book.title` у книг, залитых
-`import_ozon_books.py` (оба файла — из одной выгрузки Ozon). Чужие источники
-скрипт не трогает: ищет только `source='ozon'`.
+Книга ищется по `артикул_продавца` из `info.json` — это `Book.sku` (то же
+значение, что в `books.json`), поэтому матч точный: 1902/1902 в выгрузке.
+По `name` ищем только запасным вариантом: там название сырое («Название |
+Автор»), а в `Book.title` оно уже почищено `clean_book_title` и совпадает
+лишь у части книг (75 из 832 на проверке 18.12.2026).
+Чужие источники скрипт не трогает: ищет только `source='ozon'`.
 
 CLI — `attach_ozon_photos.py` в корне проекта, тесты — `tests_attach_ozon_photos.py`.
 """
@@ -23,7 +26,7 @@ PHOTO_EXTENSIONS = ('.jpg', '.jpeg', '.png')
 
 
 def scan_shops(root='shops'):
-    """Все папки книг с фото: список {name, shop, folder, photos}.
+    """Все папки книг с фото: список {name, sku, shop, folder, photos}.
 
     Битая или неполная папка (нет `info.json`, нет картинок) просто пропускается:
     выгрузка собирается обходом сайта, и одна сломанная книга не должна ронять
@@ -56,12 +59,30 @@ def scan_shops(root='shops'):
                 continue
             entries.append({
                 'name': name,
+                # Артикул продавца из выгрузки = Book.sku; пустая строка, если
+                # поля в info.json нет (старые папки) — тогда ищем по названию.
+                'sku': str(info.get('артикул_продавца') or '').strip(),
                 'shop': shop_dir.name,
                 'folder': str(folder),
                 # Лимит админки: больше фото у книги всё равно не сохранится.
                 'photos': photos[:MAX_BOOK_PHOTOS],
             })
     return entries
+
+
+def _find_book(entry):
+    """Книга Ozon для папки выгрузки: по `sku`, иначе по названию.
+
+    `sku` надёжнее: в `info.json` название сырое («Название | Автор»), а в БД
+    оно уже почищено `clean_book_title`. Название осталось запасным вариантом
+    для папок без `артикул_продавца`.
+    """
+    sku = entry.get('sku')
+    if sku:
+        book = Book.objects.filter(source=SOURCE_OZON, sku=sku).first()
+        if book is not None:
+            return book
+    return Book.objects.filter(source=SOURCE_OZON, title=entry['name']).first()
 
 
 def attach_photos(entries, dry_run=False, limit=None):
@@ -81,7 +102,7 @@ def attach_photos(entries, dry_run=False, limit=None):
     }
 
     for entry in selected:
-        book = Book.objects.filter(source=SOURCE_OZON, title=entry['name']).first()
+        book = _find_book(entry)
         if book is None:
             stats['missing_book'] += 1
             continue

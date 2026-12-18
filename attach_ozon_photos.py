@@ -2,8 +2,9 @@
 """Привязка фото из выгрузки магазинов (`shops/`) к книгам «Книги из Ozon».
 
 Фото заливаются в Yandex Object Storage (`storage_s3`), ссылки пишутся в
-`Book.photos`. Книга ищется по названию среди `source='ozon'`, поэтому сначала
-нужен импорт: `import_ozon_books.py`.
+`Book.photos`. Книга ищется по `артикул_продавца` из `info.json` (это `Book.sku`),
+а если его нет — по названию, среди `source='ozon'`; сначала нужен импорт:
+`import_ozon_books.py`.
 
 Запуск:
     python attach_ozon_photos.py --dry-run      # что будет залито, без загрузки

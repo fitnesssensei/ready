@@ -4,6 +4,7 @@
 файлы выгрузки строятся во временной папке.
 """
 
+import json
 import os
 import tempfile
 from decimal import Decimal
@@ -20,13 +21,18 @@ from admin_panel.ozon_photos import attach_photos, scan_shops
 BOOK_TITLE = '10 шагов к 100%-й женственности | Лифшиц Галина'
 
 
-def make_book_folder(root, shop, folder, name, photos=2, with_info=True):
+def make_book_folder(root, shop, folder, name, photos=2, with_info=True, seller_sku=None):
     """Собирает папку книги так, как её кладёт парсер магазинов."""
     book_dir = Path(root) / shop / folder
     book_dir.mkdir(parents=True)
     if with_info:
+        info = {'name': name, 'sku': '1'}
+        # В info.json «sku» — это Ozon SKU (артикул карточки), а Book.sku —
+        # это «артикул_продавца»; второе и передаём, когда нужен матч по sku.
+        if seller_sku is not None:
+            info['артикул_продавца'] = seller_sku
         (book_dir / 'info.json').write_text(
-            '{"name": "%s", "sku": "1"}' % name, encoding='utf-8',
+            json.dumps(info, ensure_ascii=False), encoding='utf-8',
         )
     for index in range(1, photos + 1):
         (book_dir / f'{index:02d}.jpg').write_bytes(b'jpeg')
@@ -54,6 +60,22 @@ class ScanShopsTests(SimpleTestCase):
             [os.path.basename(path) for path in entries[0]['photos']],
             ['01.jpg', '02.jpg', '03.jpg'],
         )
+
+    def test_seller_sku_read_from_info(self):
+        """`артикул_продавца` из info.json попадает в entry['sku'] (= Book.sku)."""
+        make_book_folder(self.root, 'ShopA', 'book', BOOK_TITLE, seller_sku='11397')
+
+        entries = scan_shops(self.root)
+
+        self.assertEqual(entries[0]['sku'], '11397')
+
+    def test_seller_sku_empty_when_missing(self):
+        """Старые папки без `артикул_продавца` — пустая строка, а не падение."""
+        make_book_folder(self.root, 'ShopA', 'book', BOOK_TITLE)
+
+        entries = scan_shops(self.root)
+
+        self.assertEqual(entries[0]['sku'], '')
 
     def test_folder_without_info_is_skipped(self):
         make_book_folder(self.root, 'ShopA', 'broken', BOOK_TITLE, with_info=False)
@@ -177,4 +199,65 @@ class AttachPhotosTests(TestCase):
 
         self.assertEqual(stats['entries'], 1)
         self.assertEqual(stats['books'], 1)
+
+    @patch('admin_panel.ozon_photos.storage_s3.upload_book_photo')
+    def test_book_found_by_seller_sku(self, upload):
+        """Название в выгрузке сырое («| Автор»), а sku точный — матчим по нему."""
+        upload.side_effect = self._fake_upload
+        book = Book.objects.create(
+            title='100 великих монархов', sku='11397',
+            source=SOURCE_OZON, price=Decimal('698.00'),
+        )
+        make_book_folder(
+            self.root, 'ShopA', 'monarhi',
+            '100 великих монархов | Рыжов Константин Вячеславович',
+            photos=2, seller_sku='11397',
+        )
+
+        stats = attach_photos(scan_shops(self.root))
+
+        self.assertEqual(stats['books'], 1)
+        self.assertEqual(stats['photos'], 2)
+        self.assertEqual(stats['missing_book'], 0)
+        book.refresh_from_db()
+        self.assertEqual(len(book.photos), 2)
+
+    @patch('admin_panel.ozon_photos.storage_s3.upload_book_photo')
+    def test_sku_match_wins_over_title_match(self, upload):
+        """Если по названию нашлась другая книга, приоритет всё равно у sku."""
+        upload.side_effect = self._fake_upload
+        by_sku = Book.objects.create(
+            title='Чистое название', sku='A1',
+            source=SOURCE_OZON, price=Decimal('100.00'),
+        )
+        by_title = Book.objects.create(
+            title='Сырое название | Автор', sku='B1',
+            source=SOURCE_OZON, price=Decimal('200.00'),
+        )
+        make_book_folder(
+            self.root, 'ShopA', 'book', 'Сырое название | Автор',
+            photos=1, seller_sku='A1',
+        )
+
+        stats = attach_photos(scan_shops(self.root))
+
+        self.assertEqual(stats['books'], 1)
+        by_sku.refresh_from_db()
+        by_title.refresh_from_db()
+        self.assertEqual(len(by_sku.photos), 1)
+        self.assertEqual(by_title.photos, [])
+
+    @patch('admin_panel.ozon_photos.storage_s3.upload_book_photo')
+    def test_title_fallback_when_sku_not_found(self, upload):
+        """Папка со sku, которого нет в базе, ещё ищется по названию."""
+        upload.side_effect = self._fake_upload
+        make_book_folder(
+            self.root, 'ShopA', 'book', BOOK_TITLE, photos=1, seller_sku='99999',
+        )
+
+        stats = attach_photos(scan_shops(self.root))
+
+        self.assertEqual(stats['books'], 1)
+        self.book.refresh_from_db()
+        self.assertEqual(len(self.book.photos), 1)
 
