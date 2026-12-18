@@ -218,6 +218,32 @@ test('карточка книги: клик открывает модально�
   assert.ok(env.document.body.classList.contains('is-locked'), 'прокрутка не заблокирована');
 });
 
+test('карточка книги: ISBN вместо инвентарного номера', () => {
+  const { env, nodes } = createModalEnv();
+  const book = DATA.books[0];
+  const trigger = makeElement({ dataset: { openBook: book.id } });
+  trigger.closest = (sel) => (sel === '[data-open-book]' ? trigger : null);
+
+  env.click(trigger);
+
+  const content = nodes['[data-modal-content]'][0].innerHTML;
+  assert.ok(content.includes('ISBN'), 'в карточке нет строки ISBN');
+  assert.ok(content.includes(book.isbn), 'в карточке нет номера ISBN');
+  assert.ok(!content.includes('Инвентарный номер'), 'в карточке остался инвентарный номер');
+});
+
+test('карточка книги: без ISBN строка не показывается', () => {
+  const { env, nodes } = createModalEnv();
+  const book = DATA.books.find((item) => !item.isbn);
+  const trigger = makeElement({ dataset: { openBook: book.id } });
+  trigger.closest = (sel) => (sel === '[data-open-book]' ? trigger : null);
+
+  env.click(trigger);
+
+  const content = nodes['[data-modal-content]'][0].innerHTML;
+  assert.ok(!content.includes('ISBN'), 'строка ISBN без номера');
+});
+
 test('карточка книги: неизвестный id не открывает окно и не роняет скрипт', () => {
   const { env, nodes } = createModalEnv();
   const trigger = makeElement({ dataset: { openBook: 'нет-такой-книги' } });

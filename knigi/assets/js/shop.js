@@ -1059,7 +1059,7 @@
             specMarkup('Переплёт', book.binding) +
             specMarkup('Страниц', book.pages) +
             specMarkup('Сохранность', book.condition) +
-            specMarkup('Инвентарный номер', 'ГК-' + book.year + '-' + book.id.slice(0, 3).toUpperCase()) +
+            (book.isbn ? specMarkup('ISBN', book.isbn) : '') +
           '</dl>' +
           '<div class="book-detail__buy">' +
             '<p class="book-detail__price">' + money(book.price) +

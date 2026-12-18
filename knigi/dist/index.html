@@ -1798,6 +1798,7 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
       id: String(row.id),
       title: row.title || '',
       author: row.author || '',
+      isbn: row.isbn ? String(row.isbn).trim() : '',
       year: row.year === '' || row.year === null || row.year === undefined ? '' : row.year,
       publisher: row.publisher || '',
       place: '',
@@ -3002,7 +3003,7 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
             specMarkup('Переплёт', book.binding) +
             specMarkup('Страниц', book.pages) +
             specMarkup('Сохранность', book.condition) +
-            specMarkup('Инвентарный номер', 'ГК-' + book.year + '-' + book.id.slice(0, 3).toUpperCase()) +
+            (book.isbn ? specMarkup('ISBN', book.isbn) : '') +
           '</dl>' +
           '<div class="book-detail__buy">' +
             '<p class="book-detail__price">' + money(book.price) +

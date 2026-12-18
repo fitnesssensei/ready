@@ -24,6 +24,7 @@ window.GORY_KNIG_BOOKS = [
     id: 'onegin',
     title: 'Евгений Онегин',
     author: 'А. С. Пушкин',
+    isbn: '978-5-699-20489-2',
     year: 1899,
     publisher: 'Типография И. Глазунова',
     place: 'Санкт-Петербург',

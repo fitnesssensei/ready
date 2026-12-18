@@ -54,7 +54,7 @@ RARE_YEAR_MAX = 1955
 
 # Поля, которые реально уходят в JSON (никаких SELECT *).
 CARD_FIELDS = (
-    'id', 'sku', 'title', 'author', 'publication_year', 'publisher', 'pages',
+    'id', 'sku', 'title', 'author', 'isbn', 'publication_year', 'publisher', 'pages',
     'cover_type', 'condition', 'genre', 'book_type', 'price', 'old_price',
     'description', 'photos', 'stock', 'category',
 )

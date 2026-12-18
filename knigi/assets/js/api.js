@@ -161,6 +161,7 @@
       id: String(row.id),
       title: row.title || '',
       author: row.author || '',
+      isbn: row.isbn ? String(row.isbn).trim() : '',
       year: row.year === '' || row.year === null || row.year === undefined ? '' : row.year,
       publisher: row.publisher || '',
       place: '',

@@ -92,7 +92,7 @@ class CatalogApiTests(TestCase):
         card = self.client.get('/api/books/').json()['results'][0]
 
         for field in (
-            'id', 'sku', 'title', 'author', 'year', 'publisher', 'pages', 'binding',
+            'id', 'sku', 'title', 'author', 'isbn', 'year', 'publisher', 'pages', 'binding',
             'condition', 'genre', 'genre_label', 'tag', 'price', 'old_price',
             'popularity', 'desc', 'photo_url', 'stock', 'rare', 'cover',
         ):
@@ -105,6 +105,19 @@ class CatalogApiTests(TestCase):
         self.assertEqual(card['year'], 1899)
         self.assertIsInstance(card['price'], int)
         self.assertEqual(card['tag'], 'Букинистика')
+
+    def test_isbn_goes_to_card_and_junk_is_hidden(self):
+        """Карточка товара показывает ISBN; мусор из выгрузки («0») — пусто."""
+        book = make_book(isbn='978-5-699-20489-2')
+        make_book(title='Без номера', isbn='0')
+
+        cards = {card['title']: card for card in self.client.get('/api/books/').json()['results']}
+
+        self.assertEqual(cards['Евгений Онегин']['isbn'], '978-5-699-20489-2')
+        self.assertEqual(cards['Без номера']['isbn'], '')
+
+        detail = self.client.get('/api/books/' + str(book.pk) + '/').json()
+        self.assertEqual(detail['isbn'], '978-5-699-20489-2')
 
     def test_photos_list_keeps_all_photos(self):
         """Карусель на витрине: API отдаёт все фото книги, а не только первое."""

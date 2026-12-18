@@ -17,6 +17,12 @@
 
     photos — список всех фото книги (`photo_url` = первое, для совместимости).
 
+И ISBN для карточки товара (раньше на его месте был выдуманный «инвентарный
+номер» ГК-…):
+
+    isbn — ISBN как в админке; пустая строка, если номера нет или в выгрузке
+           вместо него мусор («0»).
+
 Правило редкости простое и объяснимое: букинистика (``book_type='bookinist'``)
 или издание не позже 1955 года. Это производное значение, а не поле в БД.
 """
@@ -91,6 +97,12 @@ def _photo_url(photo):
     return f'{base}/{url.lstrip("/")}'
 
 
+def _isbn(value):
+    """ISBN для карточки товара. Мусор из выгрузки («0», обрывки) — пусто."""
+    text = str(value or '').strip()
+    return text if len(text) >= 10 else ''
+
+
 def _photo_urls(book):
     """Все фото книги для карусели витрины: порядок как в админке."""
     photos = book.photos or []
@@ -126,6 +138,7 @@ def book_to_dict(book, detailed=False):
         # автор в названии не нужен, он идёт отдельным полем author.
         'title': clean_book_title(book.title, book.author),
         'author': book.author or '',
+        'isbn': _isbn(book.isbn),
         'year': year,
         'publisher': book.publisher or '',
         'pages': pages,
@@ -147,5 +160,4 @@ def book_to_dict(book, detailed=False):
     if detailed:
         data['desc'] = (book.description or '').strip()
         data['category'] = book.category.name if book.category_id else ''
-        data['isbn'] = book.isbn or ''
     return data
