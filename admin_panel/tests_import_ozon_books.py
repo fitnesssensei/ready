@@ -33,7 +33,9 @@ def row(**overrides):
         'binding': 'Мягкая обложка',
         'pages': '160',
         'year': '2010',
-        'dimensions': None,
+        'length': None,
+        'width': None,
+        'height': None,
         'weight': None,
         'isbn': '978-5-9524-4811-7',
         'language': 'Русский',
@@ -41,6 +43,8 @@ def row(**overrides):
         'price': '489.00',
         'description': 'Описание',
         'author_oblozh': 'Лифшиц Галина',
+        'illustrator': '',
+        'translator': '',
         'paper_type': 'Газетная',
         'condition': 'Хорошая',
         'age_restrictions': '16+',
@@ -104,6 +108,35 @@ class MapRowTests(SimpleTestCase):
         self.assertEqual(kwargs['publication_year'], 2010)
         self.assertEqual(str(kwargs['price']), '489.00')
         self.assertEqual(str(kwargs['weight']), '320')
+
+    def test_dimensions_parsed(self):
+        kwargs, _ = map_row(row(length='205', width='125', height='5'))
+
+        self.assertEqual(str(kwargs['length']), '205')
+        self.assertEqual(str(kwargs['width']), '125')
+        self.assertEqual(str(kwargs['height']), '5')
+
+    def test_empty_dimensions_become_none(self):
+        kwargs, _ = map_row(row(length='', width=None, height='   '))
+
+        self.assertEqual(
+            (kwargs['length'], kwargs['width'], kwargs['height']),
+            (None, None, None),
+        )
+
+    def test_illustrator_and_translator_mapped(self):
+        kwargs, problems = map_row(row(illustrator='Бабкин О.', translator='Богдановский А.'))
+
+        self.assertEqual(kwargs['illustrator'], 'Бабкин О.')
+        self.assertEqual(kwargs['translator'], 'Богдановский А.')
+        self.assertEqual(problems, {})
+
+    def test_empty_people_become_none(self):
+        # Пустая строка в файле — это отсутствие значения, а не пустое имя.
+        kwargs, _ = map_row(row(illustrator='', translator='   '))
+
+        self.assertIsNone(kwargs['illustrator'])
+        self.assertIsNone(kwargs['translator'])
 
     def test_two_isbn_go_to_both_fields(self):
         kwargs, _ = map_row(row(isbn='978-5-699-1, 978-5-699-2'))
@@ -199,8 +232,67 @@ class MapRowTests(SimpleTestCase):
         self.assertEqual(kwargs['title'], 'Сборник | Часть 1 | Другой Автор')
 
 
+# Все 25 колонок выгрузки Ozon. Появится новая — упадёт тест ниже, значит,
+# колонку надо разобрать в map_row и добавить в фикстуру `row()`.
+FILE_COLUMNS = {
+    'sku', 'category', 'author', 'title', 'publisher', 'binding', 'pages', 'year',
+    'length', 'width', 'height', 'weight', 'isbn', 'language', 'annotation', 'price',
+    'description', 'author_oblozh', 'illustrator', 'translator', 'paper_type',
+    'condition', 'age_restrictions', 'series', 'book_type',
+}
+
+
+class FileColumnsTests(SimpleTestCase):
+    """Ни одна колонка выгрузки не теряется по дороге в модель."""
+
+    def test_fixture_covers_file_columns(self):
+        # `sku` в фикстуре нет намеренно: его отсутствие — отдельный случай
+        # (поле unique, пустое значение пишем как None).
+        self.assertEqual(set(row()) | {'sku'}, FILE_COLUMNS)
+
+    def test_every_file_column_reaches_book_kwargs(self):
+        kwargs, problems = map_row(row())
+
+        self.assertEqual(problems, {})
+        # Колонки, которые в модели называются иначе.
+        renamed = {'category': 'genre', 'year': 'publication_year', 'binding': 'cover_type'}
+        # annotation дублирует description и берётся только при пустом description.
+        skipped = {'annotation'}
+        missing = sorted(
+            column for column in FILE_COLUMNS - skipped
+            if renamed.get(column, column) not in kwargs
+        )
+        self.assertEqual(missing, [])
+
+    def test_kwargs_are_book_fields(self):
+        kwargs, _ = map_row(row())
+
+        model_fields = {field.name for field in Book._meta.concrete_fields}
+        self.assertEqual(sorted(set(kwargs) - model_fields), [])
+
+
 class ImportRowsTests(TestCase):
     """Запись в БД: dry-run, --limit, повторный прогон, дубли ISBN."""
+
+    def test_full_run_saves_dims_and_people(self):
+        import_rows([
+            row(
+                title='С размерами', length='200', width='125', height='10',
+                weight='105', illustrator='Бабкин О.', translator='Богдановский А.',
+            ),
+            row(title='Без размеров', isbn='978-5-699-3'),
+        ])
+
+        book = Book.objects.get(title='С размерами')
+        self.assertEqual((book.length, book.width, book.height), (200, 125, 10))
+        self.assertEqual(book.weight, 105)
+        self.assertEqual(book.illustrator, 'Бабкин О.')
+        self.assertEqual(book.translator, 'Богдановский А.')
+
+        empty = Book.objects.get(title='Без размеров')
+        self.assertIsNone(empty.length)
+        self.assertIsNone(empty.illustrator)
+        self.assertIsNone(empty.translator)
 
     def test_dry_run_creates_nothing(self):
         stats = import_rows(FIXTURE, dry_run=True)

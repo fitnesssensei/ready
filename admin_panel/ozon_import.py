@@ -12,7 +12,9 @@
 - ISBN не режем: две части через запятую → `isbn` и `isbn_2`; мусор (`'0'`, `'-'`)
   пишем как есть, чтобы данные оставались сверяемыми с файлом;
 - `book_type='Антикварная книга'` → пусто; неизвестный язык → `other`;
-- неизвестный ярлык не роняет импорт: поле остаётся пустым и попадает в отчёт.
+- неизвестный ярлык не роняет импорт: поле остаётся пустым и попадает в отчёт;
+- размеры (`length`/`width`/`height`, мм), `weight` (г) и `price` — числами из
+  файла; `illustrator`/`translator` — строками, пустое значение → None.
 
 Тесты: `admin_panel/tests_import_ozon_books.py`.
 """
@@ -229,6 +231,9 @@ def map_row(row):
         'sku': _clip(clean_text(row.get('sku')), 50) or None,
         'author': author,
         'author_oblozh': _clip(clean_text(row.get('author_oblozh')), 100) or None,
+        # Иллюстратор и переводчик: в файле пустая строка, в БД — None.
+        'illustrator': _clip(clean_text(row.get('illustrator')), 100) or None,
+        'translator': _clip(clean_text(row.get('translator')), 100) or None,
         'publisher': _clip(clean_text(row.get('publisher')), 100),
         'series': _clip(clean_text(row.get('series')), 200) or None,
         'pages': to_int(row.get('pages')),
@@ -237,6 +242,10 @@ def map_row(row):
         'description': clean_text(row.get('description')) or clean_text(row.get('annotation')),
         'price': to_decimal(row.get('price')),
         'weight': to_decimal(row.get('weight')),
+        # Размеры с упаковкой в миллиметрах (длина, ширина, толщина) — как weight.
+        'length': to_decimal(row.get('length')),
+        'width': to_decimal(row.get('width')),
+        'height': to_decimal(row.get('height')),
         'isbn': _clip(isbn, 60) if isbn else None,
         'isbn_2': _clip(isbn_2, 60) if isbn_2 else None,
         # bulk_create не вызывает save(), поэтому цифры ISBN считаем здесь.

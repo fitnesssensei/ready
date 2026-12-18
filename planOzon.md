@@ -29,14 +29,16 @@ sha256 `4f0f1711…`; после правки 08.12.2026 — `9377171d…`, ко
 | `binding` | 1874 | ярлык («Мягкая обложка») → код `soft` |
 | `pages` | 1889 | только цифры, приводится к `int` |
 | `year` | 1900 | только цифры → `publication_year` |
-| `dimensions` | 9 | формат `169X119X20` / `220х170х25` (кириллическая «х») — разбирается отдельной задачей |
-| `weight` | 875 | граммы, 63…992 → `Decimal` (поле «Вес с упаковкой (г)») |
+| `length` / `width` / `height` | 867 / 867 / 866 | мм (длина, ширина, толщина); до 08.12.2026 — одна строка `dimensions` (`169X119X20`) |
+| `weight` | 880 | граммы, 63…992 → `Decimal` (поле «Вес с упаковкой (г)») |
 | `isbn` | 1729 | мусор и двойные ISBN — см. §5 |
 | `language` | 1825 | 5 записей вне `LANGUAGE_CHOICES` |
 | `annotation` | 1879 | = `description` (дубль по решению от 08.12.2026) |
 | `price` | 1902 | строки `"489.00"`, диапазон 138…12 765 ₽, нулевых нет |
 | `description` | 1879 | пишется в `Book.description` |
 | `author_oblozh` | 1890 | «Автор на обложке» (ключ переименован 08.12.2026) |
+| `illustrator` | 15 | «Иллюстратор», перенесено из прод-БД (`source='manual'`) 08.12.2026 |
+| `translator` | 111 | «Переводчик», оттуда же |
 | `paper_type` | 1786 | «Тип бумаги в книге»: ярлык → код (`Газетная` → `newsprint`) |
 | `condition` | 1886 | «Сохранность книги»: ярлык → код (`Хорошая` → `good`) |
 | `age_restrictions` | 1015 | «Возрастные ограничения»: значения уже совпадают с кодами (`16+`, `12+`, …) |
@@ -148,10 +150,11 @@ python import_ozon_books.py --force                    # повторный пр
 - `django.setup()` как в `import_eksmo_books.py`; `transaction.atomic` на весь прогон,
   `Book.objects.bulk_create(..., batch_size=500)` — сервер слабый, WAL не копим;
 - guard: `if Book.objects.filter(source=SOURCE_OZON).exists() and not force: CommandError`;
-- заполняются: `title`, `author`, `author_oblozh`, `publisher`, `series`, `pages`,
-  `publication_year`, `description` (+ `annotation` как источник), `price`, `weight`,
-  `isbn`, `isbn_2`, `isbn_digits`, `genre`, `cover_type`, `condition`, `paper_type`,
-  `book_type`, `age_restrictions`, `language`, `source='ozon'`;
+- заполняются: `title`, `author`, `author_oblozh`, `illustrator`, `translator`,
+  `publisher`, `series`, `pages`, `publication_year`, `description` (+ `annotation`
+  как источник), `price`, `weight`, `length`, `width`, `height`, `isbn`, `isbn_2`,
+  `isbn_digits`, `genre`, `cover_type`, `condition`, `paper_type`, `book_type`,
+  `age_restrictions`, `language`, `source='ozon'`;
 - `stock=1` (дефолт модели), `sku` — см. открытый вопрос в §12, `photos=[]`,
   `created_by=NULL` (импорт, не человек); `category` (FK) не заполняем — оставляем `NULL`;
 - ключи JSON после переименования (08.12.2026) почти совпадают с полями модели:
@@ -339,8 +342,9 @@ cp .env ~/backup_env_$(date +%F_%H%M)
 2. `Саморазвитие и психология` → `self_development` или `psychology`? (в §5 выбран первый вариант).
 3. Режим фото по умолчанию: `--mode cover` (1902 обложки, 1,03 ГБ) или `all` (10 424 файла, 5,62 ГБ,
    в облаке места хватает — вопрос только времени загрузки и смысла).
-4. `dimensions` (9 записей) и `weight` (875) — сейчас пишем только `weight`; габариты в мм
-   разбирать отдельной задачей (`apply_dims_from_json`/`fill_dims_from_annotation` уже есть).
+4. ~~`dimensions` (9 записей) и `weight` (875) — сейчас пишем только `weight`~~ —
+   закрыто 08.12.2026: `dimensions` разложено на `length`/`width`/`height` (мм),
+   импортёр пишет их вместе с `weight`, а также `illustrator`/`translator`.
 
 ## 13. Найдено попутно (не трогаем без разрешения)
 
