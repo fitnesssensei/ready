@@ -1116,6 +1116,13 @@ class OzonBookAdmin(BaseBookAdmin):
     def _set_source(self, obj):
         obj.source = Book.SOURCE_OZON
 
+    def get_changeform_initial_data(self, request):
+        # Книга, добавленная в «Книги из Ozon» руками, тоже сразу публикуется
+        # на витрине (как и импортированная): флаг по умолчанию — включён.
+        initial = super().get_changeform_initial_data(request)
+        initial.setdefault('is_published', True)
+        return initial
+
 
 # =============================================================================
 # Заказы и подписки витрины «Горы книг»

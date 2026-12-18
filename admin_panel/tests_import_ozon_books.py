@@ -101,6 +101,12 @@ class MapRowTests(SimpleTestCase):
         self.assertEqual(kwargs['source'], constants.SOURCE_OZON)
         self.assertEqual(problems, {})
 
+    def test_ozon_book_is_published_to_storefront(self):
+        """Книга из Ozon сразу идёт на витрину: is_published=True в kwargs."""
+        kwargs, _ = map_row(row())
+
+        self.assertTrue(kwargs['is_published'])
+
     def test_numbers_parsed(self):
         kwargs, _ = map_row(row(pages='160', year='2010', price='489.00', weight='320'))
 

@@ -42,6 +42,12 @@ class OzonBookAdminTests(TestCase):
 
         self.assertEqual(book.source, Book.SOURCE_OZON)
 
+    def test_add_form_publishes_book_by_default(self):
+        """Форма добавления в «Книги из Ozon»: галочка «на витрине» уже стоит."""
+        initial = self.admin.get_changeform_initial_data(self.request)
+
+        self.assertTrue(initial.get('is_published'))
+
     def test_ozon_section_is_proxy_over_same_table(self):
         """Раздел — прокси: данные общие, админка и права свои."""
         self.assertTrue(OzonBook._meta.proxy)

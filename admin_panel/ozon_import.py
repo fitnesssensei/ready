@@ -15,6 +15,9 @@
 - неизвестный ярлык не роняет импорт: поле остаётся пустым и попадает в отчёт;
 - размеры (`length`/`width`/`height`, мм), `weight` (г) и `price` — числами из
   файла; `illustrator`/`translator` — строками, пустое значение → None.
+- книги из Ozon сразу публикуются на витрине: `is_published=True` (витрина
+  `/api/books/` показывает только `is_published=True`, `stock>0`, `price>0`;
+  со флагом по умолчанию False книги лежали бы в админке невидимыми).
 
 Тесты: `admin_panel/tests_import_ozon_books.py`.
 """
@@ -225,6 +228,9 @@ def map_row(row):
 
     return {
         'source': SOURCE_OZON,
+        # Книга из Ozon сразу идёт на витрину: /api/books/ отдаёт только
+        # is_published=True + stock>0 (дефолт 1) + price>0 (из файла).
+        'is_published': True,
         'title': _clip(title, 200),
         # Артикул продавца (поле «Артикул» в админке, model Book.sku).
         # Пустое значение — None, а не '': поле unique, пустая строка может быть одна.
