@@ -59,7 +59,7 @@ FIXTURE = [
     row(),
     row(title='Две ISBN', isbn='978-5-699-1, 978-5-699-2'),
     row(title='Мусорный ISBN', isbn='0'),
-    row(title='Неизвестный язык', isbn='978-5-111-1', language='Старорусский'),
+    row(title='Неизвестный язык', isbn='978-5-111-1', language='Эсперанто'),
     row(title='Антикварная книга', isbn='978-5-222-2', book_type='Антикварная книга'),
     row(title='Издательство вместо категории', isbn='978-5-333-3', category='АСТ'),
     row(title='Дубль ISBN', isbn='978-5-9524-4811-7'),
@@ -150,10 +150,24 @@ class MapRowTests(SimpleTestCase):
         self.assertEqual(kwargs['isbn_digits'], '9785952448117')
 
     def test_unknown_language_becomes_other(self):
-        kwargs, problems = map_row(row(language='Старорусский'))
+        kwargs, problems = map_row(row(language='Эсперанто'))
 
         self.assertEqual(kwargs['language'], 'other')
-        self.assertEqual(problems['language'], 'Старорусский')
+        self.assertEqual(problems['language'], 'Эсперанто')
+
+    def test_ozon_extra_languages_mapped(self):
+        # Четыре ярлыка из books.json добавили в справочник 08.12.2026.
+        for label, code in [
+            ('Старорусский', 'old_russian'),
+            ('Венгерский', 'hungarian'),
+            ('Румынский', 'romanian'),
+            ('Чешский', 'czech'),
+        ]:
+            with self.subTest(label=label):
+                kwargs, problems = map_row(row(language=label))
+
+                self.assertEqual(kwargs['language'], code)
+                self.assertEqual(problems, {})
 
     def test_empty_language_stays_empty(self):
         kwargs, problems = map_row(row(language=''))
@@ -365,11 +379,11 @@ class ImportRowsTests(TestCase):
         self.assertEqual(Book.objects.count(), len(FIXTURE))
 
     def test_problems_aggregated_by_field(self):
-        rows = [row(language='Старорусский'), row(language='Старорусский'), row(category='Космос')]
+        rows = [row(language='Эсперанто'), row(language='Эсперанто'), row(category='Космос')]
 
         stats = import_rows(rows, dry_run=True)
 
-        self.assertEqual(stats['problems']['language'], {'Старорусский': 2})
+        self.assertEqual(stats['problems']['language'], {'Эсперанто': 2})
         self.assertEqual(stats['problems']['category'], {'Космос': 1})
 
 

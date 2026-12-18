@@ -146,6 +146,7 @@ IS_ADULT = [
 # --- Язык издания ---
 LANGUAGE_CHOICES = [
     ('russian', 'Русский'),
+    ('old_russian', 'Старорусский'),
     ('english', 'Английский'),
     ('french', 'Французский'),
     ('german', 'Немецкий'),
@@ -162,6 +163,9 @@ LANGUAGE_CHOICES = [
     ('thai', 'Тайский'),
     ('ukrainian', 'Украинский'),
     ('polish', 'Польский'),
+    ('czech', 'Чешский'),
+    ('hungarian', 'Венгерский'),
+    ('romanian', 'Румынский'),
     ('latin', 'Латинский'),
     ('other', 'Другой'),
 ]
