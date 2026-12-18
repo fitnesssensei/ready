@@ -637,6 +637,32 @@ test('карусель фото: листаем свайпом и точками
   assert.ok(shop.includes('data-carousel-dot'), 'из шаблона пропали точки карусели');
 });
 
+test('модалка на телефоне: крестик не накрывает фото', () => {
+  // На телефоне фото в карточке — на всю ширину панели, а крестик абсолютный:
+  // сверху панели оставлена полоса под него. С планшета (640px) фото слева,
+  // крестик справа — там полоса не нужна, отступ снова обычный.
+  const css = fs.readFileSync(path.join(ROOT, 'assets/css/mobile.css'), 'utf8');
+  const base = fs.readFileSync(path.join(ROOT, 'assets/css/base.css'), 'utf8');
+  const phone = css.slice(0, css.indexOf('@media (min-width: 640px)'));
+  const panel = (phone.match(/\.modal__panel\s*\{[^}]*\}/) || [''])[0];
+  const close = (phone.match(/\.modal__close\s*\{[^}]*\}/) || [''])[0];
+  const icon = (base.match(/\.icon-btn\s*\{[^}]*\}/) || [''])[0];
+  const paddingTop = Number((panel.match(/padding:\s*([\d.]+)px/) || [])[1]);
+  const closeTop = Number((close.match(/top:\s*([\d.]+)px/) || [])[1]);
+  const iconHeight = Number((icon.match(/height:\s*([\d.]+)px/) || [])[1]);
+  assert.ok(
+    paddingTop > closeTop + iconHeight,
+    'крестик налезает на фото: padding-top ' + paddingTop + ' при кнопке до ' + (closeTop + iconHeight) + 'px'
+  );
+
+  const tablet = css.slice(css.indexOf('@media (min-width: 640px)'));
+  assert.match(
+    tablet,
+    /\.modal__panel\s*\{[^}]*padding-top:\s*24px/,
+    'с планшета у панели остался лишний отступ сверху'
+  );
+});
+
 test('адаптивность: от 960px одна и та же страница перестраивается сама', () => {
   const css = fs.readFileSync(path.join(ROOT, 'assets/css/mobile.css'), 'utf8');
   const wide = css.slice(css.indexOf('@media (min-width: 960px)'));
