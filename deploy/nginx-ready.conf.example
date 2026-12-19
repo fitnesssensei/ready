@@ -1,6 +1,10 @@
 # ============================================================================
 # Пример конфига nginx для проекта ready: витрина «Горы книг» + админка Django.
 #
+# ВАРИАНТ БЕЗ VARNISH. Схема с Varnish (кэш витрины и API):
+#   deploy/nginx-ready-varnish.conf.example + deploy/nginx-ready-backend.conf.example,
+#   VCL deploy/varnish-ready.vcl; пошагово — deploy/VARNISH.md.
+#
 # Это ОБРАЗЕЦ, а не действующий конфиг. Факты с прода (проверено 2026-12-10):
 #   * сайт на https://v3144166.hosted-by-vdsina.ru, сертификат Let's Encrypt
 #     управляется certbot (таймер автопродления активен);

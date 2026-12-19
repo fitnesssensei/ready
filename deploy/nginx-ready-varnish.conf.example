@@ -1,0 +1,80 @@
+# ============================================================================
+# Фронтовой nginx для проекта ready при работе через Varnish.
+#
+# Это ОБРАЗЕЦ (на прод не применялся). Схема:
+#   клиент -> ЭТОТ БЛОК (:80/:443, TLS certbot) -> Varnish 127.0.0.1:6081
+#          -> внутренний nginx 127.0.0.1:8080 (deploy/nginx-ready-backend.conf.example)
+#          -> gunicorn на unix-сокете /home/semen/ready/ready.sock.
+#
+# Отличия от схемы без Varnish (deploy/nginx-ready.conf.example):
+#   * /static/ и /media/ по-прежнему отдаёт сам nginx — мимо Varnish;
+#   * весь остальной путь (/, /api/, /admin/, /shop/, robots, sitemap) уходит
+#     в Varnish, а кэшировать или пропускать решает VCL (deploy/varnish-ready.vcl);
+#   * отдельных location под /api/, /admin/, /shop/ нет: лишние проксирования
+#     только путают — Varnish сам делает pass для этих путей;
+#   * X-Forwarded-Proto ставится жёстко https: TLS терминируется здесь,
+#     дальше Varnish идёт по http;
+#   * методы кроме GET/HEAD/POST режутся здесь же (return 405) — иначе
+#     внешний клиент мог бы послать PURGE/BAN в Varnish через этот прокси
+#     (client.ip для Varnish — всегда 127.0.0.1).
+# Домен v3144166.hosted-by-vdsina.ru взят из фактов прода
+# (deploy/nginx-ready.conf.example, README §15) — сверить с `nginx -T`.
+#
+# Перед правкой на сервере: `nginx -T` и сравнить с этим файлом; пути /static/
+# и /media/ переносить из действующего конфига как есть.
+# Порядок применения и откат — deploy/VARNISH.md (шаги 6 и 9).
+# ============================================================================
+
+# ── HTTP: только редирект на HTTPS ──────────────────────────────────────────
+server {
+    listen 80;
+    listen [::]:80;
+    server_name v3144166.hosted-by-vdsina.ru;   # ← сверить с действующим конфигом
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name v3144166.hosted-by-vdsina.ru;  # ← сверить с действующим конфигом
+
+    # Сертификат Let's Encrypt: эти строки certbot вписывает сам
+    ssl_certificate /etc/letsencrypt/live/v3144166.hosted-by-vdsina.ru/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/v3144166.hosted-by-vdsina.ru/privkey.pem;
+    include /etc/letsencrypt/options-ssl-nginx.conf;
+    ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
+
+    client_max_body_size 12m;   # фото книг из админки (тело идёт через Varnish)
+
+    # Служебные методы Varnish (PURGE/BAN) и правки снаружи не нужны:
+    # витрина и админка работают только через GET/HEAD/POST
+    if ($request_method !~ ^(GET|HEAD|POST)$) {
+        return 405;
+    }
+
+    # ── Статика и медиа Django: напрямую, мимо Varnish ──────────────────────
+    # Образец; на проде в /static/ ещё add_header Cache-Control "public, immutable"
+    # (проверено 2026-12-16) — переносить действующие блоки без изменений.
+    location /static/ {
+        alias /home/semen/ready/staticfiles/;
+        expires 30d;
+        access_log off;
+    }
+
+    location /media/ {
+        alias /home/semen/ready/media/;
+        expires 7d;
+        access_log off;
+    }
+
+    # ── Всё остальное — в Varnish ────────────────────────────────────────────
+    # Витрина, /api/, /admin/, /shop/, robots.txt, sitemap.xml.
+    location / {
+        proxy_pass http://127.0.0.1:6081;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+    }
+}
