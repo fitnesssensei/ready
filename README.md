@@ -891,6 +891,9 @@ Custom admin routes для ручных книг:
 | Параметр | Значение |
 | --- | --- |
 | Сервер | `semen@v3144166.hosted-by-vdsina.ru` |
+| Сайт (канонический) | `https://goraknig.ru` (DNS на Cloudflare, с 2026-12-19) |
+| Другие адреса | `www.goraknig.ru` и старый `v3144166.hosted-by-vdsina.ru` → 301 на `https://goraknig.ru` |
+| TLS-сертификат | Let's Encrypt, cert-name `v3144166.hosted-by-vdsina.ru` (SAN: `v3144166.hosted-by-vdsina.ru`, `goraknig.ru`, `www.goraknig.ru`), автопродление — `certbot.timer` |
 | Каталог проекта | `/home/semen/ready` |
 | Ветка на сервере | `main` (источник правды для прода) |
 | Виртуальное окружение | `/home/semen/ready/venv` |
