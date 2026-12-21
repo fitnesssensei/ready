@@ -508,7 +508,7 @@ curl -s -o /dev/null -w '%{http_code}\n' -X PURGE $H/api/books/   # ожидае
 
 # 7. Статистика и лог
 sudo varnishstat -1 | grep -E 'MAIN.cache_hit|MAIN.cache_miss|MAIN.n_object|SMA.s0.g_bytes'
-sudo varnishlog -d -n 20 -q 'ReqURL ~ "^/api/books/"' | head -40
+sudo varnishlog -d -q 'ReqURL ~ "^/api/books/"' | grep -E ' (Begin|Pass|Hit|Miss|ReqURL|BerespStatus) ' | head -40
 ```
 
 ### C3. Ручной сценарий в браузере (без него выкатка не считается принятой)
