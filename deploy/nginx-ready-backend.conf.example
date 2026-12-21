@@ -1,0 +1,32 @@
+# ============================================================================
+# Внутренний nginx для проекта ready при работе через Varnish.
+#
+# Это ОБРАЗЕЦ (на прод не применялся). Схема:
+#   клиент -> nginx :443 (TLS) -> Varnish 127.0.0.1:6081 -> ЭТОТ БЛОК
+#          -> gunicorn на unix-сокете /home/semen/ready/ready.sock.
+#
+# Слушает только петлевой интерфейс (127.0.0.1): снаружи недоступен.
+# Порт 8080 сверять с backend default { .port = "8080" } в deploy/varnish-ready.vcl.
+# Путь к сокету и пользователь (semen) — как на проде: сверить `nginx -T`.
+# Пошаговая установка, проверки и откат — deploy/VARNISH.md.
+# ============================================================================
+
+server {
+    listen 127.0.0.1:8080;
+    server_name _;
+    client_max_body_size 12m;          # фото книг из админки
+
+    access_log /var/log/nginx/ready-backend.access.log;
+    error_log  /var/log/nginx/ready-backend.error.log;
+
+    location / {
+        proxy_pass http://unix:/home/semen/ready/ready.sock;
+        proxy_set_header Host $host;
+        # X-Real-IP и X-Forwarded-* приходят от фронтового nginx через Varnish;
+        # не переписываем их, иначе Django потеряет https и адрес клиента
+        # (SECURE_PROXY_SSL_HEADER читает X-Forwarded-Proto, лимит заказов — XFF)
+        proxy_set_header X-Real-IP $http_x_real_ip;
+        proxy_set_header X-Forwarded-For $http_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+    }
+}

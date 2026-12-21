@@ -1,0 +1,368 @@
+# Varnish для ready: как перейти
+
+Статус: образец, на сервере не применялся. Подготовлено 2026-12-19 по коду
+(`storefront/views.py`, `storefront/api.py`, `storefront/middleware.py`,
+`shop_admin/settings.py`) и фактам прода из SESSION 2026-12-16.
+Обновлено 2026-12-20: канонический домен — `https://goraknig.ru` (с 2026-12-19),
+`www.goraknig.ru`, старый `v3144166.hosted-by-vdsina.ru` и заход по IP — 301 на него;
+образцы nginx обновлены по `deploy/nginx-ready.conf.example`, проба VCL шлёт `Host: goraknig.ru`.
+
+Все действия на сервере — только с явного «да» человека (`docs/rules/deploy.md`).
+Правки конфигов на сервере руками не делаем: этот файл и примеры рядом — в git.
+
+## Что уже есть в коде (эти слои остаются)
+
+| Слой | Где | Что делает |
+|---|---|---|
+| 1. HTTP | `storefront/views.py:31-62`, `middleware.py:15-24` | страница витрины: `ETag` (mtime+размер), `Last-Modified`, 304; gzip только для витрины и `/api/` |
+| 2. API | `storefront/api.py:145-212` | готовые ответы `/api/books/`, `/api/books/<pk>/`, `/api/categories/`, `/api/conditions/` в `LocMemCache`; ключ содержит отпечаток каталога (число видимых книг + `max(updated_at)`); TTL 120 с (книги) и 300 с (справочники); `ETag` + `no-cache` |
+| 3. Браузер | `knigi/assets/js/api.js:79-127` | `localStorage` `gory-knig:cache:v1:*`, TTL 10 мин, ≤300 КБ |
+
+Varnish встаёт перед Django и кэширует то же, что слой 2, но без запуска Python.
+`LocMemCache` в Django остаётся: Varnish — не замена, а прослойка.
+
+## Схема
+
+Varnish не умеет TLS, поэтому «сэндвич»: TLS терминирует фронтовой nginx,
+внутренний nginx принимает от Varnish и проксирует в gunicorn.
+
+```
+клиент -> nginx :443 (TLS, certbot)          deploy/nginx-ready-varnish.conf.example
+       -> Varnish 127.0.0.1:6081             deploy/varnish-ready.vcl
+       -> nginx 127.0.0.1:8080               deploy/nginx-ready-backend.conf.example
+       -> gunicorn (unix /home/semen/ready/ready.sock)
+```
+
+- `/static/` и `/media/` фронтовой nginx отдаёт сам — Varnish их не видит.
+- Порты связаны: `-a 127.0.0.1:6081` (VARNISH.md, шаг 5) = `proxy_pass` фронта;
+  `backend default { .port = "8080" }` в VCL = `listen 127.0.0.1:8080` внутреннего nginx.
+  Эти связки проверяет тест `admin_panel/tests_deploy_config.py`.
+
+## Что кэширует Varnish, а что нет
+
+| Путь | Действие | TTL | Почему |
+|---|---|---|---|
+| `GET /`, `/index.html` | кэш, если у клиента есть cookie `csrftoken`; иначе pass | 5 мин | страница выставляет `csrftoken` (`@ensure_csrf_cookie`), без cookie `POST /api/orders/` получит 403 |
+| `GET /api/books/`, `/api/books/<pk>/`, `/api/categories/`, `/api/conditions/` | кэш | 120 с | = `STOREFRONT_CATALOG_CACHE_TTL`; ключ Varnish — URL с query, фильтры кэшируются раздельно |
+| `GET /robots.txt`, `/sitemap.xml` | кэш | 5 мин | статические ответы Django |
+| `POST /api/orders/`, `/api/subscribe/` | pass | — | меняют остатки, нужен заголовок `X-CSRFToken` и cookie |
+| `/admin/`, `/shop/` | pass | — | сессии, CSRF, формы |
+| любые не-GET/HEAD, `Authorization`, `sessionid` | pass | — | приватное и изменяющее |
+| `GET` с ответом не 200 | не кэшируется | 0 | 404 снятой книги, 403 CSRF, 5xx |
+| `/static/`, `/media/` | мимо Varnish | — | отдаёт фронтовой nginx |
+| `GET` с прочим query (`/?utm_source=…`, `/index.html?x=1`) | не кэшируется, отдаёт Django | — | сравнение строгое — только `/` и `/index.html` без query; поведение как до Varnish |
+
+TTL 120 с для `/api/categories/` и `/api/conditions/` меньше, чем 300 с в `LocMemCache`
+Django (`STOREFRONT_CACHE_TTL`): это безопаснее — Varnish просто переспросит Django,
+а тот отдаст из своего кэша. Для книг оба TTL равны 120 с.
+
+Почему в VCL у каждой кэшируемой ветки `return (deliver)`: встроенный
+`vcl_backend_response` Varnish помечает объект некэшируемым, если видит
+`Cache-Control: no-cache|max-age=0` или `Set-Cookie` — а Django отдаёт `/` с
+`max-age=0` и `Set-Cookie: csrftoken`, API — с `no-cache`. Без `return (deliver)`
+кэш не заработает.
+
+Сжатие: кэшируемые ответы Varnish хранит и отдаёт в gzip (`beresp.do_gzip`), а у Django
+gzip для них не просит — `vcl_backend_fetch` снимает `Accept-Encoding` только у
+кэшируемых запросов (иначе двойное сжатие). `Accept-Encoding` клиента не трогаем:
+по нему Varnish решает, отдать сохранённый gzip или распаковать.
+
+## Шаги (на сервере, после «да»)
+
+### Шаг 0. Собрать факты (только чтение)
+
+```bash
+ssh semen@v3144166.hosted-by-vdsina.ru
+cat /etc/os-release; free -m; df -h /; nproc
+sudo nginx -T | tee /tmp/nginx-before.txt
+ss -ltnp | grep -E ':(80|443|6081|6082|8080)\b'
+systemctl status gunicorn --no-pager | head -5
+systemctl cat varnish 2>/dev/null | head -40   # что пакет прописал в ExecStart
+apt-cache policy varnish
+```
+
+Ожидаем: в `nginx -T` один активный `server` на 443 с
+`location / → proxy_pass http://unix:/home/semen/ready/ready.sock`, порт 80 → 301;
+порты 6081/6082/8080 свободны. Версия varnish из репозитория ОС (Ubuntu 22.04 → 6.0.x,
+24.04 → 7.1.1-1.1ubuntu1; `vcl 4.1` поддерживают обе, наш VCL проверен на
+`varnish:7.1` в docker). Если `systemctl cat varnish` пока нет —
+пакет ещё не ставили, шаг 0 это и фиксирует. Домен сайта сверить с `nginx -T`:
+канонический — `goraknig.ru` (с 2026-12-19), `www.goraknig.ru` и старый
+`v3144166.hosted-by-vdsina.ru` отдают 301 на него (README §15).
+
+### Шаг 1. Бэкап конфигов
+
+```bash
+sudo cp -a /etc/nginx /root/nginx-backup-$(date +%F)
+sudo tar czf /root/varnish-backup-$(date +%F).tgz \
+  /etc/varnish /etc/default/varnish /lib/systemd/system/varnish.service 2>/dev/null || true
+```
+
+Если `/etc/default/varnish` нет (Ubuntu 24.04) — это нормально, `|| true` молча
+пропустит; главное — копия `/etc/nginx` и `/etc/varnish` из первой команды.
+
+### Шаг 2. Установка Varnish
+
+```bash
+sudo apt-get update && sudo apt-get install -y varnish
+varnishd -V
+```
+
+Пакет `varnish 7.1.1-1.1ubuntu1` (Ubuntu 24.04) ставит юнит
+`/lib/systemd/system/varnish.service`:
+
+```ini
+[Service]
+Type=simple
+ExecStart=/usr/sbin/varnishd \
+  -j unix,user=vcache -F \
+  -a :6081 -T localhost:6082 \
+  -f /etc/varnish/default.vcl \
+  -S /etc/varnish/secret \
+  -s malloc,256m
+```
+
+То есть сервис слушает **6081 на всех интерфейсах** (снаружи закрыт ufw: разрешены
+только 22/80/443), держит 256 МБ кэша, работает в foreground (`-F` — при
+`Type=simple` без него сервис сразу «завершится») и с секретом CLI
+`/etc/varnish/secret` (postinst создаёт пользователей `varnish`, `vcache`,
+`varnishlog` и этот файл). После установки сервис, скорее всего, уже поднят с
+`default.vcl` — чтобы не держать 256 МБ кэша до шага 5, остановить сразу:
+
+```bash
+sudo systemctl stop varnish
+```
+
+Всё остальное (адрес 127.0.0.1, наш VCL, `malloc,64m`, сохранение `-F -j -S`)
+переопределяет шаг 5. `systemctl status varnish` до него может показать
+`failed`/`inactive` — не пугаться и не «чинить» руками.
+
+### Шаг 3. Внутренний nginx на 127.0.0.1:8080
+
+Файл `/etc/nginx/sites-available/ready-backend` — по образцу
+`deploy/nginx-ready-backend.conf.example`, симлинк в `sites-enabled`:
+
+```bash
+sudo ln -s /etc/nginx/sites-available/ready-backend /etc/nginx/sites-enabled/ready-backend
+sudo nginx -t && sudo systemctl reload nginx
+curl -s -o /dev/null -D - -H 'Host: goraknig.ru' \
+  -H 'X-Forwarded-Proto: https' http://127.0.0.1:8080/api/books/ | head -8
+```
+
+Ожидаем 200 и заголовки Django (`ETag`, `Cache-Control: public, no-cache`).
+Сайт на :443 ещё не тронут.
+
+### Шаг 4. Положить VCL и проверить синтаксис
+
+```bash
+sudo cp /home/semen/ready/deploy/varnish-ready.vcl /etc/varnish/ready.vcl
+sudo varnishd -C -f /etc/varnish/ready.vcl > /dev/null && echo "VCL ok"
+```
+
+Если `varnishd -C` ругается — смотреть строку из вывода, не запускать сервис.
+
+### Шаг 5. systemd-override для Varnish
+
+`systemctl edit` интерактивен (открывает редактор) — вместо него drop-in файл,
+тот же `/etc/systemd/system/varnish.service.d/override.conf`:
+
+```bash
+sudo install -d /etc/systemd/system/varnish.service.d
+sudo tee /etc/systemd/system/varnish.service.d/override.conf > /dev/null <<'EOF'
+[Service]
+ExecStart=
+ExecStart=/usr/sbin/varnishd \
+  -j unix,user=vcache \
+  -F \
+  -S /etc/varnish/secret \
+  -a 127.0.0.1:6081 \
+  -T 127.0.0.1:6082 \
+  -f /etc/varnish/ready.vcl \
+  -s malloc,64m
+EOF
+
+sudo systemctl daemon-reload && sudo systemctl restart varnish
+sudo systemctl status varnish --no-pager | head -5
+sudo varnishadm -S /etc/varnish/secret -T 127.0.0.1:6082 backend.list   # ожидаем backend0 ... Healthy
+free -m                                              # Varnish ~70-90 МБ RSS
+curl -s -o /dev/null -D - -H 'Host: goraknig.ru' \
+  -H 'X-Forwarded-Proto: https' http://127.0.0.1:6081/api/books/ | head -10
+```
+
+Флаги в `ExecStart` — из юнита пакета и обязательны: `-F` (иначе `Type=simple`
+посчитает сервис завершённым), `-j unix,user=vcache` (джейл), `-S /etc/varnish/secret`
+(секрет CLI). Секрет нужен и для `varnishadm`: без `-S /etc/varnish/secret` он
+отвечает `Authentication required` (проверено в docker `varnish:7.1`); из-за этого
+же `systemctl reload varnish` (`varnishreload` без `-S`) не работает — только
+`restart`. `-T 127.0.0.1:6082` — управление varnishadm только с localhost;
+`-s malloc,64m` — потолок кэша, на сервере всего 961 МБ RAM.
+
+Если `backend.list` показывает `Sick` — `/var/log/nginx/ready-backend.error.log`
+и `journalctl -u varnish -n 30`.
+
+### Шаг 6. Переключить фронтовой nginx на Varnish
+
+В `/etc/nginx/sites-enabled/ready` (копия из шага 1) `location /` заменить на:
+
+```nginx
+server {
+    # ... ssl_certificate, server_name, client_max_body_size — как было ...
+
+    # Служебные методы Varnish снаружи не пропускаем: client.ip для Varnish —
+    # всегда 127.0.0.1, поэтому одной проверки в VCL мало
+    if ($request_method !~ ^(GET|HEAD|POST)$) {
+        return 405;
+    }
+
+    location / {
+        proxy_pass http://127.0.0.1:6081;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;   # TLS тут, дальше Varnish идёт по http
+    }
+}
+```
+
+- `location /static/` и `location /media/` — не трогать (мимо Varnish, как сейчас).
+- Блоки домена из `nginx -T` — не трогать: 301 для `www.goraknig.ru`, старого
+  `v3144166.hosted-by-vdsina.ru` и захода по IP, сертификаты и `server_name goraknig.ru`.
+  Редирект остаётся внутри `location /`, иначе certbot при автопродлении не вставит
+  проверку acme-challenge.
+- `location = /desktop.html`, `location = /mobile.html` (301 на `/`) и
+  `location = /gory-knig-site.zip` (404) — оставить в nginx: до Varnish они не доходят.
+- Отдельные `location /api/`, `/admin/`, `/shop/` с `proxy_pass` в сокет — убрать:
+  теперь всё это идёт через `location /` → Varnish, он сам делает pass.
+- Образец целиком — `deploy/nginx-ready-varnish.conf.example`.
+- Ограничение методов `if ($request_method !~ ^(GET|HEAD|POST)$) { return 405; }` есть
+  и в сниппете выше, и в образце фронта: без него внешний `curl -X PURGE https://<домен>/`
+  доходил бы до Varnish, где `client.ip` всегда `127.0.0.1`. `BAN` в VCL не выведен
+  намеренно — сброс кэша только через `varnishadm`.
+
+```bash
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+### Шаг 7. Проверки после переключения
+
+```bash
+H=https://goraknig.ru
+
+# 1. API: первый запрос — MISS/pass, второй — HIT, Age растёт
+# (-H 'Accept-Encoding: gzip' нужен, иначе content-encoding в ответе не появится)
+curl -s -o /dev/null -D - -H 'Accept-Encoding: gzip' $H/api/books/ | grep -Ei 'HTTP/|age|x-cache|cache-control|etag|content-encoding'
+curl -s -o /dev/null -D - $H/api/books/ | grep -Ei 'HTTP/|age|x-cache'
+curl -s -o /dev/null -D - "$H/api/books/?page=2" | grep -Ei 'HTTP/|x-cache'
+
+# 2. Страница: без cookie — Django (Set-Cookie: csrftoken), с cookie — HIT
+rm -f /tmp/c.txt
+curl -s -o /dev/null -D - -c /tmp/c.txt $H/ | grep -Ei 'HTTP/|set-cookie|x-cache|cache-control'
+curl -s -o /dev/null -D - -H 'Accept-Encoding: gzip' -b /tmp/c.txt $H/ | grep -Ei 'HTTP/|x-cache|age|content-encoding'
+curl -s -o /dev/null -D - -b /tmp/c.txt $H/ | grep -Ei 'HTTP/|x-cache|age'
+
+# 3. Админка не закэширована
+curl -s -o /dev/null -D - $H/admin/ | grep -Ei 'HTTP/|location|x-cache'
+
+# 3a. 301 домена на месте (www, старый хост, HTTP) и PURGE снаружи закрыт
+curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' https://www.goraknig.ru/
+curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' https://v3144166.hosted-by-vdsina.ru/
+curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' http://goraknig.ru/
+curl -s -o /dev/null -w '%{http_code}\n' -X PURGE $H/api/books/   # ожидаем 405
+
+# 4. Статистика и лог
+sudo varnishstat -1 | grep -E 'MAIN.cache_hit|MAIN.cache_miss|MAIN.n_object|SMA.s0.g_bytes'
+sudo varnishlog -d -n 20 -q 'ReqURL ~ "^/api/books/"' | head -40
+```
+
+Ручной сценарий в браузере (обязательно — кэш не должен ломать заказ):
+
+1. Приватное окно → `/` → DevTools → Cookies: есть `csrftoken`.
+2. Добавить книгу в корзину → оформить заказ → заказ виден в админке
+   («Заказы витрины»), остаток книги уменьшился.
+3. Подписка на письма → запись в админке.
+4. `/admin/` — вход работает, статика админки грузится.
+5. Карточка книги и фото на витрине открываются.
+6. В `varnishlog` при заказе видно `Pass` на `POST /api/orders/`.
+
+### Шаг 8. Инвалидация (после публикации книг и деплоя витрины)
+
+```bash
+# книги опубликованы или правлены в админке — сбросить API
+sudo varnishadm -S /etc/varnish/secret -T 127.0.0.1:6082 'ban req.url ~ "^/api/"'
+
+# после деплоя с пересборкой knigi/dist — сбросить страницу
+sudo varnishadm -S /etc/varnish/secret -T 127.0.0.1:6082 'ban req.url == "/"'
+sudo varnishadm -S /etc/varnish/secret -T 127.0.0.1:6082 'ban req.url == "/index.html"'
+sudo varnishadm -S /etc/varnish/secret -T 127.0.0.1:6082 'ban.list'
+
+# грубый вариант после крупного деплоя: кэш в памяти, рестарт его чистит
+sudo systemctl restart varnish
+```
+
+`varnishadm` — через `sudo` и с `-S /etc/varnish/secret` (файл секрета 0600, root).
+
+Без ban максимальное устаревание: API — 120 с, страница — 5 мин.
+
+### Шаг 9. Откат (≤ 2 минут)
+
+```bash
+# вернуть в /etc/nginx/sites-enabled/ready прежний location / → proxy_pass http://unix:/home/semen/ready/ready.sock;
+sudo nginx -t && sudo systemctl reload nginx
+sudo systemctl disable --now varnish
+sudo unlink /etc/nginx/sites-enabled/ready-backend   # удаление ссылки — только с «да»
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+БД и данные не затрагиваются: Varnish — только HTTP-прослойка.
+
+## Риски
+
+- **RAM 961 МБ**: Varnish 64 МБ + объекты кэша; после запуска смотреть `free -m` и
+  `dmesg -T | grep -i oom` (PostgreSQL на этом сервере уже падал на миграции 0096).
+  Тесно — `-s malloc,32m` (и/или `-l 32m`: VSL-лог по умолчанию 80 МБ).
+- **Юнит пакета (Ubuntu 24.04, varnish 7.1.1)**: `Type=simple`, `-F`,
+  `-j unix,user=vcache`, `-a :6081` (все интерфейсы), `-S /etc/varnish/secret`,
+  `malloc,256m`. Drop-in шага 5 сохраняет `-F -j -S`, меняя только адрес, VCL и размер
+  кэша: без `-F` сервис при `Type=simple` не живёт, без `-S` в `varnishadm` —
+  `Authentication required`; `systemctl reload varnish` не использовать — только
+  `restart`. Снаружи 6081 закрыт ufw (разрешены 22/80/443).
+- **Ключ кэша = URL с query-строкой**: поиск `?q=...` плодит ключи, `malloc,64m`
+  вытесняет по LRU. Если поиск станет заметной долей трафика — добавить в `vcl_recv`
+  строку `if (req.url ~ "^/api/books/.*[?&]q=") { return (pass); }` (в VCL её нет,
+  чтобы не держать закомментированный код).
+- **Свежесть**: после публикации в админке до обновления API — до 120 с (ban решает);
+  после деплоя новой сборки витрины — до 5 мин, если не сделать ban страницы.
+- **ALLOWED_HOSTS** на проде задан в `.env` (домен + IP + localhost), не `'*'`;
+  проба в VCL шлёт `Host: goraknig.ru` (канонический домен) явно. Значения
+  `.env` не читать и не выводить.
+- **Cloudflare**: DNS `goraknig.ru` с 2026-12-19 на Cloudflare. На 2026-12-20
+  проксирование выключено (`cf-ray` в ответах нет): `ban` в Varnish действует
+  мгновенно, `X-Real-IP` — настоящий адрес клиента. Если позже включат оранжевую
+  тучку: проверить `cf-cache-status` (CF не должен кэшировать `/` и `/api/`),
+  помнить, что ban в Varnish не чистит кэш CF, а в логах будет IP Cloudflare.
+
+## Чек-лист деплоя (добавить к обычному порядку)
+
+1. После `systemctl restart gunicorn` — `sudo varnishadm -S /etc/varnish/secret -T 127.0.0.1:6082 'ban req.url ~ "^/api/"'`.
+2. Если пересобирался `knigi/dist` — ещё `ban` на `/` и `/index.html`.
+3. Смоук: `/api/books/` (HIT на повторе), `/` (HIT с cookie), `/admin/` (не закэширован).
+
+## Чем проверено локально
+
+```bash
+cd ~/Desktop/ready
+venv/bin/python manage.py test admin_panel.tests_deploy_config
+```
+
+Тест сверяет: порты между VCL и конфигами nginx, правила pass, guard `bereq.uncacheable`
+(`Set-Cookie` не снимается у pass-запросов — иначе заказ получит 403 CSRF), наличие
+`return (deliver)` в каждой кэшируемой ветке, покрытие маршрутов `storefront/urls.py`
+по регуляркам, извлечённым из VCL (новый маршрут API без решения «кэш/pass» уронит
+тест), синхронность TTL с `STOREFRONT_CATALOG_CACHE_TTL` (120 с), домен в пробе и
+образцах, ограничение методов во фронтовом nginx. Живой Varnish тест не запускает.
+
+VCL прогнан `varnishd -C` в docker на `varnish:7.1` (версия из Ubuntu 24.04), `7.6` и
+`6.0`; там же проверено, что при `-S` в varnishd `varnishadm` без `-S` отвечает
+`Authentication required`. Юнит пакета Ubuntu 24.04 сверен по самому `.deb` из
+`archive.ubuntu.com`.
