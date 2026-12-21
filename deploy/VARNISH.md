@@ -3,6 +3,9 @@
 Статус: образец, на сервере не применялся. Подготовлено 2026-12-19 по коду
 (`storefront/views.py`, `storefront/api.py`, `storefront/middleware.py`,
 `shop_admin/settings.py`) и фактам прода из SESSION 2026-12-16.
+Обновлено 2026-12-20: канонический домен — `https://goraknig.ru` (с 2026-12-19),
+`www.goraknig.ru`, старый `v3144166.hosted-by-vdsina.ru` и заход по IP — 301 на него;
+образцы nginx обновлены по `deploy/nginx-ready.conf.example`, проба VCL шлёт `Host: goraknig.ru`.
 
 Все действия на сервере — только с явного «да» человека (`docs/rules/deploy.md`).
 Правки конфигов на сервере руками не делаем: этот файл и примеры рядом — в git.
@@ -83,7 +86,8 @@ apt-cache policy varnish
 порты 6081/6082/8080 свободны. Версия varnish из репозитория ОС (Ubuntu 22.04 → 6.0.x,
 24.04 → 7.x; `vcl 4.1` поддерживают обе). Если `systemctl cat varnish` пока нет —
 пакет ещё не ставили, шаг 0 это и фиксирует. Домен сайта сверить с `nginx -T`:
-в образцах `v3144166.hosted-by-vdsina.ru` (README §15, живые проверки 2026-12-15).
+канонический — `goraknig.ru` (с 2026-12-19), `www.goraknig.ru` и старый
+`v3144166.hosted-by-vdsina.ru` отдают 301 на него (README §15).
 
 ### Шаг 1. Бэкап конфигов
 
@@ -117,7 +121,7 @@ varnishd -V
 ```bash
 sudo ln -s /etc/nginx/sites-available/ready-backend /etc/nginx/sites-enabled/ready-backend
 sudo nginx -t && sudo systemctl reload nginx
-curl -s -o /dev/null -D - -H 'Host: v3144166.hosted-by-vdsina.ru' \
+curl -s -o /dev/null -D - -H 'Host: goraknig.ru' \
   -H 'X-Forwarded-Proto: https' http://127.0.0.1:8080/api/books/ | head -8
 ```
 
@@ -154,7 +158,7 @@ sudo systemctl daemon-reload && sudo systemctl restart varnish
 sudo systemctl status varnish --no-pager | head -5
 sudo varnishadm -T 127.0.0.1:6082 backend.list      # ожидаем backend0 ... Healthy
 free -m                                              # Varnish ~70-90 МБ RSS
-curl -s -o /dev/null -D - -H 'Host: v3144166.hosted-by-vdsina.ru' \
+curl -s -o /dev/null -D - -H 'Host: goraknig.ru' \
   -H 'X-Forwarded-Proto: https' http://127.0.0.1:6081/api/books/ | head -10
 ```
 
@@ -188,6 +192,12 @@ server {
 ```
 
 - `location /static/` и `location /media/` — не трогать (мимо Varnish, как сейчас).
+- Блоки домена из `nginx -T` — не трогать: 301 для `www.goraknig.ru`, старого
+  `v3144166.hosted-by-vdsina.ru` и захода по IP, сертификаты и `server_name goraknig.ru`.
+  Редирект остаётся внутри `location /`, иначе certbot при автопродлении не вставит
+  проверку acme-challenge.
+- `location = /desktop.html`, `location = /mobile.html` (301 на `/`) и
+  `location = /gory-knig-site.zip` (404) — оставить в nginx: до Varnish они не доходят.
 - Отдельные `location /api/`, `/admin/`, `/shop/` с `proxy_pass` в сокет — убрать:
   теперь всё это идёт через `location /` → Varnish, он сам делает pass.
 - Образец целиком — `deploy/nginx-ready-varnish.conf.example`.
@@ -203,7 +213,7 @@ sudo nginx -t && sudo systemctl reload nginx
 ### Шаг 7. Проверки после переключения
 
 ```bash
-H=https://v3144166.hosted-by-vdsina.ru
+H=https://goraknig.ru
 
 # 1. API: первый запрос — MISS/pass, второй — HIT, Age растёт
 # (-H 'Accept-Encoding: gzip' нужен, иначе content-encoding в ответе не появится)
@@ -219,6 +229,12 @@ curl -s -o /dev/null -D - -b /tmp/c.txt $H/ | grep -Ei 'HTTP/|x-cache|age'
 
 # 3. Админка не закэширована
 curl -s -o /dev/null -D - $H/admin/ | grep -Ei 'HTTP/|location|x-cache'
+
+# 3a. 301 домена на месте (www, старый хост, HTTP) и PURGE снаружи закрыт
+curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' https://www.goraknig.ru/
+curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' https://v3144166.hosted-by-vdsina.ru/
+curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' http://goraknig.ru/
+curl -s -o /dev/null -w '%{http_code}\n' -X PURGE $H/api/books/   # ожидаем 405
 
 # 4. Статистика и лог
 sudo varnishstat -1 | grep -E 'MAIN.cache_hit|MAIN.cache_miss|MAIN.n_object|SMA.s0.g_bytes'
@@ -276,8 +292,13 @@ sudo nginx -t && sudo systemctl reload nginx
 - **Свежесть**: после публикации в админке до обновления API — до 120 с (ban решает);
   после деплоя новой сборки витрины — до 5 мин, если не сделать ban страницы.
 - **ALLOWED_HOSTS** на проде задан в `.env` (домен + IP + localhost), не `'*'`;
-  проба в VCL шлёт Host явно, чтобы не зависеть от этого списка. Значения `.env`
-  не читать и не выводить.
+  проба в VCL шлёт `Host: goraknig.ru` (канонический домен) явно. Значения
+  `.env` не читать и не выводить.
+- **Cloudflare**: DNS `goraknig.ru` с 2026-12-19 на Cloudflare. На 2026-12-20
+  проксирование выключено (`cf-ray` в ответах нет): `ban` в Varnish действует
+  мгновенно, `X-Real-IP` — настоящий адрес клиента. Если позже включат оранжевую
+  тучку: проверить `cf-cache-status` (CF не должен кэшировать `/` и `/api/`),
+  помнить, что ban в Varnish не чистит кэш CF, а в логах будет IP Cloudflare.
 
 ## Чек-лист деплоя (добавить к обычному порядку)
 

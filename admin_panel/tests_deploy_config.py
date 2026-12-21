@@ -77,6 +77,13 @@ def if_blocks(text):
         position = start + len(marker)
 
 
+def server_block(text, marker):
+    """Блок `server { ... }` конфига nginx, содержащий marker."""
+    at = text.index(marker)
+    start = text.rindex('server {', 0, at)
+    return brace_block(text[start:], 'server')
+
+
 class VarnishVclTests(SimpleTestCase):
     """`deploy/varnish-ready.vcl`: версия, правила pass/hash, кэш и TTL."""
 
@@ -98,7 +105,8 @@ class VarnishVclTests(SimpleTestCase):
     def test_probe_declared_before_backend_and_has_host(self):
         probe = brace_block(read(VCL_FILE), 'probe ready_health')
         self.assertIn('GET /robots.txt HTTP/1.1', probe)
-        self.assertIn('"Host: v3144166.hosted-by-vdsina.ru"', probe)
+        # Канонический домен: он точно есть в ALLOWED_HOSTS прода
+        self.assertIn('"Host: goraknig.ru"', probe)
         self.assertIn('.expected_response = 200;', probe)
         self.assertIn('.probe = ready_health;', brace_block(self.vcl, 'backend default'))
         # VCL не соберётся, если проба объявлена после использования.
@@ -284,19 +292,75 @@ class NginxSamplesTests(SimpleTestCase):
         self.assertIn('return 405;', methods)
         # Фильтр стоит на уровне server и до location — покрывает все пути
         self.assertLess(conf.index('if ($request_method'), conf.index('location /static/'))
-        # Домен — как в фактах прода (README §15, живая проверка 2026-12-15)
-        self.assertIn('server_name v3144166.hosted-by-vdsina.ru;', conf)
+        # Канонический домен — как в фактах прода (README §15, DOMAIN с 2026-12-19)
+        self.assertIn('server_name goraknig.ru;', conf)
 
     def test_front_nginx_keeps_tls(self):
         conf = without_comments(read(FRONT_NGINX))
         self.assertIn('listen 443 ssl;', conf)
-        self.assertIn('return 301 https://$host$request_uri;', conf)
+        self.assertIn('return 301 https://goraknig.ru$request_uri;', conf)
         self.assertIn('ssl_certificate /etc/letsencrypt/live/', conf)
 
     def test_direct_sample_points_to_varnish_variant(self):
         direct = read(DIRECT_NGINX)
         self.assertIn('varnish-ready.vcl', direct)
         self.assertIn('VARNISH.md', direct)
+
+
+class FrontNginxDomainTests(SimpleTestCase):
+    """`deploy/nginx-ready-varnish.conf.example`: домен как в main-образце (goraknig.ru)."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.conf = without_comments(read(FRONT_NGINX))
+
+    def test_canonical_domain_and_cert(self):
+        self.assertIn('server_name goraknig.ru;', self.conf)
+        self.assertIn('server_name www.goraknig.ru;', self.conf)
+        self.assertIn('server_name v3144166.hosted-by-vdsina.ru;', self.conf)
+        # Один сертификат на три имени, cert-name от старого адреса
+        self.assertIn(
+            '/etc/letsencrypt/live/v3144166.hosted-by-vdsina.ru/fullchain.pem', self.conf
+        )
+        self.assertIn(
+            '/etc/letsencrypt/live/v3144166.hosted-by-vdsina.ru/privkey.pem', self.conf
+        )
+        self.assertNotIn('example.com', self.conf)
+
+    def test_redirects_www_old_host_and_ip(self):
+        """www, старый хост и заход по IP — 301 на https://goraknig.ru."""
+        self.assertGreaterEqual(
+            self.conf.count('return 301 https://goraknig.ru$request_uri;'), 4
+        )
+        # Ловушка default-сервера для обращений по IP
+        self.assertIn('server_name 178.20.41.120 _;', self.conf)
+        # Редирект домена внутри location — иначе certbot не вставит acme-challenge
+        self.assertIn(
+            'location / {\n'
+            '        return 301 https://goraknig.ru$request_uri;\n'
+            '    }',
+            self.conf,
+        )
+
+    def test_proxy_to_varnish_only_in_canonical_https_block(self):
+        block = server_block(self.conf, 'server_name goraknig.ru;')
+        self.assertIn('listen 443 ssl;', block)
+        self.assertIn('proxy_pass http://127.0.0.1:6081;', block)
+        # Фильтр методов — на уровне server, до location
+        self.assertIn('if ($request_method !~ ^(GET|HEAD|POST)$)', block)
+        self.assertLess(block.index('if ($request_method'), block.index('location /static/'))
+        # В редиректных блоках (www, старый хост, HTTP) проксирования нет
+        self.assertEqual(self.conf.count('proxy_pass '), 1)
+
+    def test_old_short_urls_still_handled_by_nginx(self):
+        """Редиректы старых версий и запрет архива остаются в nginx, а не в VCL."""
+        block = server_block(self.conf, 'server_name goraknig.ru;')
+        self.assertIn('location = /desktop.html', block)
+        self.assertIn('location = /mobile.html', block)
+        self.assertIn('location = /gory-knig-site.zip', block)
+        self.assertIn('return 301 /;', block)
+        self.assertIn('return 404;', block)
 
 
 class GuideConsistencyTests(SimpleTestCase):
@@ -336,11 +400,17 @@ class GuideConsistencyTests(SimpleTestCase):
         self.assertIn('systemctl disable --now varnish', self.guide)
 
     def test_domain_spelling_is_consistent(self):
-        """Опечатка в домене ломает пробу (Host) и пути сертификатов."""
+        """Канонический домен — goraknig.ru; старый vdsina только в 301/сертификатах/ssh."""
+        # ssh-адрес сервера остался техническим (README §15.1)
         self.assertIn('semen@v3144166.hosted-by-vdsina.ru', self.guide)
+        # В проверках после переключения — канонический домен
+        self.assertIn('H=https://goraknig.ru', self.guide)
+        # Проба VCL ходит по каноническому домену
+        self.assertIn('"Host: goraknig.ru"', read(VCL_FILE))
         for text in (self.guide, read(VCL_FILE), read(FRONT_NGINX)):
-            self.assertIn('v3144166.hosted-by-vdsina.ru', text)
             self.assertNotIn('hosted-vdsina.ru', text)
+        # Старый хост остаётся в путях сертификата и 301
+        self.assertIn('v3144166.hosted-by-vdsina.ru', read(FRONT_NGINX))
 
     def test_samples_have_no_secrets(self):
         for path in (VCL_FILE, FRONT_NGINX, BACKEND_NGINX, GUIDE):

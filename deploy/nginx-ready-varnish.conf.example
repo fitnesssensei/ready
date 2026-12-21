@@ -6,39 +6,69 @@
 #          -> внутренний nginx 127.0.0.1:8080 (deploy/nginx-ready-backend.conf.example)
 #          -> gunicorn на unix-сокете /home/semen/ready/ready.sock.
 #
-# Отличия от схемы без Varnish (deploy/nginx-ready.conf.example):
+# Взят за основу действующий образец deploy/nginx-ready.conf.example: канонический
+# домен goraknig.ru (с 2026-12-19), 301 для www.goraknig.ru, старого
+# v3144166.hosted-by-vdsina.ru и захода по IP, редирект внутри location
+# (чтобы certbot мог вставить проверку acme-challenge при автопродлении).
+#
+# Отличия от варианта без Varnish (deploy/nginx-ready.conf.example):
+#   * location / (витрина, /api/, /admin/, /shop/, robots.txt, sitemap.xml) уходит
+#     в Varnish: кэшировать или пропускать решает VCL (deploy/varnish-ready.vcl);
+#   * отдельных location под /api/, /admin/, /shop/ и proxy_pass в сокет нет —
+#     всё это идёт через location / -> Varnish, он сам делает pass;
 #   * /static/ и /media/ по-прежнему отдаёт сам nginx — мимо Varnish;
-#   * весь остальной путь (/, /api/, /admin/, /shop/, robots, sitemap) уходит
-#     в Varnish, а кэшировать или пропускать решает VCL (deploy/varnish-ready.vcl);
-#   * отдельных location под /api/, /admin/, /shop/ нет: лишние проксирования
-#     только путают — Varnish сам делает pass для этих путей;
 #   * X-Forwarded-Proto ставится жёстко https: TLS терминируется здесь,
 #     дальше Varnish идёт по http;
 #   * методы кроме GET/HEAD/POST режутся здесь же (return 405) — иначе
 #     внешний клиент мог бы послать PURGE/BAN в Varnish через этот прокси
 #     (client.ip для Varnish — всегда 127.0.0.1).
-# Домен v3144166.hosted-by-vdsina.ru взят из фактов прода
-# (deploy/nginx-ready.conf.example, README §15) — сверить с `nginx -T`.
 #
+# Сертификат Let's Encrypt один на три имени, cert-name остался от старого
+# адреса: /etc/letsencrypt/live/v3144166.hosted-by-vdsina.ru/.
 # Перед правкой на сервере: `nginx -T` и сравнить с этим файлом; пути /static/
 # и /media/ переносить из действующего конфига как есть.
 # Порядок применения и откат — deploy/VARNISH.md (шаги 6 и 9).
 # ============================================================================
 
-# ── HTTP: только редирект на HTTPS ──────────────────────────────────────────
+# ── HTTP: ловушка для обращений по IP и редиректы на HTTPS ──────────────────
 server {
     listen 80;
     listen [::]:80;
-    server_name v3144166.hosted-by-vdsina.ru;   # ← сверить с действующим конфигом
-    return 301 https://$host$request_uri;
+    server_name 178.20.41.120 _;   # прямой заход по IP → канонический домен
+    return 301 https://goraknig.ru$request_uri;
 }
 
+# Домен goraknig.ru: HTTP -> HTTPS (канонический адрес — без www)
+server {
+    listen 80;
+    listen [::]:80;
+    server_name goraknig.ru www.goraknig.ru;
+    # Редирект внутри location: certbot при продлении вставляет сюда
+    # location = /.well-known/acme-challenge/... и проверка проходит.
+    location / {
+        return 301 https://goraknig.ru$request_uri;
+    }
+}
+
+# Старый технический адрес (HTTP): 301 на канонический домен
+server {
+    listen 80;
+    listen [::]:80;
+    server_name v3144166.hosted-by-vdsina.ru;
+    location / {
+        return 301 https://goraknig.ru$request_uri;
+    }
+}
+
+# ── HTTPS: основной сервер ───────────────────────────────────────────────────
 server {
     listen 443 ssl;
     listen [::]:443 ssl;
-    server_name v3144166.hosted-by-vdsina.ru;  # ← сверить с действующим конфигом
+    server_name goraknig.ru;
 
-    # Сертификат Let's Encrypt: эти строки certbot вписывает сам
+    # Сертификат Let's Encrypt — один на три имени: cert-name остался от
+    # старого технического адреса, SAN: v3144166.hosted-by-vdsina.ru,
+    # goraknig.ru, www.goraknig.ru. Эти строки certbot вписывает сам.
     ssl_certificate /etc/letsencrypt/live/v3144166.hosted-by-vdsina.ru/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/v3144166.hosted-by-vdsina.ru/privkey.pem;
     include /etc/letsencrypt/options-ssl-nginx.conf;
@@ -46,15 +76,32 @@ server {
 
     client_max_body_size 12m;   # фото книг из админки (тело идёт через Varnish)
 
+    # Сжатие кэшируемых ответов делает Varnish (beresp.do_gzip в VCL) — gzip
+    # на фронте не нужен; pass-запросы (админка) сжимает сам Django.
+
     # Служебные методы Varnish (PURGE/BAN) и правки снаружи не нужны:
     # витрина и админка работают только через GET/HEAD/POST
     if ($request_method !~ ^(GET|HEAD|POST)$) {
         return 405;
     }
 
+    # Старые адреса двух версий: постоянный редирект на единую витрину
+    location = /desktop.html {
+        return 301 /;
+    }
+
+    location = /mobile.html {
+        return 301 /;
+    }
+
+    # Архив сайта отдавать наружу не нужно
+    location = /gory-knig-site.zip {
+        return 404;
+    }
+
     # ── Статика и медиа Django: напрямую, мимо Varnish ──────────────────────
-    # Образец; на проде в /static/ ещё add_header Cache-Control "public, immutable"
-    # (проверено 2026-12-16) — переносить действующие блоки без изменений.
+    # Перенести действующие блоки из `nginx -T` как есть: на проде в /static/
+    # ещё add_header Cache-Control "public, immutable" (проверено 2026-12-16).
     location /static/ {
         alias /home/semen/ready/staticfiles/;
         expires 30d;
@@ -68,7 +115,7 @@ server {
     }
 
     # ── Всё остальное — в Varnish ────────────────────────────────────────────
-    # Витрина, /api/, /admin/, /shop/, robots.txt, sitemap.xml.
+    # Витрина (/), /api/, /admin/, /shop/, robots.txt, sitemap.xml.
     location / {
         proxy_pass http://127.0.0.1:6081;
         proxy_http_version 1.1;
@@ -78,3 +125,37 @@ server {
         proxy_set_header X-Forwarded-Proto https;
     }
 }
+
+
+# ── HTTPS: www и старый технический адрес → 301 на канонический домен ───────
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name www.goraknig.ru;
+
+    ssl_certificate /etc/letsencrypt/live/v3144166.hosted-by-vdsina.ru/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/v3144166.hosted-by-vdsina.ru/privkey.pem;
+    include /etc/letsencrypt/options-ssl-nginx.conf;
+    ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
+
+    return 301 https://goraknig.ru$request_uri;
+}
+
+# Старый технический адрес: 301 на канонический домен.
+# Редирект внутри location, а не на уровне server: иначе certbot при
+# автопродлении не вставит свой location проверки acme-challenge.
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name v3144166.hosted-by-vdsina.ru;
+
+    ssl_certificate /etc/letsencrypt/live/v3144166.hosted-by-vdsina.ru/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/v3144166.hosted-by-vdsina.ru/privkey.pem;
+    include /etc/letsencrypt/options-ssl-nginx.conf;
+    ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
+
+    location / {
+        return 301 https://goraknig.ru$request_uri;
+    }
+}
+

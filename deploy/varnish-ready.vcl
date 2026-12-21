@@ -17,12 +17,14 @@ vcl 4.1;
 
 # ── Проба живости бэкенда ────────────────────────────────────────────────────
 # Ходит в дешёвый robots.txt (обычный HttpResponse из Django, без БД).
-# Host указан явно: на проде ALLOWED_HOSTS задан в .env (домен + IP + localhost),
-# проба не должна зависеть от этого списка и от Host по умолчанию.
+# Host — канонический домен goraknig.ru (с 2026-12-19): он точно есть в
+# ALLOWED_HOSTS прода (задан в .env: домен + IP + localhost). Старый
+# v3144166.hosted-by-vdsina.ru однажды могут убрать из списка — тогда проба
+# получила бы 400, backend стал бы sick и сайт отдавал бы 503.
 probe ready_health {
     .request =
         "GET /robots.txt HTTP/1.1"
-        "Host: v3144166.hosted-by-vdsina.ru"
+        "Host: goraknig.ru"
         "Connection: close";
     .expected_response = 200;
     .timeout = 2s;
