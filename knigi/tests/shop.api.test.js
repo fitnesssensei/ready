@@ -76,7 +76,9 @@ function createApiEnv(api, extraNodes = {}, storage = {}) {
     '[data-toasts]': [makeElement()],
     ...extraNodes,
   };
-  return createSandbox({ nodes, storage, window: { GORY_KNIG_API: api } });
+  // Как на реальной странице: встроенного каталога нет, книги приходят только
+  // из API (фикстура нужна остальным тестам — локальному режиму без API)
+  return createSandbox({ nodes, storage, catalog: false, window: { GORY_KNIG_API: api } });
 }
 
 // Промисы внутри shop.js разрешаются в микрозадачах — ждём их
@@ -119,6 +121,38 @@ test('API-режим: каталог и фильтры приходят с се�
     env.nodes['[data-condition-list]'][0].innerHTML.includes('value="veriGood"'),
     'сохранность из API не нарисована'
   );
+});
+
+test('API-режим: пока каталог грузится, в сетке карточки-заглушки без фото', async () => {
+  const api = makeApi();
+  const pending = [];
+  api.loadBooks = function (state, page, pageSize) {
+    api.calls.books.push({ state: Object.assign({}, state), page, pageSize });
+    return new Promise((resolve) => pending.push(resolve));
+  };
+
+  const env = createApiEnv(api);
+  const grid = env.nodes['[data-catalog]'][0];
+  const counter = env.nodes['[data-count]'][0];
+
+  // Ответа ещё нет: вместо «0 книг · Каталог пополняется» — карточки-заглушки
+  assert.ok(grid.innerHTML.includes('book-card--skeleton'), 'нет карточек-заглушек на время загрузки');
+  assert.ok(!grid.innerHTML.includes('<img'), 'в заглушках не должно быть фото');
+  assert.ok(!grid.innerHTML.includes('Каталог пополняется'), 'пустой каталог показан до ответа сервера');
+  assert.strictEqual(grid.getAttribute('aria-busy'), 'true', 'сетка не помечена как загружающаяся');
+  assert.ok(counter.innerHTML.includes('Загрузка'), 'счётчик не сообщает о загрузке');
+  assert.ok(!counter.innerHTML.includes('<b>0</b>'), 'счётчик показывает 0 книг во время загрузки');
+
+  pending[0]({
+    books: [{ id: '101', title: 'Книга из БД', author: 'Автор', price: 42000 }],
+    count: 1, page: 1, pages: 1,
+  });
+  await flush();
+
+  assert.ok(grid.innerHTML.includes('Книга из БД'), 'книги не отрисованы после ответа сервера');
+  assert.ok(!grid.innerHTML.includes('book-card--skeleton'), 'заглушки остались после ответа');
+  assert.strictEqual(grid.getAttribute('aria-busy'), 'false', 'сетка осталась помеченной как загружающаяся');
+  assert.ok(counter.innerHTML.includes('<b>1</b>'), 'счётчик не показал серверное количество');
 });
 
 test('API-режим: смена жанра перезапрашивает сервер с новым фильтром', async () => {
@@ -201,11 +235,67 @@ test('API недоступен: витрина остаётся пустой, в
 
   const html = env.nodes['[data-catalog]'][0].innerHTML;
   assert.ok(!html.includes('book-card'), 'в пустой каталог подставлены лоты');
+  assert.ok(!html.includes('book-card--skeleton'), 'заглушки залипли после ошибки API');
   assert.ok(html.includes('Каталог пополняется'), 'нет честной заглушки вместо товаров');
+  assert.strictEqual(
+    env.nodes['[data-catalog]'][0].getAttribute('aria-busy'), 'false',
+    'сетка осталась помеченной как загружающаяся после ошибки'
+  );
   assert.ok(
     env.nodes['[data-catalog-status]'][0].textContent.includes('недоступен'),
     'нет плашки о недоступности каталога'
   );
+});
+
+test('API-режим: смена фильтра поверх загруженных книг не показывает заглушки', async () => {
+  const api = makeApi();
+  const pending = [];
+  api.loadBooks = function (state, page, pageSize) {
+    api.calls.books.push({ state: Object.assign({}, state), page, pageSize });
+    return new Promise((resolve) => pending.push(resolve));
+  };
+
+  const env = createApiEnv(api);
+  const grid = env.nodes['[data-catalog]'][0];
+  pending[0]({ books: [{ id: '101', title: 'Книга из БД', price: 100 }], count: 1, page: 1, pages: 1 });
+  await flush();
+
+  env.click(clickTarget('[data-category]', { category: 'poetry' }));
+  await flush();
+
+  // Новый запрос в пути: старые карточки остаются, заглушек нет
+  assert.ok(grid.innerHTML.includes('Книга из БД'), 'старые карточки исчезли до ответа сервера');
+  assert.ok(!grid.innerHTML.includes('book-card--skeleton'), 'заглушки поверх уже загруженных книг');
+
+  pending[1]({ books: [{ id: '102', title: 'Книга-поэзия', price: 200 }], count: 1, page: 1, pages: 1 });
+  await flush();
+  assert.ok(grid.innerHTML.includes('Книга-поэзия'), 'ответ на фильтр не отрисован');
+});
+
+test('API-режим: «Показать ещё» дописывает книги без заглушек', async () => {
+  const api = makeApi({ pages: 2 });
+  const pending = [];
+  api.loadBooks = function (state, page, pageSize) {
+    api.calls.books.push({ state: Object.assign({}, state), page, pageSize });
+    return new Promise((resolve) => pending.push(resolve));
+  };
+
+  const env = createApiEnv(api);
+  const grid = env.nodes['[data-catalog]'][0];
+  pending[0]({ books: [{ id: '101', title: 'Первая книга', price: 100 }], count: 2, page: 1, pages: 2 });
+  await flush();
+
+  env.click(clickTarget('[data-load-more]', {}));
+  await flush();
+
+  assert.strictEqual(api.calls.books.length, 2, 'догрузка не запрошена');
+  assert.strictEqual(api.calls.books[1].page, 2, 'догрузка должна идти со второй страницы');
+  assert.ok(grid.innerHTML.includes('Первая книга'), 'первая страница пропала во время догрузки');
+  assert.ok(!grid.innerHTML.includes('book-card--skeleton'), 'заглушки во время «Показать ещё»');
+
+  pending[1]({ books: [{ id: '102', title: 'Вторая книга', price: 200 }], count: 2, page: 2, pages: 2 });
+  await flush();
+  assert.ok(grid.innerHTML.includes('Вторая книга'), 'вторая страница не дописана');
 });
 
 

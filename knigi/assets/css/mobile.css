@@ -432,6 +432,8 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
   .book-card { padding: 12px 0 14px; }
   .book-card .cover,
   .book-card .book-photo { aspect-ratio: auto; height: 22vh; }
+  /* Заглушка на время загрузки держит ту же высоту обложки, что и фото */
+  .book-card--skeleton .skeleton--cover { aspect-ratio: auto; height: 22vh; }
   .book-card__title { font-size: 1.25rem; }
   .book-card__author { font-size: 0.86rem; }
   .price { font-size: 1.18rem; }

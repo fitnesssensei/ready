@@ -16,6 +16,11 @@
   var api = window.GORY_KNIG_API || null;
   var PAGE_LIMIT = 60;  // столько же, сколько максимум на сервере
   var catalogMeta = { count: 0, page: 1, pages: 1 };
+  // Сколько карточек-заглушек рисуем, пока каталог грузится: на медленном
+  // интернете витрина не должна выглядеть пустой («0 книг»)
+  var SKELETON_CARDS = 6;
+  // Идёт запрос /api/books/: сетка показывает заглушки вместо пустого каталога
+  var catalogLoading = false;
   // Номер последнего запроса каталога: ответ на устаревший фильтр не рисуем
   var catalogRequestId = 0;
   // 'api' — каталог из БД, 'local' — данные передала страница, 'offline' — API не ответил
@@ -307,8 +312,14 @@
 
     var nextPage = mode === 'more' ? catalogMeta.page + 1 : 1;
     var requestId = ++catalogRequestId;
+    catalogLoading = true;
+    // Сразу рисуем состояние загрузки: до ответа сети в сетке заглушки без фото.
+    // Если книги уже на экране (смена фильтра, «Показать ещё»), сетку не
+    // перерисовываем — старые карточки остаются до ответа, без мигания.
+    if (mode !== 'more' && !books.length) renderCatalog();
 
     function apply(result) {
+      catalogLoading = false;
       dataSource = 'api';
       catalogMeta = { count: result.count, page: result.page, pages: result.pages };
       setBooks(mode === 'more' ? books.concat(result.books) : result.books);
@@ -323,6 +334,7 @@
       apply(result);
     }).catch(function () {
       if (requestId !== catalogRequestId) return;
+      catalogLoading = false;
       if (dataSource === 'api' && books.length) {
         // Не смогли догрузить следующую страницу — оставляем то, что уже видно
         showCatalogNotice('Не удалось загрузить ещё книги. Проверьте связь и попробуйте снова.');
@@ -363,18 +375,56 @@
       '</div>';
   }
 
+  // Карточка-заглушка на время загрузки каталога: те же классы и порядок
+  // блоков, что у настоящей карточки (цена → название → автор → кнопка
+  // задаются order в mobile.css), но без фото и текста — серые плашки.
+  // Скринридеру не читается (aria-hidden): о загрузке сообщает счётчик.
+  function skeletonCardMarkup() {
+    return '<article class="book-card book-card--skeleton" aria-hidden="true">' +
+        '<div class="book-card__media"><span class="skeleton skeleton--cover"></span></div>' +
+        '<div class="book-card__body">' +
+          '<p class="book-card__author"><span class="skeleton skeleton--line skeleton--author"></span></p>' +
+          '<h3 class="book-card__title">' +
+            '<span class="skeleton skeleton--line skeleton--title"></span>' +
+            '<span class="skeleton skeleton--line skeleton--title skeleton--title-short"></span>' +
+          '</h3>' +
+          '<div class="book-card__foot">' +
+            '<p class="book-card__price-box"><span class="skeleton skeleton--line skeleton--price"></span></p>' +
+            '<span class="skeleton skeleton--btn"></span>' +
+          '</div>' +
+        '</div>' +
+      '</article>';
+  }
+
+  function skeletonMarkup() {
+    var html = '';
+    for (var index = 0; index < SKELETON_CARDS; index += 1) html += skeletonCardMarkup();
+    return html;
+  }
+
   function renderCatalog() {
     var grid = document.querySelector('[data-catalog]');
     if (!grid) return;
     var list = filteredBooks();
+    // Заглушки — только пока каталог грузится и показать ещё нечего
+    var loading = catalogLoading && !list.length;
 
     grid.innerHTML = list.length
       ? list.map(cardMarkup).join('')
-      : emptyCatalogMarkup();
+      : (loading ? skeletonMarkup() : emptyCatalogMarkup());
+    grid.setAttribute('aria-busy', String(loading));
 
     document.querySelectorAll('[data-count]').forEach(function (node) {
-      var total = dataSource === 'api' ? catalogMeta.count : list.length;
-      node.innerHTML = '<b>' + total + '</b> ' + booksWord(total);
+      var html;
+      if (loading) {
+        html = 'Загрузка каталога…';
+      } else {
+        var total = dataSource === 'api' ? catalogMeta.count : list.length;
+        html = '<b>' + total + '</b> ' + booksWord(total);
+      }
+      // У счётчика role="status": не переписываем его без изменений, иначе
+      // скринридер заново объявляет число на действиях с корзиной и профилем
+      if (node.innerHTML !== html) node.innerHTML = html;
     });
 
     document.querySelectorAll('[data-category]').forEach(function (button) {

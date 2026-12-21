@@ -443,6 +443,37 @@ select { border-radius: var(--radius); }
 .add-btn:hover { border-color: var(--ink); color: var(--ink); }
 .add-btn.is-added { border-color: var(--violet); color: var(--violet); }
 
+/* ---------- Заглушки каталога на время загрузки ---------- */
+
+/* Пока /api/books/ в пути, вместо пустой сетки — карточки без фото: серые
+   плашки держат место и пропорции, чтобы витрина не выглядела пустой */
+.book-card--skeleton { pointer-events: none; }
+.skeleton {
+  display: block;
+  background: var(--line);
+  border-radius: var(--radius);
+  animation: skeleton-pulse 1.4s ease-in-out infinite;
+}
+.skeleton--cover { width: 100%; aspect-ratio: 3 / 4.3; border-radius: 2px; }
+.skeleton--line { height: 12px; }
+.skeleton--author { width: 45%; height: 14px; }
+.skeleton--title { width: 88%; height: 22px; }
+.skeleton--title-short { width: 60%; margin-top: 5px; }
+.skeleton--price { width: 64px; height: 20px; }
+/* Кнопка «Купить» в мобильной карточке — во всю ширину и прижата к низу
+   (см. .add-btn в mobile.css: order 4, width 100%, margin-top auto) */
+.skeleton--btn { order: 4; width: 100%; height: 34px; margin-top: auto; }
+
+@keyframes skeleton-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+/* Переходы не нужны, если человек попросил уменьшить движение */
+@media (prefers-reduced-motion: reduce) {
+  .skeleton { animation: none; }
+}
+
 /* ---------- Метки ---------- */
 
 .pill {
@@ -1266,6 +1297,8 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
   .book-card { padding: 12px 0 14px; }
   .book-card .cover,
   .book-card .book-photo { aspect-ratio: auto; height: 22vh; }
+  /* Заглушка на время загрузки держит ту же высоту обложки, что и фото */
+  .book-card--skeleton .skeleton--cover { aspect-ratio: auto; height: 22vh; }
   .book-card__title { font-size: 1.25rem; }
   .book-card__author { font-size: 0.86rem; }
   .price { font-size: 1.18rem; }
@@ -1381,7 +1414,7 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
 
   <section class="catalog shell" id="catalog">
     <div class="toolbar">
-      <p class="toolbar__count" data-count><b>14</b> книг</p>
+      <p class="toolbar__count" data-count role="status" aria-live="polite">Загрузка каталога…</p>
       <button class="filter-btn" type="button" data-open-panel="filter" data-filter-button>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 7h16M7 12h10M10 17h4" stroke-linecap="round"/></svg>
         Фильтры
@@ -1965,6 +1998,11 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
   var api = window.GORY_KNIG_API || null;
   var PAGE_LIMIT = 60;  // столько же, сколько максимум на сервере
   var catalogMeta = { count: 0, page: 1, pages: 1 };
+  // Сколько карточек-заглушек рисуем, пока каталог грузится: на медленном
+  // интернете витрина не должна выглядеть пустой («0 книг»)
+  var SKELETON_CARDS = 6;
+  // Идёт запрос /api/books/: сетка показывает заглушки вместо пустого каталога
+  var catalogLoading = false;
   // Номер последнего запроса каталога: ответ на устаревший фильтр не рисуем
   var catalogRequestId = 0;
   // 'api' — каталог из БД, 'local' — данные передала страница, 'offline' — API не ответил
@@ -2256,8 +2294,14 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
 
     var nextPage = mode === 'more' ? catalogMeta.page + 1 : 1;
     var requestId = ++catalogRequestId;
+    catalogLoading = true;
+    // Сразу рисуем состояние загрузки: до ответа сети в сетке заглушки без фото.
+    // Если книги уже на экране (смена фильтра, «Показать ещё»), сетку не
+    // перерисовываем — старые карточки остаются до ответа, без мигания.
+    if (mode !== 'more' && !books.length) renderCatalog();
 
     function apply(result) {
+      catalogLoading = false;
       dataSource = 'api';
       catalogMeta = { count: result.count, page: result.page, pages: result.pages };
       setBooks(mode === 'more' ? books.concat(result.books) : result.books);
@@ -2272,6 +2316,7 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
       apply(result);
     }).catch(function () {
       if (requestId !== catalogRequestId) return;
+      catalogLoading = false;
       if (dataSource === 'api' && books.length) {
         // Не смогли догрузить следующую страницу — оставляем то, что уже видно
         showCatalogNotice('Не удалось загрузить ещё книги. Проверьте связь и попробуйте снова.');
@@ -2312,18 +2357,56 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
       '</div>';
   }
 
+  // Карточка-заглушка на время загрузки каталога: те же классы и порядок
+  // блоков, что у настоящей карточки (цена → название → автор → кнопка
+  // задаются order в mobile.css), но без фото и текста — серые плашки.
+  // Скринридеру не читается (aria-hidden): о загрузке сообщает счётчик.
+  function skeletonCardMarkup() {
+    return '<article class="book-card book-card--skeleton" aria-hidden="true">' +
+        '<div class="book-card__media"><span class="skeleton skeleton--cover"></span></div>' +
+        '<div class="book-card__body">' +
+          '<p class="book-card__author"><span class="skeleton skeleton--line skeleton--author"></span></p>' +
+          '<h3 class="book-card__title">' +
+            '<span class="skeleton skeleton--line skeleton--title"></span>' +
+            '<span class="skeleton skeleton--line skeleton--title skeleton--title-short"></span>' +
+          '</h3>' +
+          '<div class="book-card__foot">' +
+            '<p class="book-card__price-box"><span class="skeleton skeleton--line skeleton--price"></span></p>' +
+            '<span class="skeleton skeleton--btn"></span>' +
+          '</div>' +
+        '</div>' +
+      '</article>';
+  }
+
+  function skeletonMarkup() {
+    var html = '';
+    for (var index = 0; index < SKELETON_CARDS; index += 1) html += skeletonCardMarkup();
+    return html;
+  }
+
   function renderCatalog() {
     var grid = document.querySelector('[data-catalog]');
     if (!grid) return;
     var list = filteredBooks();
+    // Заглушки — только пока каталог грузится и показать ещё нечего
+    var loading = catalogLoading && !list.length;
 
     grid.innerHTML = list.length
       ? list.map(cardMarkup).join('')
-      : emptyCatalogMarkup();
+      : (loading ? skeletonMarkup() : emptyCatalogMarkup());
+    grid.setAttribute('aria-busy', String(loading));
 
     document.querySelectorAll('[data-count]').forEach(function (node) {
-      var total = dataSource === 'api' ? catalogMeta.count : list.length;
-      node.innerHTML = '<b>' + total + '</b> ' + booksWord(total);
+      var html;
+      if (loading) {
+        html = 'Загрузка каталога…';
+      } else {
+        var total = dataSource === 'api' ? catalogMeta.count : list.length;
+        html = '<b>' + total + '</b> ' + booksWord(total);
+      }
+      // У счётчика role="status": не переписываем его без изменений, иначе
+      // скринридер заново объявляет число на действиях с корзиной и профилем
+      if (node.innerHTML !== html) node.innerHTML = html;
     });
 
     document.querySelectorAll('[data-category]').forEach(function (button) {
