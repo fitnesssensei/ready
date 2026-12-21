@@ -32,6 +32,12 @@ urlpatterns = [
     path('mobile.html', storefront_views.showcase_legacy, name='showcase_mobile'),
     path('robots.txt', storefront_views.robots_txt, name='robots'),
     path('sitemap.xml', storefront_views.sitemap_xml, name='sitemap'),
+    # Файл подтверждения Яндекс.Вебмастера: корневой файл, nginx его не отдаёт
+    path(
+        'yandex_014a40fa5f742a07.html',
+        storefront_views.yandex_verification,
+        name='yandex_verification',
+    ),
     # JSON API витрины: каталог, заказы, подписки.
     path('api/', include('storefront.urls')),
     # ── Админка и демо-страницы магазина ────────────────────────────
