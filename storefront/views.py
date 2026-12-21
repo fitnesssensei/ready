@@ -1,16 +1,19 @@
 """
 Отдача страниц витрины «Горы книг» и служебных файлов.
 
-Страницы лежат в ``knigi/dist`` (собранные автономные HTML: CSS, JS и шрифты
-встроены внутрь). На проде их отдаёт nginx (``deploy/nginx-ready.conf.example``),
-а этот view нужен для локальной разработки и как запасной путь.
+Страницы лежат в ``knigi/dist`` (собранные HTML: CSS и JS встроены внутрь).
+Шрифты сборка кладёт отдельными файлами в ``knigi/dist/fonts`` с хешем
+содержимого в имени (``fonts/<имя>.<хеш>.woff2``): их отдаёт ``showcase_font``
+с годовым immutable-кэшем. На проде dist отдаёт Django через Varnish
+(``deploy/varnish-ready.vcl``), а этот view нужен и для локальной разработки.
 
 Кэширование (слой 1): ответ получает ``ETag`` (время правки + размер файла)
-и ``Last-Modified``, поэтому повторный заход отдаёт пустой 304 вместо 480 КБ.
-После пересборки ``dist`` меняется ``mtime`` — ETag другой, браузер забирает
-свежую страницу даже при ``SHOWCASE_MAX_AGE > 0``.
+и ``Last-Modified``, поэтому повторный заход отдаёт пустой 304 вместо страницы
+целиком. После пересборки ``dist`` меняется ``mtime`` — ETag другой, браузер
+забирает свежую страницу даже при ``SHOWCASE_MAX_AGE > 0``.
 """
 
+import re
 from pathlib import Path
 
 from django.conf import settings
@@ -19,18 +22,56 @@ from django.shortcuts import redirect
 from django.utils.cache import get_conditional_response, patch_cache_control
 from django.utils.http import http_date
 from django.views.decorators.csrf import ensure_csrf_cookie
+from django.views.decorators.http import require_safe
 
 # Одна адаптивная страница витрины вместо прежних двух версий
 PAGES = ('index.html',)
+
+# Шрифт витрины: только простое имя *.woff2 (без слэшей и ведущей точки),
+# иначе view стал бы дыркой для чтения чужих файлов через ../ .
+# \Z, а не $: $ в Python-регулярках матчит и перед завершающим \n.
+FONT_NAME_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]*\.woff2\Z')
+# Год: имя файла содержит хеш содержимого, файл под тем же URL не меняется
+FONT_MAX_AGE = 31536000
 
 
 def _dist_dir():
     return Path(getattr(settings, 'SHOWCASE_DIST_DIR', Path(settings.BASE_DIR) / 'knigi' / 'dist'))
 
 
-def _page_etag(stat):
-    """Слабый ETag: gzip меняет байты, но не содержимое страницы."""
+def _fonts_dir():
+    return _dist_dir() / 'fonts'
+
+
+def _file_etag(stat):
+    """Слабый ETag: gzip меняет байты, но не содержимое файла."""
     return 'W/"%x-%x"' % (stat.st_mtime_ns, stat.st_size)
+
+
+@require_safe
+def showcase_font(request, name):
+    """Отдаёт шрифт витрины из knigi/dist/fonts с годовым immutable-кэшем.
+
+    Ссылка в HTML — ``fonts/<имя>.<хеш>.woff2``: при обновлении шрифта меняется
+    имя файла, новый URL получает новый объект, старый живёт в кеше до года.
+    Varnish срезает из ключа кэша любой query (``regsub`` в ``vcl_recv``) —
+    версия живёт в имени, поэтому ban после обновления шрифта не нужен.
+    """
+    if not FONT_NAME_RE.match(name or ''):
+        raise Http404('Шрифт витрины не найден')
+    path = _fonts_dir() / name
+    if not path.is_file():
+        raise Http404('Шрифт витрины не найден: ' + name)
+
+    stat = path.stat()
+    etag = _file_etag(stat)
+    response = get_conditional_response(request, etag=etag, last_modified=int(stat.st_mtime))
+    if response is None:
+        response = FileResponse(path.open('rb'), content_type='font/woff2')
+    response['ETag'] = etag
+    response['Last-Modified'] = http_date(stat.st_mtime)
+    response['Cache-Control'] = 'public, max-age=%d, immutable' % FONT_MAX_AGE
+    return response
 
 
 @ensure_csrf_cookie
@@ -45,7 +86,7 @@ def showcase(request, page='index.html'):
         )
 
     stat = path.stat()
-    etag = _page_etag(stat)
+    etag = _file_etag(stat)
     # Django сравнивает с If-Modified-Since как с таймстампом (секунды)
     last_modified = int(stat.st_mtime)
 

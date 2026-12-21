@@ -51,6 +51,7 @@ Varnish не умеет TLS, поэтому «сэндвич»: TLS термин
 | `GET /`, `/index.html` | кэш, если у клиента есть cookie `csrftoken`; иначе pass | 5 мин | страница выставляет `csrftoken` (`@ensure_csrf_cookie`), без cookie `POST /api/orders/` получит 403 |
 | `GET /api/books/`, `/api/books/<pk>/`, `/api/categories/`, `/api/conditions/` | кэш | 120 с | = `STOREFRONT_CATALOG_CACHE_TTL`; ключ Varnish — URL с query, фильтры кэшируются раздельно |
 | `GET /robots.txt`, `/sitemap.xml` | кэш | 5 мин | статические ответы Django |
+| `GET /fonts/<имя>.<хеш>.woff2` | кэш | 30 дней | шрифты витрины: хеш содержимого в имени файла, query срезается из ключа (`regsub` в `vcl_recv`), woff2 уже сжат — `do_gzip = false`; новый шрифт — новое имя, ban не нужен |
 | `POST /api/orders/`, `/api/subscribe/` | pass | — | меняют остатки, нужен заголовок `X-CSRFToken` и cookie |
 | `/admin/`, `/shop/` | pass | — | сессии, CSRF, формы |
 | любые не-GET/HEAD, `Authorization`, `sessionid` | pass | — | приватное и изменяющее |
@@ -71,7 +72,12 @@ Django (`STOREFRONT_CACHE_TTL`): это безопаснее — Varnish про�
 Сжатие: кэшируемые ответы Varnish хранит и отдаёт в gzip (`beresp.do_gzip`), а у Django
 gzip для них не просит — `vcl_backend_fetch` снимает `Accept-Encoding` только у
 кэшируемых запросов (иначе двойное сжатие). `Accept-Encoding` клиента не трогаем:
-по нему Varnish решает, отдать сохранённый gzip или распаковать.
+по нему Varnish решает, отдать сохранённый gzip или распаковать. Шрифты
+(`/fonts/<имя>.<хеш>.woff2`) — исключение: `do_gzip = false`, woff2 уже сжат.
+Версия шрифта — в имени файла (хеш содержимого), поэтому обновлённый шрифт
+получает новый путь и не смешивается со старым в кэше; query в `vcl_recv`
+срезается целиком (`regsub`), чтобы случайный query не плодил объекты на 30 дней.
+`ban` для `/fonts/` не нужен.
 
 ## Шаги (на сервере, после «да»)
 
@@ -302,13 +308,17 @@ sudo varnishadm -S /etc/varnish/secret -T 127.0.0.1:6082 'ban req.url == "/"'
 sudo varnishadm -S /etc/varnish/secret -T 127.0.0.1:6082 'ban req.url == "/index.html"'
 sudo varnishadm -S /etc/varnish/secret -T 127.0.0.1:6082 'ban.list'
 
+# шрифты: ban не нужен — при обновлении шрифта меняется имя файла (хеш в имени),
+# новый шрифт идёт по новому пути, старый объект просто истекает по TTL
+
 # грубый вариант после крупного деплоя: кэш в памяти, рестарт его чистит
 sudo systemctl restart varnish
 ```
 
 `varnishadm` — через `sudo` и с `-S /etc/varnish/secret` (файл секрета 0600, root).
 
-Без ban максимальное устаревание: API — 120 с, страница — 5 мин.
+Без ban максимальное устаревание: API — 120 с, страница — 5 мин, шрифты — 30 дней
+(но у шрифтов версия в имени файла: новый шрифт — новый путь, старый не мешает).
 
 ### Шаг 9. Откат (≤ 2 минут)
 
@@ -352,7 +362,7 @@ sudo nginx -t && sudo systemctl reload nginx
 
 1. После `systemctl restart gunicorn` — `sudo varnishadm -S /etc/varnish/secret -T 127.0.0.1:6082 'ban req.url ~ "^/api/"'`.
 2. Если пересобирался `knigi/dist` — ещё `ban` на `/` и `/index.html`.
-3. Смоук: `/api/books/` (HIT на повторе), `/` (HIT с cookie), `/admin/` (не закэширован).
+3. Смоук: `/api/books/` (HIT на повторе), `/` (HIT с cookie), `/fonts/<имя>.<хеш>.woff2` (HIT, без gzip), `/admin/` (не закэширован).
 
 ## Чем проверено локально
 
@@ -365,7 +375,8 @@ venv/bin/python manage.py test admin_panel.tests_deploy_config
 (`Set-Cookie` не снимается у pass-запросов — иначе заказ получит 403 CSRF), наличие
 `return (deliver)` в каждой кэшируемой ветке, покрытие маршрутов `storefront/urls.py`
 по регуляркам, извлечённым из VCL (новый маршрут API без решения «кэш/pass» уронит
-тест), синхронность TTL с `STOREFRONT_CATALOG_CACHE_TTL` (120 с), домен в пробе и
+тест), синхронность TTL с `STOREFRONT_CATALOG_CACHE_TTL` (120 с), ветку шрифтов
+(`/fonts/*.woff2`: TTL 30 дней, без gzip, без cookie, query срезан в `vcl_recv`), домен в пробе и
 образцах, ограничение методов во фронтовом nginx. Живой Varnish тест не запускает.
 
 VCL прогнан `varnishd -C` в docker на `varnish:7.1` (версия из Ubuntu 24.04), `7.6` и

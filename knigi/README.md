@@ -14,13 +14,13 @@
 2. Откройте dist/index.html двойным щелчком и выберите версию.
 3. Прогон автотестов: node --test
 
-Почему нужна сборка: страницы в dist/ автономные — CSS, JS и шрифты
-встроены прямо в HTML (шрифты в base64), поэтому открываются с диска
-без интернета и веб-сервера. В репозитории хранятся только исходники,
-папка dist/ в .gitignore.
+Почему нужна сборка: страница в dist/ автономная — CSS и JS встроены
+прямо в HTML, шрифты лежат рядом в dist/fonts (имена с хешем содержимого),
+поэтому открывается с диска без интернета и веб-сервера. Собранный dist/
+коммитится в репозиторий как артефакт для nginx (см. GIT ниже).
 
 СТРУКТУРА
-src/pages/            index.html, desktop.html, mobile.html — шаблоны страниц
+src/pages/            index.html — шаблон единой адаптивной страницы
 src/partials/shared/  overlay, drawer-cart, drawer-favorites, modal, toasts
 src/partials/desktop/ header, hero, catalog, about, subscribe, footer, noscript
 src/partials/mobile/  header, hero, catalog, about, subscribe, footer,
@@ -32,7 +32,7 @@ scripts/              build-site.js (CLI), lib/build.js (логика сборк
 tests/                автотесты на node:test + helpers/dom.js (DOM-стаб),
                       fixtures/catalog.js — вымышленные лоты только для тестов
 dist/                 результат сборки (в git не попадает):
-                      index.html, desktop.html, mobile.html, gory-knig-site.zip
+                      index.html, fonts/*.woff2, gory-knig-site.zip
 
 КАК ПРАВИТЬ
 • Вёрстка — в src/partials/. Общие блоки (панели корзины и избранного,
@@ -52,25 +52,26 @@ dist/                 результат сборки (в git не попада�
 node scripts/build-site.js
 1. склеивает шаблоны src/pages/*.html с partials;
 2. встраивает <link rel="stylesheet"> и <script src> в HTML;
-3. переводит шрифты assets/fonts/*.woff2 в data:font/woff2;base64;
-4. пишет dist/index.html, dist/desktop.html, dist/mobile.html;
-5. собирает архив dist/gory-knig-site.zip:
-   gory-knig/desktop.html, gory-knig/mobile.html, gory-knig/licenses/.
+3. переписывает ссылки ../fonts/*.woff2 в fonts/<имя>.<хеш>.woff2;
+4. кладёт шрифты отдельными файлами dist/fonts/<имя>.<хеш>.woff2;
+5. пишет dist/index.html;
+6. собирает архив dist/gory-knig-site.zip:
+   gory-knig/index.html, gory-knig/fonts/, gory-knig/licenses/.
 
 АРХИВ ДЛЯ ПЕРЕДАЧИ
-dist/gory-knig-site.zip — те же автономные страницы. Распаковать,
-получится папка gory-knig, открыть desktop.html или mobile.html.
-Интернет и веб-сервер не нужны.
+dist/gory-knig-site.zip — та же страница со шрифтами рядом. Распаковать,
+получится папка gory-knig (index.html, fonts/, licenses/), открыть
+index.html. Интернет и веб-сервер не нужны.
 
 ТЕСТЫ
 Команда: node --test
 Ничего устанавливать не нужно (встроенный тест-раннер Node.js 18+,
-сторонних библиотек нет). Сейчас 148 тестов, все проходят.
+сторонних библиотек нет). Сейчас 149 тестов, все проходят.
 
-tests/build.test.js          сборка: 3 страницы + архив, автономность
-                             (нет ссылок на assets/), шрифты в base64,
-                             детерминизм, состав zip, ошибка при
-                             отсутствующем partial, inlineAssets
+tests/build.test.js          сборка: страница + архив, шрифты отдельными
+                             файлами dist/fonts (хеш в имени, без base64),
+                             детерминизм, состав zip, ошибка
+                             при отсутствующем partial, inlineAssets
 tests/pages.test.js          partials (все подключены, лишних нет) и
                              разметка страниц: id уникальны, поиск в
                              шапке, бургер-меню, жанры в меню, сортировка
@@ -117,8 +118,10 @@ tests/index.test.js          страница выбора версии на ш�
 
 ШРИФТЫ
 Cormorant Garamond и Inter, локальные файлы, лицензия SIL OFL 1.1
-(тексты — assets/fonts/LICENSE-*.txt). В собранных страницах шрифты
-встроены в HTML в base64.
+(тексты — assets/fonts/LICENSE-*.txt). В сборке шрифты — отдельные файлы
+dist/fonts/<имя>.<хеш>.woff2, в HTML относительные ссылки fonts/<имя>.<хеш>.woff2:
+браузер кэширует их на год и не качает заново с каждой страницей
+(на проде — /fonts/<имя>.<хеш>.woff2).
 
 GIT
 Репозиторий: git@github.com:fitnesssensei/ready.git, ветка knigi

@@ -30,7 +30,7 @@ git, принятые решения, статус кодревью и план�
 ## 3. Структура репозитория
 
 ```
-src/pages/            index.html, desktop.html, mobile.html — шаблоны с include
+src/pages/            index.html — шаблон единой адаптивной страницы (include)
 src/partials/shared/  overlay, drawer-cart, drawer-favorites, drawer-profile,
                       modal, toasts, hints (подсказки при первом входе),
                       cookies (плашка согласия)
@@ -39,9 +39,9 @@ src/partials/mobile/  header, hero, catalog, about, subscribe, footer,
                       tabbar, drawer-menu, drawer-filter, noscript
 assets/css/           fonts.css (50), base.css (667), desktop.css (186), mobile.css (408)
 assets/js/            api.js (191) — обмен с /api/, shop.js (1932) — вся логика
-assets/fonts/         4 woff2 + 2 лицензии
+assets/fonts/         4 woff2 + 2 лицензии (в сборке — dist/fonts/)
 scripts/build-site.js CLI сборки (11 строк)
-scripts/lib/build.js  логика сборки (112 строк)
+scripts/lib/build.js  логика сборки (170 строк)
 tests/                122 автотеста + helpers/dom.js (DOM-стаб),
                       fixtures/catalog.js (275) — вымышленные лоты для тестов
 dist/                 результат сборки; в проекте ready коммитится (артефакт для nginx)
@@ -60,12 +60,17 @@ knigi.md              этот документ
 2. `inlineAssets()` заменяет `<link rel="stylesheet" href="assets/css/...">`
    на `<style data-inlined="...">` и `<script src="..."></script>` на
    `<script data-inlined="...">`.
-3. `inlineCssFile()` переводит `url('../fonts/*.woff2')` в
-   `data:font/woff2;base64,...`.
-4. Результат — автономные `dist/index.html`, `dist/desktop.html`,
-   `dist/mobile.html` (CSS, JS и шрифты внутри).
-5. `dist/gory-knig-site.zip` содержит `gory-knig/desktop.html`,
-   `gory-knig/mobile.html` и `gory-knig/licenses/` — архив для передачи.
+3. `inlineCssFile()` переписывает ссылки `../fonts/*.woff2` в
+   `fonts/<имя>.<хеш8>.woff2` (sha1 содержимого, первые 8 hex) — шрифты
+   больше не встраиваются в HTML в base64.
+4. `copyFonts()` кладёт 4 woff2 отдельными файлами в `dist/fonts/`
+   с хешем в имени (`inter-cyrillic.3774b678.woff2`): новый шрифт — новый
+   путь, поэтому кэш на год безопасен и ban при обновлении не нужен.
+5. Результат — `dist/index.html` (CSS и JS внутри) и `dist/fonts/*.woff2`.
+   HTML весит ~177 КБ вместо 514 КБ; шрифты (126 КБ) браузер кэширует
+   навсегда и не перекачивает при обновлении страницы.
+6. `dist/gory-knig-site.zip` содержит `gory-knig/index.html`,
+   `gory-knig/fonts/` и `gory-knig/licenses/` — архив для передачи.
 
 Особенности и ограничения сборки:
 - требуется системная утилита `zip` (в API есть флаг `makeArchive: false`);
@@ -76,11 +81,11 @@ knigi.md              этот документ
 
 ## 5. Тесты
 
-Команда: `node --test` (148 тестов, сторонних библиотек нет).
+Команда: `node --test` (149 тестов, сторонних библиотек нет).
 
 ```
-tests/build.test.js         6  сборка, автономность, детерминизм, zip, ошибки
-tests/pages.test.js        30  partials, разметка, id, якоря, ссылки версий,
+tests/build.test.js         7  сборка, шрифты отдельными файлами (хеш в имени), детерминизм, zip, ошибки
+tests/pages.test.js        32  partials, разметка, id, якоря, ссылки версий,
                                нижнее меню, полноэкранное меню бургера, шторка
                                входа, сетка каталога, порядок блоков и шрифты
                                в карточке, облачко подсказок, плашка про куки,
@@ -89,10 +94,12 @@ tests/pages.test.js        30  partials, разметка, id, якоря, сс�
                                вымышленных обложек
 tests/api.test.js          10  слой /api/: query-строка, адаптер полей, ошибки,
                                заказ с CSRF-токеном
-tests/shop.api.test.js      5  витрина в режиме API: каталог из «сервера»,
+tests/api.cache.test.js    11  кэш ответов каталога в localStorage: TTL,
+                               версия, переполнение, приватный режим
+tests/shop.api.test.js     11  витрина в режиме API: каталог из «сервера»,
                                перезапрос фильтров, заказ, пустая витрина
-                               при недоступном API (без вымышленных лотов)
-tests/shop.catalog.test.js 14  рендер, поиск, жанры, цена, редкости, сортировки,
+                               при недоступном API, заглушки на время загрузки
+tests/shop.catalog.test.js 16  рендер, поиск, жанры, цена, редкости, сортировки,
                                разметка карточки без строки года, модальное окно
                                карточки книги через общий openModal(),
                                заглушка пустого каталога
@@ -100,14 +107,16 @@ tests/shop.cart.test.js    10  корзина, избранное, бейджи,
 tests/shop.cookies.test.js 10  плашка согласия: показ при первом входе, «Принять»
                                пишет флаг, запас снизу у body, перенос фокуса,
                                приватный режим, окно «Подробнее», Escape
-tests/shop.hints.test.js   15  подсказки: показ при первом входе, обход флага
+tests/shop.hints.test.js   14  подсказки: показ при первом входе, обход флага
                                через ?hints=1, посадка облачка у цели и у краёв
                                экрана, переезд по шагам, закрытие, цели версий
 tests/shop.menu.test.js     8  аккордеон «Рубрики», панель меню, Escape, a11y,
                                шторка входа из нижнего меню
+tests/shop.photos.test.js   7  фото книг: карусель в карточке и в модальном
+                               окне, стрелки, точки, свайп-скролл, обложка
+                               без фото
 tests/shop.profile.test.js 13  вход и регистрация: вкладки, проверка полей,
                                запись в localStorage, приветствие, выход
-tests/index.test.js         2  выбор версии по ширине экрана
 tests/helpers/dom.js           DOM-стаб: элементы, localStorage, фейковые таймеры,
                                размер «окна» для проверки посадки подсказок,
                                подстановка window.GORY_KNIG_API
@@ -174,7 +183,7 @@ cover {bg, fg, accent, pattern, mark}`.
 ### Кэширование (три слоя)
 
 1. **Страницы** — `storefront/views.py`: ответ получает `ETag` (mtime + размер файла)
-   и `Last-Modified`, повторный заход отдаёт пустой **304** вместо 480 КБ.
+   и `Last-Modified`, повторный заход отдаёт пустой **304** вместо страницы.
    `SHOWCASE_MAX_AGE` задаёт `max-age` (0 — браузер каждый раз переспрашивает).
    Django сжимает страницы (`GZipMiddleware`), на проде к этому добавляется nginx.
    Пересборка `dist` меняет mtime — браузер сразу получает новую версию.
@@ -284,7 +293,10 @@ checkout, order, lastFocus, user, profileTab, hints {index, steps, lastFocus}`.
 
 ## 9. CSS
 
-- `fonts.css` — `@font-face` с локальными woff2 (cyrillic + latin).
+- `fonts.css` — `@font-face` с локальными woff2 (cyrillic + latin);
+  в сборке ссылки `fonts/<имя>.<хеш>.woff2`, файлы — `dist/fonts/*.woff2`,
+  на проде их отдаёт `storefront/views.py::showcase_font` (`/fonts/<имя>`,
+  кэш на год, immutable) через Varnish (ветка `^/fonts/` в VCL).
 - `base.css` — переменные палитры (`:root`: `--paper, --ink, --violet,
   --lilac, --line, --radius, --ease`), типографика, кнопки, карточки книг,
   панели (`.drawer`), модальное окно, тосты. Плюс `scroll-margin-top: 16px`
@@ -1266,4 +1278,46 @@ reject/«Показать ещё»/смену фильтра.
 Без JS статический текст «Загрузка каталога…» висит до включения скриптов
 (подсказка `<noscript>` на месте). Зона: только локально в git, на прод
 не выкатывалось (после выката `ban /` и `/index.html` — пересобран dist).
+
+
+## 27. Журнал работ: шрифты отдельными файлами (21 декабря 2026)
+
+Задача: снизить вес витрины на телефоне. В HTML шрифты лежали в base64 —
+336 КБ из 514 КБ страницы (каждый из 4 woff2 вставлялся дважды: в `fonts.css`
+у `@font-face` было по два `url()` на один файл).
+
+Что сделано:
+- `assets/css/fonts.css`: один `url()` на `@font-face`, `format('woff2')`.
+- `scripts/lib/build.js`: шрифты больше не встраиваются; `copyFonts()` кладёт
+  их в `dist/fonts/` (и в архив `gory-knig/fonts/`) с хешем содержимого в имени
+  (`inter-cyrillic.3774b678.woff2`), `inlineCssFile()` пишет ссылки
+  `fonts/<имя>.<хеш8>.woff2` (sha1 содержимого) — обновился шрифт, сменилось
+  имя и URL, старый файл остаётся в кеше браузера.
+- `storefront/views.py::showcase_font` + маршрут `fonts/<name>` в
+  `shop_admin/urls.py`: отдаёт только `*.woff2` из `knigi/dist/fonts`,
+  `Cache-Control: public, max-age=31536000, immutable`, ETag/304, без csrf-cookie,
+  `require_safe`, белый список имён с `\Z`.
+- `deploy/varnish-ready.vcl`: ветка `^/fonts/[^/]+\.woff2$` — TTL 30 дней,
+  `do_gzip = false` (woff2 уже сжат), без Set-Cookie/Vary; в `vcl_recv` query
+  срезается (`regsub`) — версия в имени файла, случайный query не плодит объекты.
+- `deploy/nginx-ready.conf.example`: комментарий про шрифты и `location /fonts/`
+  с `types { font/woff2 woff2; }` + `immutable` (без `expires`, чтобы не было
+  двух Cache-Control).
+- Тесты: `tests/build.test.js` переписан на шрифты файлами (+ тест: хеш
+  зависит от содержимого), `storefront/tests.py` — отдача шрифта, кэш, 304,
+  405 на POST, 404 на существующие чужие файлы, белый список имён;
+  `admin_panel/tests_deploy_config.py` — ветка VCL и `regsub` в `vcl_recv`;
+  `tests_deploy_nginx.py` — `location /fonts/`.
+- Доки: `knigi.md`, `README.md`, `SERVER.md`, `deploy/VARNISH.md`, `middleware.py`.
+
+Проверка: `node --test` — 149 тестов, все зелёные; `manage.py test storefront
+admin_panel.tests_deploy_config admin_panel.tests_deploy_nginx` — 87 тестов, OK.
+`dist/index.html` — 177 733 Б вместо 513 730 Б (gzip ~44 КБ); шрифты 126 КБ
+лежат в `dist/fonts/` (4 файла с хешем в имени) и в zip — `gory-knig/fonts/`.
+Ссылки в HTML: `fonts/inter-cyrillic.3774b678.woff2` и т.д. VCL прогнан
+`varnishd -C` в docker на 7.1, 7.6 и 6.0 — компилируется.
+
+Зона: только локально; на прод не выкатывалось (при выкате нужны новый VCL
+и `restart gunicorn` — менялся `views.py`, `ban` для `/` и `/index.html`;
+для `/fonts/` ban не нужен: новый шрифт — новое имя файла).
 

@@ -1650,7 +1650,7 @@ python manage.py test admin_panel -v2 # Ran 25 tests ... OK (БД не подн�
 
 | Что | Где |
 |---|---|
-| Страницы витрины (сборка) | `knigi/dist/{index,desktop,mobile}.html` — CSS/JS/шрифты внутри |
+| Страницы витрины (сборка) | `knigi/dist/index.html` (CSS/JS внутри) + `knigi/dist/fonts/*.woff2` — шрифты отдельными файлами, на проде `/fonts/<имя>` |
 | Исходники витрины | `knigi/src/` (шаблоны, partials), `knigi/assets/` (css, js, шрифты) |
 | Сборка | `cd knigi && node scripts/build-site.js` (нужен node + системный `zip`) |
 | Тесты витрины | `cd knigi && node --test` |

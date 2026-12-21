@@ -60,6 +60,7 @@ acl purgers {
 #            GET /api/books/, /api/books/<pk>/  — каталог и книга (120 с)
 #            GET /api/categories/, /api/conditions/ (120 с)
 #            GET /robots.txt, /sitemap.xml      — служебные файлы (5 мин)
+#            GET /fonts/<имя>.<хеш>.woff2      — шрифты витрины (30 дней)
 # Не кэшируем никогда:
 #            /admin/, /shop/                    — сессии, CSRF, формы
 #            POST /api/orders/, /api/subscribe/ — меняют остатки, нужен CSRF
@@ -102,6 +103,14 @@ sub vcl_recv {
         if (req.http.Cookie !~ "csrftoken=") {
             return (pass);
         }
+    }
+
+    # ── Шрифты витрины: query из ключа кэша срезаем целиком ─────────────────
+    # Версия шрифта живёт в имени файла (fonts/<имя>.<хеш>.woff2), поэтому
+    # уникальный путь и так у каждого содержимого; query ничего не значит, а
+    # случайный query плодил бы объекты на 30 дней и вытеснял страницу с API.
+    if (req.url ~ "^/fonts/[^/]+\.woff2(\?|$)") {
+        set req.url = regsub(req.url, "\?.*$", "");
     }
 
     # ── Дальше только кэшируемое чтение ──────────────────────────────────────
@@ -175,6 +184,18 @@ sub vcl_backend_response {
         set beresp.do_gzip = true;
         unset beresp.http.Set-Cookie;
         unset beresp.http.Vary;
+        return (deliver);
+    }
+
+    # ── Шрифты витрины (knigi/dist/fonts, отдаёт Django-view /fonts/<имя>) ───
+    # Шрифт неизменяемый: имя файла содержит хеш содержимого, query срезан в
+    # vcl_recv; woff2 уже сжат — do_gzip не включаем.
+    if (bereq.url ~ "^/fonts/[^/]+\.woff2$") {
+        set beresp.ttl = 30d;
+        set beresp.do_gzip = false;
+        unset beresp.http.Set-Cookie;
+        unset beresp.http.Vary;
+        set beresp.http.Cache-Control = "public, max-age=31536000, immutable";
         return (deliver);
     }
 }

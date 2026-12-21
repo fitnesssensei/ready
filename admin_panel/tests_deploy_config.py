@@ -200,8 +200,8 @@ class VarnishVclTests(SimpleTestCase):
             code = [line.strip() for line in inner.splitlines()
                     if line.strip() and not line.strip().startswith('#')]
             self.assertTrue(code[-1].startswith('return (deliver);'), block)
-        # В VCL четыре ветки с ttl: не 200, страница, API, служебные файлы.
-        self.assertGreaterEqual(checked, 4)
+        # В VCL пять ветвей с ttl: не 200, страница, API, служебные файлы, шрифты.
+        self.assertGreaterEqual(checked, 5)
 
     def test_page_branch_strips_cookie_and_vary(self):
         back = brace_block(self.vcl, 'sub vcl_backend_response')
@@ -209,6 +209,25 @@ class VarnishVclTests(SimpleTestCase):
         self.assertIn('set beresp.do_gzip = true;', page)
         self.assertIn('unset beresp.http.Set-Cookie;', page)
         self.assertIn('unset beresp.http.Vary;', page)
+
+    def test_fonts_branch_is_cached_long_without_gzip(self):
+        """Шрифты витрины: долгий кэш, без gzip (woff2 уже сжат), без cookie."""
+        back = brace_block(self.vcl, 'sub vcl_backend_response')
+        fonts = brace_block(back, 'if (bereq.url ~ "^/fonts/[^/]+\\.woff2$")')
+        self.assertIn('set beresp.ttl = 30d;', fonts)
+        self.assertIn('set beresp.do_gzip = false;', fonts)
+        self.assertNotIn('set beresp.do_gzip = true;', fonts)
+        self.assertIn('unset beresp.http.Set-Cookie;', fonts)
+        self.assertIn('unset beresp.http.Vary;', fonts)
+        self.assertIn('public, max-age=31536000, immutable', fonts)
+        # В vcl_recv шрифты не pass: query срезается из ключа кэша (версия —
+        # в имени файла), иначе случайный query плодил бы объекты на 30 дней.
+        recv = brace_block(self.vcl, 'sub vcl_recv')
+        normalize = brace_block(recv, 'if (req.url ~ "^/fonts/[^/]+\\.woff2(\\?|$)")')
+        self.assertIn('set req.url = regsub(req.url, "\\?.*$", "");', normalize)
+        self.assertNotIn('return (pass);', normalize, 'шрифты не должны уходить мимо кэша')
+        # Срез query должен идти до return (hash), иначе ключ возьмёт старый URL
+        self.assertLess(recv.index(normalize), recv.index('return (hash);'))
 
     def test_api_branch_ttl_matches_django_default(self):
         back = brace_block(self.vcl, 'sub vcl_backend_response')

@@ -584,7 +584,7 @@ class ShowcasePageTests(TestCase):
         self.assertIn('Verification: 014a40fa5f742a07', response.content.decode())
 
     def test_pages_return_etag_and_answer_304(self):
-        """Слой 1: повторный заход — пустой 304 вместо 480 КБ."""
+        """Слой 1: повторный заход — пустой 304 вместо страницы целиком."""
         for page in ('/index.html',):
             first = self.client.get(page)
             etag = first['ETag']
@@ -631,4 +631,79 @@ class ShowcasePageTests(TestCase):
         control = self.client.get('/index.html')['Cache-Control']
         self.assertIn('public', control, 'страницы витрины должны быть общими для всех')
         self.assertIn('max-age=', control)
+
+    def test_fonts_served_from_dist_with_year_cache(self):
+        """Шрифты витрины: отдельные файлы из knigi/dist/fonts, immutable на год."""
+        source = Path(settings.SHOWCASE_DIST_DIR) / 'fonts'
+        self.assertTrue(source.is_dir(), 'в knigi/dist нет папки fonts — пересоберите витрину')
+        names = sorted(path.name for path in source.glob('*.woff2'))
+        self.assertTrue(names, 'в knigi/dist/fonts нет шрифтов — пересоберите витрину')
+        name = names[0]
+        # Имя в сборке содержит хеш содержимого: inter-cyrillic.3774b678.woff2
+        self.assertRegex(name, r'^[a-z0-9-]+\.[0-9a-f]{8}\.woff2$')
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dist = Path(tmp)
+            (dist / 'fonts').mkdir()
+            shutil.copy(source / name, dist / 'fonts' / name)
+
+            with override_settings(SHOWCASE_DIST_DIR=str(dist)):
+                response = self.client.get('/fonts/' + name)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response['Content-Type'], 'font/woff2')
+                control = response['Cache-Control']
+                self.assertIn('public', control)
+                self.assertIn('max-age=31536000', control)
+                self.assertIn('immutable', control)
+                self.assertNotIn('csrftoken', response.cookies, 'шрифтам csrf-cookie не нужен')
+                self.assertEqual(
+                    b''.join(response.streaming_content),
+                    (dist / 'fonts' / name).read_bytes(),
+                    'отдались не байты шрифта',
+                )
+
+                # ETag → повторный запрос получает пустой 304
+                etag = response['ETag']
+                again = self.client.get('/fonts/' + name, HTTP_IF_NONE_MATCH=etag)
+                self.assertEqual(again.status_code, 304)
+                self.assertEqual(again.content, b'')
+
+    def test_fonts_only_get_and_head(self):
+        """Шрифт — только чтение: POST/PUT не отдаются (require_safe)."""
+        source = Path(settings.SHOWCASE_DIST_DIR) / 'fonts'
+        name = sorted(path.name for path in source.glob('*.woff2'))[0]
+        self.assertEqual(self.client.post('/fonts/' + name).status_code, 405)
+        self.assertEqual(self.client.get('/fonts/' + name).status_code, 200)
+
+    def test_fonts_unknown_and_foreign_names_are_404(self):
+        """Чужие имена и не-шрифты не отдаются, даже если файл существует."""
+        with tempfile.TemporaryDirectory() as tmp:
+            dist = Path(tmp)
+            fonts = dist / 'fonts'
+            fonts.mkdir()
+            # Файлы реально есть в каталоге шрифтов — отдавать их всё равно нельзя
+            (fonts / 'secret.txt').write_text('секрет', encoding='utf-8')
+            (fonts / 'evil.woff2.bak').write_text('бэкап', encoding='utf-8')
+            (fonts / '.hidden.woff2').write_text('скрытый', encoding='utf-8')
+
+            with override_settings(SHOWCASE_DIST_DIR=str(dist)):
+                for bad in (
+                    'secret.txt', 'evil.woff2.bak', '.hidden.woff2', '..woff2',
+                    'inter-cyrillic.css', 'no-such.woff2', 'a.js',
+                ):
+                    response = self.client.get('/fonts/' + bad)
+                    self.assertEqual(response.status_code, 404, bad)
+
+    def test_font_name_whitelist_regex(self):
+        """Белый список имён: только простое имя *.woff2, без путей и ведущей точки."""
+        from storefront.views import FONT_NAME_RE
+
+        for good in ('inter-cyrillic.3774b678.woff2', 'cormorant-garamond-latin.woff2', 'a1.woff2'):
+            self.assertTrue(FONT_NAME_RE.match(good), good)
+        for bad in (
+            '', '../index.woff2', '..woff2', '/abs.woff2', '.hidden.woff2',
+            'a/b.woff2', 'inter.woff2.bak', 'inter-cyrillic.WOFF2',
+            'inter-cyrillic.woff2\n',
+        ):
+            self.assertIsNone(FONT_NAME_RE.match(bad), bad)
 
