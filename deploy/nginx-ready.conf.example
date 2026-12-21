@@ -5,9 +5,12 @@
 #   deploy/nginx-ready-varnish.conf.example + deploy/nginx-ready-backend.conf.example,
 #   VCL deploy/varnish-ready.vcl; пошагово — deploy/VARNISH.md.
 #
-# Это ОБРАЗЕЦ, а не действующий конфиг. Факты с прода (проверено 2026-12-10):
-#   * сайт на https://v3144166.hosted-by-vdsina.ru, сертификат Let's Encrypt
-#     управляется certbot (таймер автопродления активен);
+# Это ОБРАЗЕЦ, а не действующий конфиг. Факты с прода (проверено 2026-12-19):
+#   * канонический сайт — https://goraknig.ru (DNS на Cloudflare), сертификат
+#     Let's Encrypt управляется certbot (таймер автопродления активен), SAN:
+#     goraknig.ru, www.goraknig.ru, v3144166.hosted-by-vdsina.ru;
+#   * www.goraknig.ru, старый адрес v3144166.hosted-by-vdsina.ru и заход по IP —
+#     301 на https://goraknig.ru (дублей сайта для поисковиков нет);
 #   * 80-й порт — только редирект на https (плюс ловушка для обращений по IP);
 #   * Django слушает unix-сокет /home/semen/ready/ready.sock (не 127.0.0.1:8000);
 #   * сейчас ВЕСЬ путь идёт в Django (`location /`), витрину отдаёт FileResponse,
@@ -22,22 +25,47 @@
 # а /admin/, /shop/, /api/ уходят в gunicorn (Django).
 # ============================================================================
 
-# ── HTTP: только редирект на HTTPS ──────────────────────────────────────────
+# ── HTTP: ловушка для обращений по IP и редиректы на HTTPS ──────────────────
 server {
     listen 80;
     listen [::]:80;
-    server_name example.com www.example.com;   # ← заменить на реальный домен
-    return 301 https://$host$request_uri;
+    server_name 178.20.41.120 _;   # прямой заход по IP → канонический домен
+    return 301 https://goraknig.ru$request_uri;
 }
 
+# Домен goraknig.ru: HTTP -> HTTPS (канонический адрес — без www)
+server {
+    listen 80;
+    listen [::]:80;
+    server_name goraknig.ru www.goraknig.ru;
+    # Редирект внутри location: certbot при продлении вставляет сюда
+    # location = /.well-known/acme-challenge/... и проверка проходит.
+    location / {
+        return 301 https://goraknig.ru$request_uri;
+    }
+}
+
+# Старый технический адрес (HTTP): 301 на канонический домен
+server {
+    listen 80;
+    listen [::]:80;
+    server_name v3144166.hosted-by-vdsina.ru;
+    location / {
+        return 301 https://goraknig.ru$request_uri;
+    }
+}
+
+# ── HTTPS: основной сервер ───────────────────────────────────────────────────
 server {
     listen 443 ssl;
     listen [::]:443 ssl;
-    server_name example.com www.example.com;   # ← заменить на реальный домен
+    server_name goraknig.ru;
 
-    # Сертификат Let's Encrypt: эти строки certbot вписывает сам
-    ssl_certificate /etc/letsencrypt/live/example.com/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/example.com/privkey.pem;
+    # Сертификат Let's Encrypt — один на три имени: cert-name остался от
+    # старого технического адреса, SAN: v3144166.hosted-by-vdsina.ru,
+    # goraknig.ru, www.goraknig.ru. Эти строки certbot вписывает сам.
+    ssl_certificate /etc/letsencrypt/live/v3144166.hosted-by-vdsina.ru/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/v3144166.hosted-by-vdsina.ru/privkey.pem;
     include /etc/letsencrypt/options-ssl-nginx.conf;
     ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
 
@@ -132,3 +160,36 @@ server {
         proxy_set_header Host $host;
     }
 }
+
+# ── HTTPS: www и старый технический адрес → 301 на канонический домен ───────
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name www.goraknig.ru;
+
+    ssl_certificate /etc/letsencrypt/live/v3144166.hosted-by-vdsina.ru/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/v3144166.hosted-by-vdsina.ru/privkey.pem;
+    include /etc/letsencrypt/options-ssl-nginx.conf;
+    ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
+
+    return 301 https://goraknig.ru$request_uri;
+}
+
+# Старый технический адрес: 301 на канонический домен.
+# Редирект внутри location, а не на уровне server: иначе certbot при
+# автопродлении не вставит свой location проверки acme-challenge.
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name v3144166.hosted-by-vdsina.ru;
+
+    ssl_certificate /etc/letsencrypt/live/v3144166.hosted-by-vdsina.ru/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/v3144166.hosted-by-vdsina.ru/privkey.pem;
+    include /etc/letsencrypt/options-ssl-nginx.conf;
+    ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
+
+    location / {
+        return 301 https://goraknig.ru$request_uri;
+    }
+}
+
