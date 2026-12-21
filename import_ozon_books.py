@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Импорт книг из выгрузки Ozon в раздел «Книги из Ozon» (source='ozon').
 
-Запуск (см. planOzon.md §6):
+Запуск (см. PLANSmd/planOzon.md §6):
     python import_ozon_books.py --dry-run                 # отчёт по маппингу, БД не трогаем
     python import_ozon_books.py --limit 5                 # пробная партия
     python import_ozon_books.py --file JSONSS/books.json   # боевой прогон

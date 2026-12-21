@@ -599,7 +599,7 @@ checkout, order, lastFocus, user, profileTab, hints {index, steps, lastFocus}`.
 Чего нет: публичного API (DRF не подключён), моделей заказов, клиентов,
 подписок.
 
-**Статус на 8 декабря 2026: интеграция выполнена** (см. `ready/planKnigi.md`).
+**Статус на 8 декабря 2026: интеграция выполнена** (см. `ready/PLANSmd/planKnigi.md`).
 Витрина живёт в `ready/knigi/`, отдаётся Django/nginx по `/`; каталог берётся
 из `/api/books/` (книги с флагом `is_published`), заказы уходят в
 `/api/orders/` и видны в админке; при недоступном API витрина остаётся пустой

@@ -1,7 +1,7 @@
 """
 Преобразование ``Book`` → JSON витрины «Горы книг».
 
-Контракт ответа описан в ``ready/planKnigi.md`` §7. Поля названы так, как их
+Контракт ответа описан в ``ready/PLANSmd/planKnigi.md`` §7. Поля названы так, как их
 ждёт фронтенд после адаптера ``knigi/assets/js/api.js``:
 
     id, sku, title, author, year, publisher, pages, binding, condition,

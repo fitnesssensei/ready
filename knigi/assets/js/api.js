@@ -6,7 +6,7 @@
    недоступен (открыли dist/index.html с диска) — shop.js работает
    на демо-каталоге assets/js/data.js, как раньше.
 
-   Контракт сервера: ready/storefront/api.py (см. planKnigi.md §7).
+   Контракт сервера: ready/storefront/api.py (см. PLANSmd/planKnigi.md §7).
    ============================================================ */
 
 (function () {

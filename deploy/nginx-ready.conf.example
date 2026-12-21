@@ -19,7 +19,7 @@
 #     витрины напрямую из knigi/dist (location = /index.html и т.д.).
 #
 # Перед правкой на сервере: `nginx -T` и `ss -ltnp`, затем сравнить с этим файлом.
-# Порядок применения и откат — planKnigi.md §11.
+# Порядок применения и откат — PLANSmd/planKnigi.md §11.
 #
 # Логика: страницы витрины (собранные в knigi/dist) отдаёт сам nginx,
 # а /admin/, /shop/, /api/ уходят в gunicorn (Django).
