@@ -1,6 +1,10 @@
 # Varnish: полный план выкатки в прод
 
-Дата: 2026-12-20 · проект: `ready` · ветка с образцами: `Varnish` (`5bdbf5c`, запушена в origin).
+Дата: 2026-12-20 · обновлено 2026-12-21 · проект: `ready` ·
+ветка с образцами: `Varnish` (`68e298c`, запушена в origin).
+Фаза A в ветке `Varnish` уже выполнена (см. ниже); на сервере Varnish ещё не
+устанавливался (`systemctl is-active varnish` → `inactive`), прод работает
+напрямую nginx → gunicorn, `main` = `ede517c`.
 
 Что уже лежит в ветке `Varnish`:
 
@@ -10,7 +14,7 @@
 | `deploy/nginx-ready-varnish.conf.example` | фронтовой nginx :80/:443 (TLS) → Varnish 127.0.0.1:6081 |
 | `deploy/nginx-ready-backend.conf.example` | внутренний nginx 127.0.0.1:8080 → unix-сокет gunicorn |
 | `deploy/VARNISH.md` | пошаговая инструкция (шаги 0–9), её этот план уточняет |
-| `admin_panel/tests_deploy_config.py` | 23 статических теста на инварианты VCL и конфигов |
+| `admin_panel/tests_deploy_config.py` | 27 статических тестов на инварианты VCL, конфигов и домена (вместе с `tests_deploy_nginx.py` — 29) |
 
 Правила на весь план: **каждый шаг на сервере — только после явного «да» человека**;
 `.env` на сервере не читать и не выводить; файлы на сервере руками не править
@@ -31,18 +35,185 @@
   ветка на сервере `main`, RAM 961 МБ, канонический домен `https://goraknig.ru`
   (README §15.1, AGENTS `servers/vds-ready.md`).
 
-## Что изменилось после подготовки образцов (учтено ниже)
+## Как настраивается Varnish (сводка)
+
+Всё лежит в репозитории (ветка `Varnish`), на сервере применяется командами из фаз B–C
+ниже. Три конфига-образца, один VCL и drop-in для systemd.
+
+### Схема: «сэндвич», потому что Varnish не умеет TLS
+
+```
+клиент -> nginx :443 (TLS, certbot)      deploy/nginx-ready-varnish.conf.example
+       -> Varnish 127.0.0.1:6081         deploy/varnish-ready.vcl
+       -> nginx 127.0.0.1:8080           deploy/nginx-ready-backend.conf.example
+       -> gunicorn (unix /home/semen/ready/ready.sock)
+```
+
+- `/static/` и `/media/` отдаёт фронтовой nginx сам — до Varnish не доходят.
+- Наружу Varnish не слушает; управление только с localhost (`-T 127.0.0.1:6082`).
+
+### Демон: systemd drop-in
+
+Пакет `varnish` ставит сервис с `-a :80` и `-s malloc,256m` — на нашем сервере это
+не годится (80 занят nginx, RAM всего 961 МБ). Шаг B6 переопределяет запуск через
+`/etc/systemd/system/varnish.service.d/override.conf`:
+
+```ini
+[Service]
+ExecStart=
+# 127.0.0.1:6081 — где слушать (порт сверяется с proxy_pass фронта)
+# 127.0.0.1:6082 — varnishadm только с localhost
+# /etc/varnish/ready.vcl — наш VCL
+# malloc,64m — потолок кэша; при тесной RAM — 32m
+ExecStart=/usr/sbin/varnishd \
+  -a 127.0.0.1:6081 \
+  -T 127.0.0.1:6082 \
+  -f /etc/varnish/ready.vcl \
+  -s malloc,64m
+```
+
+В systemd комментарии — только отдельными строками, не в конце строк с `\`.
+
+Перед запуском — `sudo varnishd -C -f /etc/varnish/ready.vcl` (проверка синтаксиса;
+локально прогонялось в docker на `varnish:7.6` и `varnish:6.0`), после —
+`varnishadm backend.list` (ждём `Healthy`), `free -m` (Varnish ~70–90 МБ RSS).
+
+### VCL (`deploy/varnish-ready.vcl`, VCL 4.1)
+
+**Backend и проба**
+
+- `backend default { 127.0.0.1:8080 }`, `connect_timeout 2s`, `first_byte_timeout`
+  и `between_bytes_timeout` по 60s (через Varnish идут и тяжёлые выгрузки/импорты
+  админки — иначе 503).
+- Проба `probe ready_health`: `GET /robots.txt`, `Host: goraknig.ru` (канонический
+  домен — точно есть в `ALLOWED_HOSTS`), ожидает 200, timeout 2s, interval 10s,
+  window 5, threshold 3.
+
+**PURGE**
+
+- `acl purgers { 127.0.0.1; ::1; }` + проверка `req.http.X-Real-IP == "127.0.0.1"`
+  (через фронт `client.ip` всегда 127.0.0.1, поэтому одной ACL мало), иначе 405.
+  `BAN` в VCL намеренно не выведен — сброс кэша только через `varnishadm`.
+
+**`vcl_recv` — что идёт мимо кэша (`pass`)**
+
+- `/admin/`, `/shop/` — сессии, CSRF, формы;
+- `/api/orders/`, `/api/subscribe/` — POST, меняют остатки;
+- любые не-GET/HEAD; запросы с `Authorization` или `Cookie: sessionid=`;
+- `/` и `/index.html` **без cookie `csrftoken`** — иначе браузер не получит токен
+  и `POST /api/orders/` вернёт 403.
+- Дальше только кэшируемое чтение: `unset req.http.Cookie; return (hash)` — явный
+  `hash`, чтобы встроенные правила про Cookie не сработали. `Accept-Encoding`
+  клиента не трогаем.
+
+**`vcl_backend_fetch`**
+
+- Для кэшируемых веток снимаем `Accept-Encoding` у запроса к Django — сжимает сам
+  Varnish (`beresp.do_gzip`), двойного gzip нет; для pass-веток сжатие решает Django.
+
+**`vcl_backend_response`**
+
+- Первым делом `if (bereq.uncacheable) return (deliver)` — pass-ответы не трогаем
+  (у них свои `Set-Cookie`, коды ответа).
+- Кэшируем **только 200**; 404/403/5xx → `beresp.uncacheable = true; ttl 0s`.
+- Ветки с TTL:
+
+| URL | TTL | Особенности |
+|---|---|---|
+| `/`, `/index.html` | 5 мин | `do_gzip`, снять `Set-Cookie` и `Vary`, `Cache-Control: public, max-age=0` (браузер переспрашивает по ETag) |
+| `/api/books/`, `/api/books/<pk>/`, `/api/categories/`, `/api/conditions/` | 120 с (= `STOREFRONT_CATALOG_CACHE_TTL`) | `do_gzip`, снять `Set-Cookie`/`Vary`, `Cache-Control: public, no-cache` |
+| `/robots.txt`, `/sitemap.xml` | 5 мин | `do_gzip` |
+
+- В каждой ветке обязателен `return (deliver)`: встроенные правила Varnish пометили бы
+  ответ с `no-cache`/`max-age=0`/`Set-Cookie` некэшируемым.
+- `vcl_deliver` добавляет диагностический `X-Cache: HIT|MISS` (после проверок можно убрать).
+
+### Фронтовой nginx (`deploy/nginx-ready-varnish.conf.example`)
+
+- Блоки :80/:443 для `goraknig.ru`, `www`, старого хоста и IP — 301 на
+  `https://goraknig.ru`; редирект внутри `location /` (чтобы certbot вставлял
+  acme-challenge).
+- `if ($request_method !~ ^(GET|HEAD|POST)$) { return 405; }` — без этого внешний
+  `curl -X PURGE` дошёл бы до Varnish, где `client.ip` всегда 127.0.0.1.
+- `location /` → `proxy_pass http://127.0.0.1:6081` + `proxy_http_version 1.1`,
+  `Host $host`, `X-Real-IP $remote_addr`, `X-Forwarded-For $proxy_add_x_forwarded_for`,
+  `X-Forwarded-Proto https` (TLS тут, дальше по http).
+- Отдельных `location /api/`, `/admin/`, `/shop/` и `location = /` «с диска» больше нет —
+  всё идёт через Varnish, он сам решает pass/кэш. `/static/`, `/media/`,
+  `desktop.html`/`mobile.html` (301) и `gory-knig-site.zip` (404) остаются в nginx.
+
+### Внутренний nginx (`deploy/nginx-ready-backend.conf.example`)
+
+`listen 127.0.0.1:8080`, `location / → proxy_pass http://unix:/home/semen/ready/ready.sock`,
+при этом `X-Real-IP`/`X-Forwarded-For`/`X-Forwarded-Proto` **пробрасываются как есть**
+(`$http_x_real_ip` и т.д.) — Django через `SECURE_PROXY_SSL_HEADER` видит https,
+а лимит заказов — настоящий IP клиента.
+
+### Инвалидация и эксплуатация
+
+```bash
+# после публикации/правки книг
+sudo varnishadm -T 127.0.0.1:6082 'ban req.url ~ "^/api/"'
+# после деплоя с пересборкой knigi/dist
+sudo varnishadm -T 127.0.0.1:6082 'ban req.url == "/"'
+sudo varnishadm -T 127.0.0.1:6082 'ban req.url == "/index.html"'
+# грубый сброс (кэш в памяти)
+sudo systemctl restart varnish
+```
+
+Без ban максимальное устаревание: API — 120 с, страница — 5 мин. Отдельно помнить
+про `LocMemCache` Django (120/300 с): он сбрасывается `systemctl restart gunicorn`.
+Диагностика: `curl -D -` (`X-Cache`, `Age`), `varnishstat -1`, `varnishlog`,
+`varnishadm ... ban.list`.
+
+### Что остаётся в коде Django (не удалять)
+
+- Слой 1 (HTTP): `ETag`/`Last-Modified`/304, `Cache-Control`, `@ensure_csrf_cookie`
+  в `storefront/views.py` — на них опирается VCL (pass без `csrftoken`, `return (deliver)`
+  после TTL, ETag для 304 браузеру) и немедленный откат без правок кода.
+- Слой 2: `LocMemCache` готовых JSON-ответов в `storefront/api.py` (TTL 120/300 с) —
+  отвечает на промахах Varnish и на всех pass-запросах без SQL; для справочников
+  TTL Django (300) больше TTL Varnish (120) — безопасно.
+- Слой 3: `localStorage` в `knigi/assets/js/api.js` — клиентский, к Varnish отношения
+  не имеет.
+
+### Как проверяется
+
+- `admin_panel/tests_deploy_config.py` (27 тестов) — статические инварианты: порты
+  VCL ↔ конфиги nginx, правила pass, guard `bereq.uncacheable`, `return (deliver)`
+  в ветках, покрытие маршрутов `storefront/urls.py`, TTL = 120 с, домен в пробе,
+  фильтр методов, образцы под `goraknig.ru`; `tests_deploy_nginx.py` (2 теста) —
+  синтаксис/инварианты образцов nginx.
+- `varnishd -C -f` локально в docker (`varnish:7.6`, `varnish:6.0`) — VCL валиден;
+  `nginx -t` для обоих образцов nginx (с самоподписанным сертификатом в `/tmp`).
+
+### Порядок выкатки (кратко)
+
+Фаза A (выполнена в ветке `Varnish`) → фаза B на сервере (бэкап → `apt install varnish`
+→ бэкенд-nginx :8080 → VCL → drop-in и старт на :6081; трафик ещё не затронут)
+→ фаза C (переключить фронт `location /` на :6081, смоук и ручной сценарий заказа)
+→ фаза D (наблюдение и чек-лист каждого деплоя с `ban`). Откат ≤ 2 минут: вернуть
+прежний `location /` на сокет, `systemctl disable --now varnish`, опционально убрать
+симлинк `ready-backend`. БД и данные не затрагиваются.
+
+## Что изменилось после подготовки образцов (фаза A уже выполнена)
 
 `main` ушёл вперёд на коммит `530cce9` «домен: образец nginx на goraknig.ru, 301
-старого хоста, README §15 и тесты». Ветка `Varnish` его **не содержит**: её образцы
-написаны на старый хост `v3144166.hosted-by-vdsina.ru`, в них нет 301 для
-`www.goraknig.ru`, старого хоста и захода по IP, нет `location = /.well-known/acme-challenge`
-внутри `location /` (нужно для автопродления certbot). **Применять образцы как есть
-нельзя** — сначала фаза A.
+старого хоста, README §15 и тесты». Сначала образцы ветки `Varnish` были написаны
+на старый хост `v3144166.hosted-by-vdsina.ru`, без 301 для `www.goraknig.ru`,
+старого хоста и захода по IP, без `location = /.well-known/acme-challenge`
+внутри `location /` (нужно для автопродления certbot).
+
+Сейчас это **уже исправлено в ветке `Varnish`** (2026-12-20): `main` влит (`09d6f9d`),
+образцы, VCL и тесты переписаны под канонический домен `goraknig.ru` (`7c1a326`),
+план положен в git (`c5a3f96`). Правка с файлом подтверждения Яндекс.Вебмастера
+(`6485dab`) в ветке откачена (`68e298c`) и живёт в `main` (`ede517c`) — к Varnish
+отношения не имеет. Описание фазы A ниже оставлено как история и чек-лист сверки;
+повторять его не нужно, на сервере работа начинается сразу с фазы B.
 
 ---
 
-# Фаза A. Локально: догнать main и переписать образцы под goraknig.ru
+# Фаза A. Локально: догнать main и переписать образцы под goraknig.ru (выполнена 2026-12-20)
 
 Сервер не трогаем. Результат фазы: `main` содержит рабочие образцы Varnish под
 канонический домен, оба набора тестов зелёные.
