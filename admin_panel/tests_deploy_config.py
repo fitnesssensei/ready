@@ -399,6 +399,20 @@ class GuideConsistencyTests(SimpleTestCase):
         self.assertIn(f'proxy_pass http://{GUNICORN_SOCKET};', self.guide)
         self.assertIn('systemctl disable --now varnish', self.guide)
 
+    def test_guide_dropin_keeps_ubuntu_unit_flags(self):
+        """Ubuntu 24.04 (varnish 7.1.1): юнит с -F/-j/-S, секрет нужен и varnishadm."""
+        # без -F сервис при Type=simple не живёт; -j и -S — из юнита пакета
+        start = self.guide.index('### Шаг 5')
+        fence = self.guide.index('```bash', start) + len('```bash')
+        snippet = self.guide[fence:self.guide.index('```', fence)]
+        args = [ln.strip().rstrip('\\').strip() for ln in snippet.splitlines()]
+        for flag in ('-F', '-j unix,user=vcache', '-S /etc/varnish/secret'):
+            self.assertIn(flag, args)
+        self.assertIn(f'-a 127.0.0.1:{VARNISH_FRONT_PORT}', args)
+        # varnishadm без секрета отвечает Authentication required (проверено на 7.1)
+        self.assertIn('varnishadm -S /etc/varnish/secret', self.guide)
+        self.assertNotIn('varnishadm -T', self.guide)
+
     def test_domain_spelling_is_consistent(self):
         """Канонический домен — goraknig.ru; старый vdsina только в 301/сертификатах/ssh."""
         # ssh-адрес сервера остался техническим (README §15.1)

@@ -52,11 +52,38 @@
 - `/static/` и `/media/` отдаёт фронтовой nginx сам — до Varnish не доходят.
 - Наружу Varnish не слушает; управление только с localhost (`-T 127.0.0.1:6082`).
 
-### Демон: systemd drop-in
+### Факты сервера (проверено 2026-12-21, только чтение)
 
-Пакет `varnish` ставит сервис с `-a :80` и `-s malloc,256m` — на нашем сервере это
-не годится (80 занят nginx, RAM всего 961 МБ). Шаг B6 переопределяет запуск через
-`/etc/systemd/system/varnish.service.d/override.conf`:
+- Ubuntu 24.04.4 LTS (noble), ядро 6.8, 1 vCPU, RAM 961 МБ (available ~424 МБ),
+  swap 2 ГБ (136 МБ занято), диск 69 %; nginx 1.24.0.
+- `apt-cache policy varnish` → кандидат `7.1.1-1.1ubuntu1` (noble/universe),
+  не установлен.
+- Порты 6081/6082/8080 свободны (заняты 22, 80, 443, 5432, 53).
+- ufw активен: default deny incoming, разрешены только 22, 80, 443.
+- Наш VCL проверен `varnishd -C` в docker на `varnish:7.1` (ровно версия прода),
+  а также 7.6 и 6.0 — `vcl 4.1` поддерживается.
+
+### Демон: systemd drop-in (флаги юнита Ubuntu 24.04)
+
+Юнит из пакета `varnish 7.1.1-1.1ubuntu1` (`/lib/systemd/system/varnish.service`):
+
+```ini
+[Service]
+Type=simple
+ExecStart=/usr/sbin/varnishd \
+  -j unix,user=vcache -F \
+  -a :6081 -T localhost:6082 \
+  -f /etc/varnish/default.vcl \
+  -S /etc/varnish/secret \
+  -s malloc,256m
+```
+
+То есть пакет уже слушает **6081 на всех интерфейсах** (снаружи закрыт ufw), держит
+256 МБ кэша, работает в foreground (`-F`; `Type=simple` без него сервис умрёт:
+varnishd форкнется, systemd увидит выход main-процесса), в джейле `user=vcache`
+и с секретом CLI `/etc/varnish/secret` (postinst создаёт пользователей `varnish`,
+`vcache`, `varnishlog` и файл секрета). Поэтому drop-in B6 сохраняет эти флаги
+и меняет только адрес/порт, VCL и размер кэша:
 
 ```ini
 [Service]
@@ -64,8 +91,11 @@ ExecStart=
 # 127.0.0.1:6081 — где слушать (порт сверяется с proxy_pass фронта)
 # 127.0.0.1:6082 — varnishadm только с localhost
 # /etc/varnish/ready.vcl — наш VCL
-# malloc,64m — потолок кэша; при тесной RAM — 32m
+# malloc,64m — потолок кэша; при тесной RAM — 32m (и/или -l 32m: VSL по умолчанию 80 МБ)
 ExecStart=/usr/sbin/varnishd \
+  -j unix,user=vcache \
+  -F \
+  -S /etc/varnish/secret \
   -a 127.0.0.1:6081 \
   -T 127.0.0.1:6082 \
   -f /etc/varnish/ready.vcl \
@@ -73,10 +103,13 @@ ExecStart=/usr/sbin/varnishd \
 ```
 
 В systemd комментарии — только отдельными строками, не в конце строк с `\`.
-
-Перед запуском — `sudo varnishd -C -f /etc/varnish/ready.vcl` (проверка синтаксиса;
-локально прогонялось в docker на `varnish:7.6` и `varnish:6.0`), после —
-`varnishadm backend.list` (ждём `Healthy`), `free -m` (Varnish ~70–90 МБ RSS).
+Перед запуском — `sudo varnishd -C -f /etc/varnish/ready.vcl`; после —
+`sudo varnishadm -S /etc/varnish/secret -T 127.0.0.1:6082 backend.list`
+(ждём `Healthy`), `free -m`. **С `-S` в ExecStart `varnishadm` без
+`-S /etc/varnish/secret` отвечает `Authentication required`** (проверено в docker
+`varnish:7.1`), поэтому все команды `varnishadm` ниже — через `sudo` и с этим
+секретом; `systemctl reload varnish` (`varnishreload` без `-S`) не использовать —
+только `restart`.
 
 ### VCL (`deploy/varnish-ready.vcl`, VCL 4.1)
 
@@ -153,13 +186,16 @@ ExecStart=/usr/sbin/varnishd \
 
 ```bash
 # после публикации/правки книг
-sudo varnishadm -T 127.0.0.1:6082 'ban req.url ~ "^/api/"'
+sudo varnishadm -S /etc/varnish/secret -T 127.0.0.1:6082 'ban req.url ~ "^/api/"'
 # после деплоя с пересборкой knigi/dist
-sudo varnishadm -T 127.0.0.1:6082 'ban req.url == "/"'
-sudo varnishadm -T 127.0.0.1:6082 'ban req.url == "/index.html"'
+sudo varnishadm -S /etc/varnish/secret -T 127.0.0.1:6082 'ban req.url == "/"'
+sudo varnishadm -S /etc/varnish/secret -T 127.0.0.1:6082 'ban req.url == "/index.html"'
 # грубый сброс (кэш в памяти)
 sudo systemctl restart varnish
 ```
+
+`varnishadm` — только с `sudo` и `-S /etc/varnish/secret` (секрет из юнита пакета;
+без него — `Authentication required`).
 
 Без ban максимальное устаревание: API — 120 с, страница — 5 мин. Отдельно помнить
 про `LocMemCache` Django (120/300 с): он сбрасывается `systemctl restart gunicorn`.
@@ -184,8 +220,8 @@ sudo systemctl restart varnish
   в ветках, покрытие маршрутов `storefront/urls.py`, TTL = 120 с, домен в пробе,
   фильтр методов, образцы под `goraknig.ru`; `tests_deploy_nginx.py` (2 теста) —
   синтаксис/инварианты образцов nginx.
-- `varnishd -C -f` локально в docker (`varnish:7.6`, `varnish:6.0`) — VCL валиден;
-  `nginx -t` для обоих образцов nginx (с самоподписанным сертификатом в `/tmp`).
+- `varnishd -C -f` локально в docker (`varnish:7.1` — версия прода, `7.6`, `6.0`) —
+  VCL валиден; `nginx -t` для обоих образцов nginx (с самоподписанным сертификатом в `/tmp`).
 
 ### Порядок выкатки (кратко)
 
@@ -325,10 +361,17 @@ sudo apt-get update && sudo apt-get install -y varnish
 varnishd -V
 ```
 
-Пакет ставит сервис с `default.vcl` и обычно стартует с `-a :80` и `-s malloc,256m`.
-Порт 80 занят nginx, поэтому `systemctl status varnish` до шага B6 может показать
-`failed` — **это нормально, не «чинить» руками**: всё переопределит B6.
-Сайт на этом шаге не затронут.
+Пакет `varnish 7.1.1-1.1ubuntu1` (Ubuntu 24.04) ставит юнит с `-j unix,user=vcache -F`,
+`-a :6081` (все интерфейсы), `-T localhost:6082`, `-f /etc/varnish/default.vcl`,
+`-S /etc/varnish/secret`, `-s malloc,256m` и, скорее всего, сразу поднимет сервис
+на :6081 с дефолтным VCL и 256 МБ кэша (снаружи :6081 закрыт ufw: разрешены только
+22/80/443). Чтобы не держать лишние 256 МБ до B6 — сразу остановить:
+
+```bash
+sudo systemctl stop varnish
+```
+
+Сайт на этом шаге не затронут; `failed` в `systemctl status` до B6 — не «чинить» руками.
 
 ### B4. Внутренний nginx на 127.0.0.1:8080
 
@@ -362,6 +405,9 @@ sudo tee /etc/systemd/system/varnish.service.d/override.conf > /dev/null <<'EOF'
 [Service]
 ExecStart=
 ExecStart=/usr/sbin/varnishd \
+  -j unix,user=vcache \
+  -F \
+  -S /etc/varnish/secret \
   -a 127.0.0.1:6081 \
   -T 127.0.0.1:6082 \
   -f /etc/varnish/ready.vcl \
@@ -369,7 +415,7 @@ ExecStart=/usr/sbin/varnishd \
 EOF
 sudo systemctl daemon-reload && sudo systemctl restart varnish
 sudo systemctl status varnish --no-pager | head -5
-sudo varnishadm -T 127.0.0.1:6082 backend.list          # ожидаем Healthy
+sudo varnishadm -S /etc/varnish/secret -T 127.0.0.1:6082 backend.list   # ожидаем Healthy
 free -m                                                  # Varnish ~70–90 МБ RSS
 curl -s -o /dev/null -D - -H 'Host: goraknig.ru' -H 'X-Forwarded-Proto: https' \
   http://127.0.0.1:6081/api/books/ | head -12
@@ -378,7 +424,15 @@ curl -s -o /dev/null -D - -H 'Host: goraknig.ru' -H 'X-Forwarded-Proto: https' \
 Ожидаем: `Healthy`, RSS в пределах ~100 МБ, 200 от Varnish; повторный `curl` даёт
 `X-Cache: HIT`. Если `Sick` — `/var/log/nginx/ready-backend.error.log` и
 `journalctl -u varnish -n 30`. `malloc,64m` — потолок кэша при RAM 961 МБ;
-при тесноте (см. D) уменьшить до `32m` правкой drop-in в git-плане/конфиге и restart.
+при тесноте (см. D) уменьшить до `32m` (и/или `-l 32m`: VSL-лог по умолчанию 80 МБ)
+правкой drop-in в git-плане/конфиге и restart.
+
+Флаги в drop-in не косметика: `-F` нужен, потому что юнит пакета — `Type=simple`
+(без `-F` varnishd уйдёт в фон, systemd посчитает сервис завершённым); `-j
+unix,user=vcache` — джейл из юнита пакета; `-S /etc/varnish/secret` — секрет CLI,
+без него `varnishadm` (в т.ч. с `-T 127.0.0.1:6082`) отвечает `Authentication
+required`. Поэтому в описании ожидаем именно `sudo varnishadm -S /etc/varnish/secret
+-T 127.0.0.1:6082 ...`.
 
 **Точка возврата:** до шага C1 внешний трафик Varnish не видит — откат = остановить
 varnish и (опционально) убрать `sites-enabled/ready-backend`.
@@ -471,12 +525,12 @@ sudo varnishlog -d -n 20 -q 'ReqURL ~ "^/api/books/"' | head -40
 
 ```bash
 # книги опубликованы или правлены в админке — сбросить API
-sudo varnishadm -T 127.0.0.1:6082 'ban req.url ~ "^/api/"'
+sudo varnishadm -S /etc/varnish/secret -T 127.0.0.1:6082 'ban req.url ~ "^/api/"'
 
 # после деплоя с пересборкой knigi/dist — сбросить страницу
-sudo varnishadm -T 127.0.0.1:6082 'ban req.url == "/"'
-sudo varnishadm -T 127.0.0.1:6082 'ban req.url == "/index.html"'
-sudo varnishadm -T 127.0.0.1:6082 'ban.list'
+sudo varnishadm -S /etc/varnish/secret -T 127.0.0.1:6082 'ban req.url == "/"'
+sudo varnishadm -S /etc/varnish/secret -T 127.0.0.1:6082 'ban req.url == "/index.html"'
+sudo varnishadm -S /etc/varnish/secret -T 127.0.0.1:6082 'ban.list'
 
 # грубый вариант после крупного деплоя: кэш в памяти, рестарт его чистит
 sudo systemctl restart varnish
@@ -547,7 +601,8 @@ Varnish `Sick`/падает; OOM killer в `dmesg`; доля ошибок выр
 |---|---|
 | Ветка Varnish отстала от main (домен goraknig.ru) | Фаза A обязательна до сервера; тесты обоих наборов зелёные |
 | VCL ни разу не запускался (`varnishd -C` не выполнялся) | B5 до старта сервиса; трафик не переключать до `VCL ok` |
-| Пакет varnish занимает :80 и malloc,256m | B6: drop-in `-a 127.0.0.1:6081 -s malloc,64m` до C1 |
+| Пакет varnish 7.1.1 (Ubuntu 24.04): `-a :6081` на все интерфейсы, `malloc,256m`, юнит `Type=simple` с `-F -j unix,user=vcache -S /etc/varnish/secret` | B3 `systemctl stop` сразу после install; B6 drop-in сохраняет `-j unix,user=vcache -F -S /etc/varnish/secret`, меняет адрес на 127.0.0.1:6081 и `malloc,64m`; снаружи 6081 закрыт ufw (allow 22/80/443) |
+| Drop-in без `-F` / `-j` / `-S` | сервис не живёт (`Type=simple`), `varnishadm` без `-S /etc/varnish/secret` — `Authentication required`; проверено в docker `varnish:7.1`, тест гида это стережёт |
 | RAM 961 МБ, OOM | `malloc,64m` (при тесноте 32m), контроль `free -m`/`dmesg` (D3) |
 | CSRF/заказ: `/` без cookie → 403 на `POST /api/orders/` | guard `bereq.uncacheable` в VCL + тесты + C3 п.2 и п.6 |
 | Устаревание: API 120 с, страница 5 мин, knigi/dist | D1/D2: ban после публикации/деплоя; помнить про LocMemCache |
