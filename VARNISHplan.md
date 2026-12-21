@@ -1,10 +1,19 @@
 # Varnish: полный план выкатки в прод
 
-Дата: 2026-12-20 · обновлено 2026-12-21 · проект: `ready` ·
-ветка с образцами: `Varnish` (`68e298c`, запушена в origin).
-Фаза A в ветке `Varnish` уже выполнена (см. ниже); на сервере Varnish ещё не
-устанавливался (`systemctl is-active varnish` → `inactive`), прод работает
-напрямую nginx → gunicorn, `main` = `ede517c`.
+Дата: 2026-12-20 · обновлено 2026-12-21 · проект: `ready`.
+**Выкачено на прод 2026-12-21**: `Varnish` влит в `main` (`a07165e`, он же на сервере);
+фазы A–C выполнены, трафик идёт `nginx :443 → Varnish 127.0.0.1:6081 → nginx
+127.0.0.1:8080 → gunicorn`. Осталась фаза D: наблюдение и `ban` в чек-листе деплоя.
+
+Итог выкатки (2026-12-21, сервер): `varnish 7.1.1-1.1ubuntu1`, drop-in `-j unix,user=vcache
+-F -S /etc/varnish/secret -a 127.0.0.1:6081 -T 127.0.0.1:6082 -f /etc/varnish/ready.vcl
+-s malloc,64m`; `backend.list` — `healthy` 5/5, Varnish RSS ~90 МБ, available 361 МБ,
+OOM нет; C2 сошёлся (`/api/books/` HIT+gzip, `/` с cookie HIT, `/admin/` pass 302,
+robots HIT, 301 домена, PURGE снаружи 405); `POST /api/orders/` — pass (400 `name_required`
+с CSRF, 403 без CSRF, БД не менялась); `certbot renew --dry-run` — успешно, конфиг nginx
+не изменился; `varnishstat` после смоука: 24 сессии, 10 HIT / 7 MISS.
+Ручной заказ в браузере (C3) — за человеком. Бэкапы: `/root/nginx-backup-2026-12-21`,
+`/root/nginx-ready.before-varnish`.
 
 Что уже лежит в ветке `Varnish`:
 

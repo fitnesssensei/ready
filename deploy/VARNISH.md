@@ -1,11 +1,17 @@
 # Varnish для ready: как перейти
 
-Статус: образец, на сервере не применялся. Подготовлено 2026-12-19 по коду
+Статус: **применён на проде 2026-12-21** (`main` a07165e): Ubuntu 24.04.4, пакет
+`varnish 7.1.1-1.1ubuntu1`, схема nginx :443 → Varnish 127.0.0.1:6081 → nginx
+127.0.0.1:8080 → gunicorn; backend `healthy`, проверки шага 7 сошлись, `POST /api/orders/`
+идёт pass (400 `name_required` с CSRF, 403 без CSRF). Исходно подготовлено 2026-12-19 по коду
 (`storefront/views.py`, `storefront/api.py`, `storefront/middleware.py`,
 `shop_admin/settings.py`) и фактам прода из SESSION 2026-12-16.
 Обновлено 2026-12-20: канонический домен — `https://goraknig.ru` (с 2026-12-19),
 `www.goraknig.ru`, старый `v3144166.hosted-by-vdsina.ru` и заход по IP — 301 на него;
 образцы nginx обновлены по `deploy/nginx-ready.conf.example`, проба VCL шлёт `Host: goraknig.ru`.
+Обновлено 2026-12-21: юнит Ubuntu 24.04 (varnish 7.1.1) — `Type=simple`, `-F`,
+`-j unix,user=vcache`, `-S /etc/varnish/secret`; drop-in сохраняет эти флаги, все
+`varnishadm` — через `sudo` и `-S /etc/varnish/secret` (иначе `Authentication required`).
 
 Все действия на сервере — только с явного «да» человека (`docs/rules/deploy.md`).
 Правки конфигов на сервере руками не делаем: этот файл и примеры рядом — в git.
