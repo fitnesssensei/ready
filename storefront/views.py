@@ -95,17 +95,3 @@ def sitemap_xml(request):
         '</urlset>\n'
     )
     return HttpResponse(xml, content_type='application/xml; charset=utf-8')
-
-
-# Файл подтверждения Яндекс.Вебмастера: лежит в корне проекта (рядом с manage.py).
-# nginx с диска отдаёт только /, /index.html, /static/ и /media/, поэтому
-# корневой файл доступен только через этот маршрут (и в схеме с Varnish — pass).
-YANDEX_VERIFICATION_FILE = 'yandex_014a40fa5f742a07.html'
-
-
-def yandex_verification(request):
-    """Отдаёт файл подтверждения Яндекс.Вебмастера как есть."""
-    path = Path(settings.BASE_DIR) / YANDEX_VERIFICATION_FILE
-    if not path.is_file():
-        raise Http404('Нет файла подтверждения ' + YANDEX_VERIFICATION_FILE)
-    return HttpResponse(path.read_bytes(), content_type='text/html; charset=utf-8')

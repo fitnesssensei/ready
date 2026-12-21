@@ -576,13 +576,6 @@ class ShowcasePageTests(TestCase):
     def test_unknown_page_is_404(self):
         self.assertEqual(self.client.get('/unknown.html').status_code, 404)
 
-    def test_yandex_verification_file(self):
-        """Подтверждение Яндекс.Вебмастера: корневой файл доступен по URL."""
-        response = self.client.get('/yandex_014a40fa5f742a07.html')
-        self.assertEqual(response.status_code, 200)
-        self.assertIn('text/html', response['Content-Type'])
-        self.assertIn('Verification: 014a40fa5f742a07', response.content.decode())
-
     def test_pages_return_etag_and_answer_304(self):
         """Слой 1: повторный заход — пустой 304 вместо 480 КБ."""
         for page in ('/index.html',):
