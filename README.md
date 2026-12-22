@@ -93,7 +93,7 @@ DB_PORT=5432
 MEDIA_BASE_URL=/media/
 SHOWCASE_DIST_DIR=knigi/dist
 SHOWCASE_MAX_AGE=0
-STOREFRONT_PAGE_SIZE=24
+STOREFRONT_PAGE_SIZE=30
 STOREFRONT_MAX_PAGE_SIZE=60
 STOREFRONT_CACHE_TTL=300
 STOREFRONT_ORDER_RATE_LIMIT=5
@@ -1712,7 +1712,7 @@ python manage.py test admin_panel -v2 # Ran 25 tests ... OK (БД не подн�
 ```python
 SHOWCASE_DIST_DIR       # где лежит сборка витрины (по умолчанию knigi/dist)
 SHOWCASE_MAX_AGE        # Cache-Control для страниц; 0 — no-cache
-STOREFRONT_PAGE_SIZE    # 24 — размер страницы по умолчанию
+STOREFRONT_PAGE_SIZE    # 30 — размер страницы по умолчанию
 STOREFRONT_MAX_PAGE_SIZE# 60 — потолок page_size
 STOREFRONT_CACHE_TTL    # 300 с — кэш списков жанров и сохранности
 STOREFRONT_ORDER_RATE_LIMIT  # 5 заказов с одного IP в минуту
