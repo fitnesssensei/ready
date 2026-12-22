@@ -160,6 +160,21 @@ test('подсказки: адрес ?hints=1 показывает их даже
   assert.strictEqual(hints.attrs['aria-hidden'], 'false');
 });
 
+test('подсказки: переход со страницы книги (?book=<id>) облачко не показывает', () => {
+  // Человек пришёл по прямой ссылке на книгу — поверх её карточки облачко
+  // подсказок не нужно (без ?book=<id> они на первом входе открываются)
+  const { hints } = createHintsEnv({ search: '?book=101' });
+
+  assert.ok(!hints.classList.contains('is-open'), 'подсказки открылись поверх карточки книги');
+});
+
+test('подсказки: ?hints=1&book=<id> показывает облачко по-прежнему', () => {
+  // Ручной показ ?hints=1 важнее ссылки на книгу: владельцу нужно проверить
+  const { hints } = createHintsEnv({ search: '?hints=1&book=101' });
+
+  assert.ok(hints.classList.contains('is-open'), 'ручной показ ?hints=1 перестал работать');
+});
+
 test('подсказки: при повторном входе окно не показывается', () => {
   // Флаг уже стоит — значит подсказки видели в прошлый раз
   const { env, hints } = createHintsEnv({ storage: { [HINTS_KEY]: '1' } });

@@ -13,16 +13,20 @@
 забирает свежую страницу даже при ``SHOWCASE_MAX_AGE > 0``.
 """
 
+import json
 import re
 from pathlib import Path
 
 from django.conf import settings
 from django.http import FileResponse, Http404, HttpResponse
-from django.shortcuts import redirect
+from django.shortcuts import redirect, render
 from django.utils.cache import get_conditional_response, patch_cache_control
 from django.utils.http import http_date
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_safe
+
+from .api import visible_books
+from .serializers import book_to_dict
 
 # Одна адаптивная страница витрины вместо прежних двух версий
 PAGES = ('index.html',)
@@ -123,11 +127,33 @@ def robots_txt(request):
     return HttpResponse('\n'.join(lines), content_type='text/plain; charset=utf-8')
 
 
+# Ограничение формата sitemap: не больше 50 000 адресов в одном файле карты
+SITEMAP_MAX_URLS = 50000
+
+
 def sitemap_xml(request):
-    """Карта сайта: витрина одностраничная (адаптивная), поэтому один адрес."""
-    urls = ['/']
+    """Карта сайта: витрина `/` и по одному адресу на каждую видимую книгу.
+
+    В карту попадают только книги каталога (``visible_books``: на витрине,
+    есть цена и остаток). Сняли книгу с витрины или распродали — её адрес
+    из карты исчезает сам, руками ничего править не нужно.
+    """
+    urls = [(request.build_absolute_uri('/'), '')]
+    # select_related(None): категория для карты не нужна, лишний join ни к чему.
+    # Срез — потолок формата sitemap; главная ссылка занимает один адрес.
+    rows = (
+        visible_books().select_related(None).order_by('id')
+        .values_list('id', 'updated_at')[:SITEMAP_MAX_URLS - 1]
+    )
+    for book_id, updated_at in rows:
+        # lastmod — только дата: так короче и достаточно для поисковиков
+        lastmod = updated_at.date().isoformat() if updated_at else ''
+        urls.append((request.build_absolute_uri('/book/%d/' % book_id), lastmod))
     body = ''.join(
-        '  <url><loc>' + request.build_absolute_uri(path) + '</loc></url>\n' for path in urls
+        '  <url><loc>' + loc + '</loc>' +
+        ('<lastmod>' + lastmod + '</lastmod>' if lastmod else '') +
+        '</url>\n'
+        for loc, lastmod in urls
     )
     xml = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
@@ -136,6 +162,134 @@ def sitemap_xml(request):
         '</urlset>\n'
     )
     return HttpResponse(xml, content_type='application/xml; charset=utf-8')
+
+
+# ── Страница книги /book/<id>/ ───────────────────────────────────────────────
+
+
+def _price_text(value):
+    """Цена для страницы книги: 42000 → «42 000 ₽», 1500.5 → «1 500,50 ₽».
+
+    Копейки не теряем: у книги в БД Decimal(10, 2), и округлять цену на
+    странице нельзя — иначе она разойдётся с JSON-LD и с суммой в корзине.
+    """
+    if not value:
+        return ''
+    number = float(value)
+    if number == int(number):
+        return '{:,}'.format(int(number)).replace(',', ' ') + ' ₽'
+    return '{:,.2f}'.format(number).replace(',', ' ').replace('.', ',') + ' ₽'
+
+
+def _page_title(card):
+    """Заголовок вкладки и <h1> для поисковика: «Название — Автор | Горы книг»."""
+    title = card['title']
+    if card['author']:
+        title = title + ' — ' + card['author']
+    return title + ' | Горы книг'
+
+
+def _meta_description(card):
+    """Описание для <meta name="description">: одна строка не длиннее 160 знаков."""
+    text = ' '.join(str(card.get('desc') or '').split())
+    if not text:
+        # Описания в админке нет — собираем из характеристик, чтобы тег был не пустым
+        parts = [card['title']]
+        if card['author']:
+            parts.append(card['author'])
+        if card['condition']:
+            parts.append('сохранность: ' + card['condition'])
+        if card['price']:
+            parts.append('цена ' + _price_text(card['price']))
+        text = ', '.join(parts)
+    if len(text) > 160:
+        text = text[:157].rstrip() + '…'
+    return text
+
+
+def _book_json_ld(card, canonical, photos, item_condition):
+    """Микроразметка schema.org Book + Offer: цена, наличие, ISBN, фото.
+
+    ``item_condition`` — ``UsedCondition`` для букинистики и second-hand,
+    ``NewCondition`` для новых изданий (см. constants.BOOK_TYPE).
+
+    Возвращает готовый JSON-текст. Символы ``<``, ``>``, ``&`` экранируем
+    как ``\\u003c`` и т.д.: JSON остаётся валидным, а название книги с текстом
+    ``</script>`` или ``<!--`` не ломает разметку страницы.
+    """
+    data = {
+        '@context': 'https://schema.org',
+        '@type': 'Book',
+        'name': card['title'],
+        'url': canonical,
+    }
+    if card['author']:
+        data['author'] = {'@type': 'Person', 'name': card['author']}
+    if card['publisher']:
+        data['publisher'] = {'@type': 'Organization', 'name': card['publisher']}
+    if card['year']:
+        data['datePublished'] = str(card['year'])
+    if card['pages']:
+        data['numberOfPages'] = card['pages']
+    if card['isbn']:
+        data['isbn'] = card['isbn']
+    if card['genre_label']:
+        data['genre'] = card['genre_label']
+    if photos:
+        data['image'] = photos
+    desc = ' '.join(str(card.get('desc') or '').split())
+    if desc:
+        data['description'] = desc
+    if card['price']:
+        data['offers'] = {
+            '@type': 'Offer',
+            'price': str(card['price']),
+            'priceCurrency': 'RUB',
+            # Книга на витрине всегда в наличии: stock > 0 — условие видимости
+            'availability': 'https://schema.org/InStock',
+            'itemCondition': item_condition,
+            'url': canonical,
+        }
+    text = json.dumps(data, ensure_ascii=False)
+    return text.replace('<', '\\u003c').replace('>', '\\u003e').replace('&', '\\u0026')
+
+
+@require_safe
+def book_page(request, pk):
+    """Страница книги ``/book/<pk>/`` — обычный HTML, который читает поисковик.
+
+    Своего файла у книги нет: страница собирается из БД на каждый запрос и
+    кэшируется Varnish (см. deploy/varnish-ready.vcl). Поэтому «добавил книгу
+    в админке → страница сразу есть», а правила видимости те же, что у
+    каталога (``visible_books``): сняли с витрины, нет цены или остатка —
+    404, как и у ``/api/books/<pk>/``.
+    """
+    book = visible_books().filter(pk=pk).first()
+    if book is None:
+        raise Http404('Книга не найдена')
+    card = book_to_dict(book, detailed=True)
+    canonical = request.build_absolute_uri('/book/%d/' % book.pk)
+    # Фото из API могут быть относительными (/media/...) — для og:image и
+    # микроразметки нужен полный адрес
+    photos = [
+        request.build_absolute_uri(url) if url.startswith('/') else url
+        for url in card['photos']
+    ]
+    # Состояние для schema.org: букинистика и second-hand — б/у,
+    # новые печатные издания и печать по требованию — новые
+    used = book.book_type in ('bookinist', 'second')
+    item_condition = 'https://schema.org/UsedCondition' if used else 'https://schema.org/NewCondition'
+    context = {
+        'card': card,
+        'photos': photos,
+        'canonical': canonical,
+        'page_title': _page_title(card),
+        'meta_description': _meta_description(card),
+        'price_text': _price_text(card['price']),
+        'old_price_text': _price_text(card['old_price']),
+        'json_ld': _book_json_ld(card, canonical, photos, item_condition),
+    }
+    return render(request, 'storefront/book_page.html', context)
 
 
 # Файл подтверждения Яндекс.Вебмастера: лежит в корне проекта (рядом с manage.py).

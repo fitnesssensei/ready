@@ -40,6 +40,11 @@
 
   var byId = {};
   books.forEach(function (book) { byId[book.id] = book; });
+  // Книга, открытая по прямой ссылке со страницы /book/<id>/ (параметр ?book=):
+  // её может не быть на загруженной странице каталога, поэтому держим отдельно
+  var deepBook = null;
+  // ?book=<id> обрабатываем один раз — после первого ответа каталога
+  var deepLinkDone = false;
 
   var state = {
     category: 'all',
@@ -68,6 +73,14 @@
     books = list || [];
     byId = {};
     books.forEach(function (book) { byId[book.id] = book; });
+    // Книгу, открытую по ссылке ?book=<id>, возвращаем в byId: иначе после
+    // догрузки свежих данных карточка и корзина потеряли бы её.
+    // Если каталог сам принёс эту книгу — свежая копия важнее загруженной
+    // по ссылке (цена и остаток не должны устареть), снимок больше не нужен.
+    if (deepBook) {
+      if (byId[deepBook.id]) deepBook = null;
+      else byId[deepBook.id] = deepBook;
+    }
   }
 
   function readJSON(key, fallback) {
@@ -324,6 +337,12 @@
       catalogMeta = { count: result.count, page: result.page, pages: result.pages };
       setBooks(mode === 'more' ? books.concat(result.books) : result.books);
       renderAll();
+      // Прямая ссылка ?book=<id> со страницы книги: карточку открываем после
+      // первого ответа каталога — до него byId ещё пуст
+      if (!deepLinkDone) {
+        deepLinkDone = true;
+        openDeepLinkedBook();
+      }
     }
 
     api.loadBooks(state, nextPage, PAGE_LIMIT, function (fresh) {
@@ -2058,6 +2077,10 @@
   function initHints() {
     var node = hintsNode();
     if (!node) return;
+    // Переход со страницы книги (?book=<id>): человек пришёл за конкретной
+    // книгой — облачко подсказок поверх её карточки не показываем.
+    // Принудительный показ ?hints=1 по-прежнему работает.
+    if (deepBookId() && !hintsForced()) return;
     if (!hintsForced() && readFlag(STORAGE.hints)) return;
     openHints();
   }
@@ -2067,6 +2090,34 @@
     var location = window.location || {};
     var search = location.search || '';
     return /(^|[?&])hints=1(&|$)/.test(search);
+  }
+
+  /* ---------- Переход со страницы книги /book/<id>/ (?book=<id>) ---------- */
+
+  // id книги из адреса: /?book=729958. Всё, кроме цифр, не принимаем —
+  // чужой текст из адреса не должен ломать витрину
+  function deepBookId() {
+    var search = (window.location && window.location.search) || '';
+    var match = /(?:^|[?&])book=([0-9]+)(?:&|$)/.exec(search);
+    return match ? match[1] : '';
+  }
+
+  // Открывает карточку книги, пришедшей по прямой ссылке. Книги может не быть
+  // на загруженной странице каталога — тогда берём её из /api/books/<id>/.
+  // Снятая с витрины книга (404) или упавшая сеть — молча остаёмся в каталоге
+  function openDeepLinkedBook() {
+    var id = deepBookId();
+    if (!id) return;
+    if (byId[id]) { openBook(id); return; }
+    if (!api || typeof api.loadBook !== 'function') return;
+    api.loadBook(id).then(function (book) {
+      if (!book) return;
+      deepBook = book;
+      byId[book.id] = book;
+      openBook(book.id);
+    }).catch(function () {
+      /* книги нет на витрине или сеть недоступна — каталог открыт как обычно */
+    });
   }
 
   function init() {
@@ -2099,6 +2150,9 @@
         /* фильтры не пришли: остаются только разделы, переданные страницей */
       });
       requestCatalog('reset');
+    } else {
+      // Локальный режим (без API): книги уже разложены в byId — открываем сразу
+      openDeepLinkedBook();
     }
   }
 

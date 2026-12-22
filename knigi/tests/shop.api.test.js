@@ -14,7 +14,7 @@ const CART_KEY = 'gory-knig:cart:v1';
 
 // Подставной слой API: записывает вызовы и отдаёт заранее заданные ответы
 function makeApi(options = {}) {
-  const calls = { books: [], filters: 0, orders: [], cacheCleared: 0 };
+  const calls = { books: [], filters: 0, orders: [], cacheCleared: 0, single: [] };
   const books = options.books || [
     {
       id: '101', title: 'Книга из БД', author: 'Автор', price: 42000, oldPrice: 0,
@@ -34,6 +34,12 @@ function makeApi(options = {}) {
         books: books.slice(), count: options.count || books.length,
         page: 1, pages: options.pages || 1,
       });
+    },
+    // Одна книга по id: нужна переходу со страницы книги /book/<id>/ (?book=)
+    loadBook(id) {
+      calls.single.push(id);
+      if (options.rejectSingle) return Promise.reject(new Error('Книга не найдена'));
+      return Promise.resolve(options.singleBook || null);
     },
     loadFilters() {
       calls.filters += 1;
@@ -57,8 +63,11 @@ function makeApi(options = {}) {
   };
 }
 
-function createApiEnv(api, extraNodes = {}, storage = {}) {
+function createApiEnv(api, extraNodes = {}, storage = {}, search = '') {
   const nodes = {
+    // Модальное окно книги: нужно переходам /?book=<id> и кликам по карточке
+    '[data-modal]': [makeElement({ query: { '.modal__close': makeElement() } })],
+    '[data-modal-content]': [makeElement()],
     '[data-catalog]': [makeElement()],
     '[data-count]': [makeElement()],
     '[data-catalog-status]': [makeElement()],
@@ -78,7 +87,7 @@ function createApiEnv(api, extraNodes = {}, storage = {}) {
   };
   // Как на реальной странице: встроенного каталога нет, книги приходят только
   // из API (фикстура нужна остальным тестам — локальному режиму без API)
-  return createSandbox({ nodes, storage, catalog: false, window: { GORY_KNIG_API: api } });
+  return createSandbox({ nodes, storage, catalog: false, search, window: { GORY_KNIG_API: api } });
 }
 
 // Промисы внутри shop.js разрешаются в микрозадачах — ждём их
@@ -371,5 +380,166 @@ test('API-режим: устаревший ответ не затирает св
   const html = env.nodes['[data-catalog]'][0].innerHTML;
   assert.ok(html.includes('Свежий ответ'), 'свежий ответ не отрисован');
   assert.ok(!html.includes('Устаревший ответ'), 'устаревший ответ заменил каталог');
+});
+
+/* ---------- Переход со страницы книги /book/<id>/ (?book=<id>) ---------- */
+
+// Карточка в формате витрины для ответа «сервера» одной книги
+function singleBook(id, title) {
+  return {
+    id, title, author: 'Автор', price: 100, oldPrice: 0,
+    photos: [], cover: { bg: '', fg: '', accent: '', pattern: '', mark: '' },
+  };
+}
+
+test('?book=<id>: книга из первой страницы каталога открывается в модалке', async () => {
+  const api = makeApi();
+  const env = createApiEnv(api, {}, {}, '?book=101');
+
+  await flush();
+
+  assert.strictEqual(api.calls.single.length, 0, 'лишний запрос /api/books/<id>/');
+  assert.ok(
+    env.nodes['[data-modal]'][0].classList.contains('is-open'),
+    'карточка по ссылке не открылась'
+  );
+  assert.ok(
+    env.nodes['[data-modal-content]'][0].innerHTML.includes('Книга из БД'),
+    'в модалке не та книга'
+  );
+});
+
+test('?book=<id>: книги нет на странице каталога — берём её из /api/books/<id>/', async () => {
+  const api = makeApi({ singleBook: singleBook('555', 'Книга со страницы /book/') });
+  const env = createApiEnv(api, {}, {}, '?book=555');
+
+  await flush();
+  await flush();
+
+  assert.deepStrictEqual(api.calls.single, ['555'], 'книга не запрошена по id');
+  assert.ok(
+    env.nodes['[data-modal]'][0].classList.contains('is-open'),
+    'карточка по ссылке не открылась'
+  );
+  assert.ok(
+    env.nodes['[data-modal-content]'][0].innerHTML.includes('Книга со страницы /book/'),
+    'в модалке нет загруженной книги'
+  );
+});
+
+test('?book=<id>: снятая с витрины книга (404) не ломает каталог', async () => {
+  const api = makeApi({ rejectSingle: true });
+  const env = createApiEnv(api, {}, {}, '?book=999');
+
+  await flush();
+  await flush();
+
+  assert.ok(
+    !env.nodes['[data-modal]'][0].classList.contains('is-open'),
+    'открылась пустая модалка'
+  );
+  assert.ok(
+    env.nodes['[data-catalog]'][0].innerHTML.includes('Книга из БД'),
+    'каталог не отрисован после ошибки ссылки'
+  );
+});
+
+test('без ?book=<id> карточка по ссылке не открывается', async () => {
+  const api = makeApi();
+  const env = createApiEnv(api);
+
+  await flush();
+  await flush();
+
+  assert.strictEqual(api.calls.single.length, 0, 'ушёл запрос книги без ссылки');
+  assert.ok(
+    !env.nodes['[data-modal]'][0].classList.contains('is-open'),
+    'модалка открылась без ?book='
+  );
+});
+
+test('?book=12abc: мусорный id не открывает карточку и не ходит в сеть', async () => {
+  const api = makeApi();
+  const env = createApiEnv(api, {}, {}, '?book=12abc');
+
+  await flush();
+  await flush();
+
+  assert.strictEqual(api.calls.single.length, 0, 'ушёл запрос с мусорным id');
+  assert.ok(
+    !env.nodes['[data-modal]'][0].classList.contains('is-open'),
+    'модалка открылась по мусорному id'
+  );
+});
+
+test('?book=<id>: свежая копия книги из каталога важнее загруженной по ссылке', async () => {
+  // Пришли по ссылке — книга догружена из /api/books/<id>/. Затем каталог
+  // сам принёс эту книгу (смена фильтра): цена должна быть свежей, а не из
+  // старого снимка, иначе карточка и корзина покажут устаревшую сумму
+  const api = makeApi({ singleBook: singleBook('555', 'Книга со старой ценой') });
+  const env = createApiEnv(api, {}, {}, '?book=555');
+  await flush();
+  await flush();
+
+  const fresh = singleBook('555', 'Книга со свежей ценой');
+  fresh.price = 999;
+  api.loadBooks = () => Promise.resolve({ books: [fresh], count: 1, page: 1, pages: 1 });
+  env.click(clickTarget('[data-category]', { category: 'poetry' }));
+  await flush();
+  await flush();
+
+  env.click(clickTarget('[data-open-book]', { openBook: '555' }));
+  const html = env.nodes['[data-modal-content]'][0].innerHTML;
+  assert.ok(html.includes('Книга со свежей ценой'), 'свежая копия книги не показана');
+  assert.ok(!html.includes('Книга со старой ценой'), 'устаревший снимок затёр свежие данные');
+});
+
+test('?book=<id>: обновление каталога без этой книги не теряет её', async () => {
+  // Смена фильтра вернула каталог без книги 555 — снимок из /api/books/<id>/
+  // остаётся в byId, карточка по-прежнему открывается
+  const api = makeApi({ singleBook: singleBook('555', 'Книга со страницы /book/') });
+  const env = createApiEnv(api, {}, {}, '?book=555');
+  await flush();
+  await flush();
+
+  api.loadBooks = () => Promise.resolve({
+    books: [{ id: '777', title: 'Другая книга', price: 200, photos: [], cover: {} }],
+    count: 1, page: 1, pages: 1,
+  });
+  env.click(clickTarget('[data-category]', { category: 'poetry' }));
+  await flush();
+  await flush();
+
+  env.click(clickTarget('[data-open-book]', { openBook: '555' }));
+  assert.ok(
+    env.nodes['[data-modal-content]'][0].innerHTML.includes('Книга со страницы /book/'),
+    'книга потерялась после обновления каталога'
+  );
+});
+
+test('?book=<id> без API: карточка открывается из локального каталога', () => {
+  // Локальный режим (книги передала страница, api нет): ветка else в init().
+  // id числовой — как у книг из БД (у фикстуры id строковые, они не подходят)
+  const nodes = {
+    '[data-modal]': [makeElement({ query: { '.modal__close': makeElement() } })],
+    '[data-modal-content]': [makeElement()],
+    '[data-catalog]': [makeElement()],
+    '[data-count]': [makeElement()],
+  };
+  const env = createSandbox({
+    nodes,
+    search: '?book=101',
+    catalog: false,
+    catalogBooks: [singleBook('101', 'Книга из локального каталога')],
+  });
+
+  assert.ok(
+    env.nodes['[data-modal]'][0].classList.contains('is-open'),
+    'карточка по ссылке не открылась в локальном режиме'
+  );
+  assert.ok(
+    env.nodes['[data-modal-content]'][0].innerHTML.includes('Книга из локального каталога'),
+    'в модалке не та книга'
+  );
 });
 

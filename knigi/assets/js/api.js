@@ -290,6 +290,16 @@
       });
     },
 
+    // Одна книга по id: нужно для перехода со страницы книги /book/<id>/
+    // на витрину /?book=<id> — книги может не быть на первой странице каталога.
+    // Сервер отдаёт 404, если книга снята с витрины. Всё, кроме цифр,
+    // отбрасываем: чужой текст из адреса в URL запроса не попадает.
+    loadBook: function (id) {
+      var clean = String(id === null || id === undefined ? '' : id);
+      if (!/^[0-9]+$/.test(clean)) return Promise.reject(new Error('некорректный id книги'));
+      return getJSON(BASE + '/books/' + clean + '/').then(mapBook);
+    },
+
     // Заказ: сервер сам пересчитывает сумму по ценам из БД
     sendOrder: function (payload) {
       return postJSON(BASE + '/orders/', payload);

@@ -150,6 +150,7 @@ class VarnishVclTests(SimpleTestCase):
         back = brace_block(self.vcl, 'sub vcl_backend_response')
         for branch_marker in (
             'if (bereq.url == "/" || bereq.url == "/index.html")',
+            'if (bereq.url ~ "^/book/[0-9]+/$")',
             'if (bereq.url ~ "^/api/(books|categories|conditions)/")',
             'if (bereq.url ~ "^/(robots\\.txt|sitemap\\.xml)$")',
         ):
@@ -200,8 +201,22 @@ class VarnishVclTests(SimpleTestCase):
             code = [line.strip() for line in inner.splitlines()
                     if line.strip() and not line.strip().startswith('#')]
             self.assertTrue(code[-1].startswith('return (deliver);'), block)
-        # В VCL пять ветвей с ttl: не 200, страница, API, служебные файлы, шрифты.
-        self.assertGreaterEqual(checked, 5)
+        # В VCL шесть ветвей с ttl: не 200, страница, страница книги, API,
+        # служебные файлы, шрифты.
+        self.assertGreaterEqual(checked, 6)
+
+    def test_book_page_branch_cached_with_gzip(self):
+        """Страницы книг `/book/<id>/`: кэш 5 минут, gzip, без cookie и Vary."""
+        back = brace_block(self.vcl, 'sub vcl_backend_response')
+        branch = brace_block(back, 'if (bereq.url ~ "^/book/[0-9]+/$")')
+        self.assertIn('set beresp.ttl = 5m;', branch)
+        self.assertIn('set beresp.do_gzip = true;', branch)
+        self.assertIn('unset beresp.http.Set-Cookie;', branch)
+        self.assertIn('unset beresp.http.Vary;', branch)
+        self.assertIn('public, max-age=0', branch)
+        # В vcl_recv страницы книг не отправляем в pass — они кэшируются
+        recv = brace_block(self.vcl, 'sub vcl_recv')
+        self.assertNotIn('/book/', recv)
 
     def test_page_branch_strips_cookie_and_vary(self):
         back = brace_block(self.vcl, 'sub vcl_backend_response')
@@ -324,6 +339,13 @@ class NginxSamplesTests(SimpleTestCase):
         direct = read(DIRECT_NGINX)
         self.assertIn('varnish-ready.vcl', direct)
         self.assertIn('VARNISH.md', direct)
+
+    def test_direct_sample_proxies_book_page_to_django(self):
+        """Прямой образец без Varnish: /book/<id>/ уходит в Django, а не в 404."""
+        conf = without_comments(read(DIRECT_NGINX))
+        block = brace_block(conf, 'location /book/')
+        self.assertIn(f'proxy_pass http://{GUNICORN_SOCKET};', block)
+        self.assertIn('proxy_set_header Host $host;', block)
 
 
 class FrontNginxDomainTests(SimpleTestCase):

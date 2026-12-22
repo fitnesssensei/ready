@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {# Страница книги /book/<id>/: серверный HTML, читается поисковиками без JS. #}
+  <title>{{ page_title }}</title>
+  <meta name="description" content="{{ meta_description }}">
+  <link rel="canonical" href="{{ canonical }}">
+  <meta name="robots" content="index, follow">
+  <meta property="og:type" content="book">
+  <meta property="og:site_name" content="Горы книг">
+  <meta property="og:title" content="{{ page_title }}">
+  <meta property="og:description" content="{{ meta_description }}">
+  <meta property="og:url" content="{{ canonical }}">
+  {% if photos %}<meta property="og:image" content="{{ photos.0 }}">{% endif %}
+  {# json_ld собирается во вьюхе book_page: <, >, & внутри уже экранированы #}
+  <script type="application/ld+json">{{ json_ld|safe }}</script>
+  <style>
+    :root { --ink: #1f1a24; --muted: #6b6472; --line: #e3dee8; --bg: #faf8fc; --accent: #3b2f55; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: var(--ink); background: var(--bg); line-height: 1.5; }
+    a { color: var(--accent); }
+    .top { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 14px 20px; border-bottom: 1px solid var(--line); background: #fff; }
+    .logo { font-weight: 800; letter-spacing: .08em; text-decoration: none; color: var(--ink); }
+    .book { display: grid; grid-template-columns: minmax(0, 420px) minmax(0, 1fr); gap: 28px; max-width: 1040px; margin: 28px auto; padding: 0 20px; }
+    .book__photo { width: 100%; height: auto; border-radius: 12px; background: #fff; border: 1px solid var(--line); }
+    .book__nophoto { aspect-ratio: 3 / 4; display: flex; align-items: center; justify-content: center; border-radius: 12px; background: #f0ebf5; color: var(--muted); }
+    .book__thumbs { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 10px 0 0; padding: 0; }
+    .book__thumbs img { width: 64px; height: 84px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); }
+    .book__title { margin: 0 0 6px; font-size: 26px; line-height: 1.25; }
+    .book__author { margin: 0 0 14px; color: var(--muted); font-size: 17px; }
+    .book__price { margin: 0 0 6px; font-size: 24px; font-weight: 700; }
+    .book__price-old { margin-left: 10px; font-size: 16px; font-weight: 400; color: var(--muted); text-decoration: line-through; }
+    .book__stock { margin: 0 0 18px; color: #2e7d32; }
+    .btn { display: inline-block; padding: 12px 22px; border-radius: 10px; background: var(--accent); color: #fff; text-decoration: none; font-weight: 600; }
+    .book__specs { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px 20px; margin: 22px 0 0; }
+    .book__specs dt { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+    .book__specs dd { margin: 0; }
+    .desc { max-width: 1040px; margin: 8px auto 0; padding: 0 20px; }
+    .desc h2 { font-size: 18px; }
+    .foot { max-width: 1040px; margin: 24px auto 40px; padding: 0 20px; color: var(--muted); }
+    @media (max-width: 720px) {
+      .book { grid-template-columns: 1fr; margin-top: 16px; }
+      .book__media { max-width: 320px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <a class="logo" href="/">ГОРЫ КНИГ</a>
+    <a href="/">← В каталог</a>
+  </header>
+  <main class="book">
+    <div class="book__media">
+      {% if photos %}
+        {# Первое фото — обложка; остальные — миниатюры галереи #}
+        <img class="book__photo" src="{{ photos.0 }}" alt="{{ card.title }}{% if card.author %} — {{ card.author }}{% endif %}">
+        {% if photos|length > 1 %}
+          <ul class="book__thumbs">
+            {% for url in photos|slice:"1:" %}
+              <li><img src="{{ url }}" alt="Фото книги {{ forloop.counter|add:1 }}" loading="lazy"></li>
+            {% endfor %}
+          </ul>
+        {% endif %}
+      {% else %}
+        <div class="book__nophoto" aria-hidden="true">Нет фото</div>
+      {% endif %}
+    </div>
+    <div class="book__info">
+      <h1 class="book__title">{{ card.title }}</h1>
+      {% if card.author %}<p class="book__author">{{ card.author }}</p>{% endif %}
+      <p class="book__price">
+        <span class="book__price-now">{{ price_text }}</span>
+        {% if old_price_text %}<span class="book__price-old">{{ old_price_text }}</span>{% endif %}
+      </p>
+      <p class="book__stock">В наличии: {{ card.stock }} шт.</p>
+      {# Кнопка ведёт на витрину: ?book=<id> открывает карточку книги в модалке #}
+      <a class="btn" href="/?book={{ card.id }}">Купить в каталоге</a>
+      <dl class="book__specs">
+        {% if card.publisher %}<div><dt>Издательство</dt><dd>{{ card.publisher }}</dd></div>{% endif %}
+        {% if card.year %}<div><dt>Год издания</dt><dd>{{ card.year }}</dd></div>{% endif %}
+        {% if card.pages %}<div><dt>Страниц</dt><dd>{{ card.pages }}</dd></div>{% endif %}
+        {% if card.binding %}<div><dt>Переплёт</dt><dd>{{ card.binding }}</dd></div>{% endif %}
+        {% if card.condition %}<div><dt>Сохранность</dt><dd>{{ card.condition }}</dd></div>{% endif %}
+        {% if card.genre_label %}<div><dt>Жанр</dt><dd>{{ card.genre_label }}</dd></div>{% endif %}
+        {% if card.isbn %}<div><dt>ISBN</dt><dd>{{ card.isbn }}</dd></div>{% endif %}
+        {% if card.sku %}<div><dt>Артикул</dt><dd>{{ card.sku }}</dd></div>{% endif %}
+      </dl>
+    </div>
+  </main>
+  {% if card.desc %}
+    <section class="desc">
+      <h2>Описание</h2>
+      <p>{{ card.desc|linebreaksbr }}</p>
+    </section>
+  {% endif %}
+  <footer class="foot">
+    <a href="/">← Вернуться в каталог «Горы книг»</a>
+  </footer>
+</body>
+</html>

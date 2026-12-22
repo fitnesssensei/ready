@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>ГОРЫ-КНИГ — букинистический магазин в Сочи</title>
+<!-- Канонический адрес витрины: ?book=<id> (переход со страницы книги) и
+     прочие query-параметры не должны плодить дубли главной в поисковиках -->
+<link rel="canonical" href="https://goraknig.ru/">
 <meta name="description" content="ГОРЫ-КНИГ — букинистический магазин: прижизненные издания, редкие переплёты, книги с историей. Каталог, оценка сохранности, доставка по России.">
 <meta name="theme-color" content="#F7F3FC">
 <style data-inlined="assets/css/fonts.css">
@@ -1966,6 +1969,16 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
       });
     },
 
+    // Одна книга по id: нужно для перехода со страницы книги /book/<id>/
+    // на витрину /?book=<id> — книги может не быть на первой странице каталога.
+    // Сервер отдаёт 404, если книга снята с витрины. Всё, кроме цифр,
+    // отбрасываем: чужой текст из адреса в URL запроса не попадает.
+    loadBook: function (id) {
+      var clean = String(id === null || id === undefined ? '' : id);
+      if (!/^[0-9]+$/.test(clean)) return Promise.reject(new Error('некорректный id книги'));
+      return getJSON(BASE + '/books/' + clean + '/').then(mapBook);
+    },
+
     // Заказ: сервер сам пересчитывает сумму по ценам из БД
     sendOrder: function (payload) {
       return postJSON(BASE + '/orders/', payload);
@@ -2023,6 +2036,11 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
 
   var byId = {};
   books.forEach(function (book) { byId[book.id] = book; });
+  // Книга, открытая по прямой ссылке со страницы /book/<id>/ (параметр ?book=):
+  // её может не быть на загруженной странице каталога, поэтому держим отдельно
+  var deepBook = null;
+  // ?book=<id> обрабатываем один раз — после первого ответа каталога
+  var deepLinkDone = false;
 
   var state = {
     category: 'all',
@@ -2051,6 +2069,14 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
     books = list || [];
     byId = {};
     books.forEach(function (book) { byId[book.id] = book; });
+    // Книгу, открытую по ссылке ?book=<id>, возвращаем в byId: иначе после
+    // догрузки свежих данных карточка и корзина потеряли бы её.
+    // Если каталог сам принёс эту книгу — свежая копия важнее загруженной
+    // по ссылке (цена и остаток не должны устареть), снимок больше не нужен.
+    if (deepBook) {
+      if (byId[deepBook.id]) deepBook = null;
+      else byId[deepBook.id] = deepBook;
+    }
   }
 
   function readJSON(key, fallback) {
@@ -2307,6 +2333,12 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
       catalogMeta = { count: result.count, page: result.page, pages: result.pages };
       setBooks(mode === 'more' ? books.concat(result.books) : result.books);
       renderAll();
+      // Прямая ссылка ?book=<id> со страницы книги: карточку открываем после
+      // первого ответа каталога — до него byId ещё пуст
+      if (!deepLinkDone) {
+        deepLinkDone = true;
+        openDeepLinkedBook();
+      }
     }
 
     api.loadBooks(state, nextPage, PAGE_LIMIT, function (fresh) {
@@ -4041,6 +4073,10 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
   function initHints() {
     var node = hintsNode();
     if (!node) return;
+    // Переход со страницы книги (?book=<id>): человек пришёл за конкретной
+    // книгой — облачко подсказок поверх её карточки не показываем.
+    // Принудительный показ ?hints=1 по-прежнему работает.
+    if (deepBookId() && !hintsForced()) return;
     if (!hintsForced() && readFlag(STORAGE.hints)) return;
     openHints();
   }
@@ -4050,6 +4086,34 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
     var location = window.location || {};
     var search = location.search || '';
     return /(^|[?&])hints=1(&|$)/.test(search);
+  }
+
+  /* ---------- Переход со страницы книги /book/<id>/ (?book=<id>) ---------- */
+
+  // id книги из адреса: /?book=729958. Всё, кроме цифр, не принимаем —
+  // чужой текст из адреса не должен ломать витрину
+  function deepBookId() {
+    var search = (window.location && window.location.search) || '';
+    var match = /(?:^|[?&])book=([0-9]+)(?:&|$)/.exec(search);
+    return match ? match[1] : '';
+  }
+
+  // Открывает карточку книги, пришедшей по прямой ссылке. Книги может не быть
+  // на загруженной странице каталога — тогда берём её из /api/books/<id>/.
+  // Снятая с витрины книга (404) или упавшая сеть — молча остаёмся в каталоге
+  function openDeepLinkedBook() {
+    var id = deepBookId();
+    if (!id) return;
+    if (byId[id]) { openBook(id); return; }
+    if (!api || typeof api.loadBook !== 'function') return;
+    api.loadBook(id).then(function (book) {
+      if (!book) return;
+      deepBook = book;
+      byId[book.id] = book;
+      openBook(book.id);
+    }).catch(function () {
+      /* книги нет на витрине или сеть недоступна — каталог открыт как обычно */
+    });
   }
 
   function init() {
@@ -4082,6 +4146,9 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
         /* фильтры не пришли: остаются только разделы, переданные страницей */
       });
       requestCatalog('reset');
+    } else {
+      // Локальный режим (без API): книги уже разложены в byId — открываем сразу
+      openDeepLinkedBook();
     }
   }
 

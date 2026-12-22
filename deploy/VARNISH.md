@@ -50,6 +50,7 @@ Varnish не умеет TLS, поэтому «сэндвич»: TLS термин
 |---|---|---|---|
 | `GET /`, `/index.html` | кэш, если у клиента есть cookie `csrftoken`; иначе pass | 5 мин | страница выставляет `csrftoken` (`@ensure_csrf_cookie`), без cookie `POST /api/orders/` получит 403 |
 | `GET /api/books/`, `/api/books/<pk>/`, `/api/categories/`, `/api/conditions/` | кэш | 120 с | = `STOREFRONT_CATALOG_CACHE_TTL`; ключ Varnish — URL с query, фильтры кэшируются раздельно |
+| `GET /book/<id>/` | кэш | 5 мин | серверная страница книги (`storefront/views.py::book_page`), HTML без JS для поисковиков; `/book/<id>` без косой черты — 301 от Django, не кэшируется; 404 снятой книги не кэшируется |
 | `GET /robots.txt`, `/sitemap.xml` | кэш | 5 мин | статические ответы Django |
 | `GET /fonts/<имя>.<хеш>.woff2` | кэш | 30 дней | шрифты витрины: хеш содержимого в имени файла, query срезается из ключа (`regsub` в `vcl_recv`), woff2 уже сжат — `do_gzip = false`; новый шрифт — новое имя, ban не нужен |
 | `POST /api/orders/`, `/api/subscribe/` | pass | — | меняют остатки, нужен заголовок `X-CSRFToken` и cookie |

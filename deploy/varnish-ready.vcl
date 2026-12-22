@@ -57,6 +57,7 @@ acl purgers {
 
 # ── Что кэшируем, а что нет ──────────────────────────────────────────────────
 # Кэшируем:  GET /, /index.html                 — страница витрины (5 мин)
+#            GET /book/<id>/                    — страница книги, HTML без JS (5 мин)
 #            GET /api/books/, /api/books/<pk>/  — каталог и книга (120 с)
 #            GET /api/categories/, /api/conditions/ (120 с)
 #            GET /robots.txt, /sitemap.xml      — служебные файлы (5 мин)
@@ -129,6 +130,7 @@ sub vcl_backend_fetch {
     # решает Django, а ответ всё равно не кэшируется.
     if (!bereq.uncacheable &&
         (bereq.url == "/" || bereq.url == "/index.html" ||
+         bereq.url ~ "^/book/[0-9]+/$" ||
          bereq.url ~ "^/api/(books|categories|conditions)/" ||
          bereq.url ~ "^/(robots\.txt|sitemap\.xml)$")) {
         unset bereq.http.Accept-Encoding;
@@ -161,6 +163,21 @@ sub vcl_backend_response {
         # а Varnish отвечает из кэша, не доходя до gunicorn
         set beresp.http.Cache-Control = "public, max-age=0";
         return (deliver);   # иначе встроенные правила увидят max-age=0
+    }
+
+    # ── Страница книги /book/<id>/ ───────────────────────────────────────────
+    # Серверный HTML из Django (storefront/views.py::book_page): читается
+    # поисковиками без JS. Кэш 5 минут, как у главной; снятая с витрины
+    # книга отвечает 404 и не кэшируется (ветка «только 200» выше).
+    # Только точный адрес с косой чертой: /book/5 без неё Django отдаёт
+    # 301, такие ответы не кэшируются (не 200).
+    if (bereq.url ~ "^/book/[0-9]+/$") {
+        set beresp.ttl = 5m;
+        set beresp.do_gzip = true;
+        unset beresp.http.Set-Cookie;
+        unset beresp.http.Vary;
+        set beresp.http.Cache-Control = "public, max-age=0";
+        return (deliver);
     }
 
     # ── JSON API чтения: TTL = STOREFRONT_CATALOG_CACHE_TTL (120 с) ──────────

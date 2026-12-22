@@ -38,7 +38,7 @@ const STATE = { category: 'all', conditions: [], rareOnly: false, maxPrice: 1500
 
 test('api: объект GORY_KNIG_API публикует нужные методы', () => {
   const { api } = loadApi();
-  ['loadBooks', 'loadFilters', 'sendOrder', 'subscribe'].forEach((name) => {
+  ['loadBooks', 'loadBook', 'loadFilters', 'sendOrder', 'subscribe'].forEach((name) => {
     assert.strictEqual(typeof api[name], 'function', 'нет метода ' + name);
   });
 });
@@ -196,5 +196,35 @@ test('api: loadFilters склеивает жанры, сохранность и 
   assert.strictEqual(JSON.stringify(filters.categories[0]), JSON.stringify({ value: 'all', label: 'Все книги', count: 0 }));
   assert.strictEqual(JSON.stringify(filters.categories[1]), JSON.stringify({ value: 'poetry', label: 'Поэзия', count: 3 }));
   assert.strictEqual(JSON.stringify(filters.conditions[0]), JSON.stringify({ value: 'good', label: 'Хорошая', count: 2 }));
+});
+
+test('api: loadBook забирает одну книгу по id и приводит к карточке витрины', async () => {
+  const { api, calls } = loadApi({
+    answer: () => ({ body: { id: 555, title: 'Книга со страницы', author: 'Автор', price: 100, photos: [] } }),
+  });
+
+  const book = await api.loadBook('555');
+
+  assert.strictEqual(calls.length, 1);
+  assert.strictEqual(calls[0].url, '/api/books/555/');
+  assert.strictEqual(book.id, '555');
+  assert.strictEqual(book.title, 'Книга со страницы');
+  assert.strictEqual(book.price, 100);
+});
+
+test('api: loadBook с мусорным id отклоняется без запроса к сети', async () => {
+  const { api, calls } = loadApi();
+
+  await assert.rejects(() => api.loadBook('12abc'), 'мусорный id не отклонён');
+  await assert.rejects(() => api.loadBook(''), 'пустой id не отклонён');
+  assert.strictEqual(calls.length, 0, 'ушёл запрос с мусорным id');
+});
+
+test('api: loadBook отдаёт ошибку 404 (книга снята с витрины)', async () => {
+  const { api } = loadApi({
+    answer: () => ({ ok: false, status: 404, body: { error: 'not_found', detail: 'Книга не найдена' } }),
+  });
+
+  await assert.rejects(() => api.loadBook('999'), /Книга не найдена/);
 });
 
