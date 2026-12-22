@@ -559,9 +559,14 @@ select { border-radius: var(--radius); }
 
 .modal__panel {
   position: relative;
+  /* Панель не прокручивается сама: иначе вместе с содержимым уезжал бы
+     крестик закрывания. Прокручивается только [data-modal-content] внутри
+     (правило ниже), а крестик остаётся на месте поверх содержимого. */
+  display: flex;
+  flex-direction: column;
   width: min(880px, 100%);
   max-height: min(88vh, 780px);
-  overflow-y: auto;
+  overflow: hidden;
   padding: 32px;
   background: var(--paper);
   border-radius: var(--radius);
@@ -573,6 +578,15 @@ select { border-radius: var(--radius); }
 .modal.is-open .modal__scrim { opacity: 1; }
 .modal.is-open .modal__panel { opacity: 1; transform: none; }
 .modal__close { position: absolute; top: 12px; right: 12px; }
+
+/* Прокручиваемое содержимое модалки: карточка книги бывает выше экрана,
+   поэтому скроллится она, а не панель с крестиком. min-height: 0 нужен,
+   чтобы flex-элемент реально сжимался и отдавал прокрутку себе. */
+.modal__panel > [data-modal-content] {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
 
 /* ОТКЛЮЧЕНО 2026-12-22: стили тура по меню (подсказок) отключены.
    Разметка закомментирована в src/partials/shared/hints.html, логика — в assets/js/shop.js.
@@ -1141,10 +1155,24 @@ section[id], footer[id] { scroll-margin-top: 132px; }
 
 .modal { padding: 0; align-items: end; }
 /* Сверху панели — полоса под крестик: на телефоне фото в карточке занимает
-   всю ширину панели, и абсолютный крестик (top 10 + высота 34) ложился прямо
-   на него. Полоса: 10 + 34 + зазор 8 = 52px. */
-.modal__panel { width: 100%; max-height: 92vh; padding: 52px 16px calc(24px + env(safe-area-inset-bottom)); border-radius: 12px 12px 0 0; }
-.modal__close { top: 10px; right: 10px; }
+   всю ширину панели, и крестик ложился бы прямо на него. Полоса:
+   top 8 + высота 44 + зазор 4 = 56px. */
+.modal__panel { width: 100%; max-height: 92vh; padding: 56px 16px calc(24px + env(safe-area-inset-bottom)); border-radius: 12px 12px 0 0; }
+/* Крестик закрывания — поверх всего содержимого карточки: панель вокруг него
+   не прокручивается (см. base.css), поэтому при прокрутке он остаётся на
+   месте. Подложка непрозрачная, чтобы не сливался с фото; 44px — удобная
+   цель для пальца. z-index 2 — выше прокручиваемого содержимого. */
+.modal__close {
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+  width: 44px;
+  height: 44px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  box-shadow: 0 2px 10px rgba(34, 27, 51, 0.18);
+  color: var(--ink);
+}
 /* Детальная страница на телефоне: сначала крупное фото (2/3 экрана), текст ниже */
 .book-detail { grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .book-detail__media { height: 62vh; }

@@ -493,9 +493,14 @@ select { border-radius: var(--radius); }
 
 .modal__panel {
   position: relative;
+  /* Панель не прокручивается сама: иначе вместе с содержимым уезжал бы
+     крестик закрывания. Прокручивается только [data-modal-content] внутри
+     (правило ниже), а крестик остаётся на месте поверх содержимого. */
+  display: flex;
+  flex-direction: column;
   width: min(880px, 100%);
   max-height: min(88vh, 780px);
-  overflow-y: auto;
+  overflow: hidden;
   padding: 32px;
   background: var(--paper);
   border-radius: var(--radius);
@@ -507,6 +512,15 @@ select { border-radius: var(--radius); }
 .modal.is-open .modal__scrim { opacity: 1; }
 .modal.is-open .modal__panel { opacity: 1; transform: none; }
 .modal__close { position: absolute; top: 12px; right: 12px; }
+
+/* Прокручиваемое содержимое модалки: карточка книги бывает выше экрана,
+   поэтому скроллится она, а не панель с крестиком. min-height: 0 нужен,
+   чтобы flex-элемент реально сжимался и отдавал прокрутку себе. */
+.modal__panel > [data-modal-content] {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
 
 /* ОТКЛЮЧЕНО 2026-12-22: стили тура по меню (подсказок) отключены.
    Разметка закомментирована в src/partials/shared/hints.html, логика — в assets/js/shop.js.

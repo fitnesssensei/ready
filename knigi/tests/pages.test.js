@@ -688,6 +688,28 @@ test('модалка на телефоне: крестик не накрывае
   );
 });
 
+test('модалка на телефоне: крестик закреплён поверх прокрутки', () => {
+  // Карточка книги выше экрана, поэтому её содержимое прокручивается.
+  // Раньше прокручивалась вся панель (overflow-y: auto в base.css) вместе
+  // с крестиком: он уезжал вверх вместе с фото, и закрыть карточку было
+  // нечем. Теперь панель не прокручивается сама (flex + overflow: hidden),
+  // прокручивается только [data-modal-content], а крестик лежит абсолютным
+  // поверх него (z-index) с непрозрачной подложкой и увеличен до 44px —
+  // удобная цель для пальца.
+  const css = fs.readFileSync(path.join(ROOT, 'assets/css/mobile.css'), 'utf8');
+  const base = fs.readFileSync(path.join(ROOT, 'assets/css/base.css'), 'utf8');
+  const phone = css.slice(0, css.indexOf('@media (min-width: 640px)'));
+  const panel = (base.match(/\.modal__panel\s*\{[^}]*\}/) || [''])[0];
+  const content = (base.match(/\.modal__panel\s*>\s*\[data-modal-content\]\s*\{[^}]*\}/) || [''])[0];
+  const close = (phone.match(/\.modal__close\s*\{[^}]*\}/) || [''])[0];
+  assert.match(panel, /overflow:\s*hidden/, 'панель всё ещё прокручивается вместе с крестиком');
+  assert.match(content, /overflow-y:\s*auto/, 'содержимое карточки не прокручивается');
+  assert.match(close, /z-index:\s*\d+/, 'у крестика нет z-index — содержимое окажется поверх');
+  assert.match(close, /background:\s*var\(--paper\)/, 'у крестика нет подложки — сливается с фото');
+  assert.match(close, /width:\s*44px/, 'крестик на телефоне меньше 44px');
+  assert.match(close, /height:\s*44px/, 'крестик на телефоне меньше 44px');
+});
+
 test('адаптивность: от 960px одна и та же страница перестраивается сама', () => {
   const css = fs.readFileSync(path.join(ROOT, 'assets/css/mobile.css'), 'utf8');
   const wide = css.slice(css.indexOf('@media (min-width: 960px)'));
