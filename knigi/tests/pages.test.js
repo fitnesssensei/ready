@@ -470,6 +470,8 @@ test('витрина: каждая кнопка панели связана с �
   assert.deepStrictEqual(orphans, [], 'кнопки без панелей: ' + orphans.join(', '));
 });
 
+/* ОТКЛЮЧЕНО 2026-12-22: тесты тура по меню (подсказок) — фича закомментирована.
+   Чтобы вернуть тур, раскомментируйте блок ниже и код в shop.js/base.css/mobile.css.
 test('витрина: облачко подсказок подключено и полно', () => {
   // Подсказки (shared/hints.html): затемнение, подсветка,
   // облачко со стрелкой и кнопками. Тексты шагов и адреса целей — в shop.js.
@@ -525,6 +527,23 @@ test('мобильная: в облачке подсказок крупные к
 
   assert.match(css, /\.hints__actions \.btn \{[^}]*min-height:\s*44px/, 'кнопки облачка мелкие для пальца');
   assert.match(css, /\.hints__bubble \{[^}]*padding/, 'на телефоне не заданы отступы облачка');
+});
+*/
+
+test('витрина: тур по меню (подсказки) отключён', () => {
+  // ОТКЛЮЧЕНО 2026-12-22: разметка облачка закомментирована в
+  // src/partials/shared/hints.html, стили — в base.css и mobile.css.
+  // В активной разметке и активных стилях подсказок быть не должно.
+  const html = pageHtml('index.html').replace(/<!--[\s\S]*?-->/g, '');
+  assert.ok(!html.includes('data-hints'), 'в странице осталась активная разметка подсказок');
+
+  const base = fs.readFileSync(path.join(ROOT, 'assets/css/base.css'), 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.ok(!base.includes('.hints'), 'в base.css остались активные стили подсказок');
+
+  const css = fs.readFileSync(path.join(ROOT, 'assets/css/mobile.css'), 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.ok(!css.includes('.hints'), 'в mobile.css остались активные стили подсказок');
 });
 
 test('витрина: плашка про куки одна на страницу и полноценна', () => {

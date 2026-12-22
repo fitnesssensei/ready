@@ -574,82 +574,86 @@ select { border-radius: var(--radius); }
 .modal.is-open .modal__panel { opacity: 1; transform: none; }
 .modal__close { position: absolute; top: 12px; right: 12px; }
 
-/* ---------- Подсказки при первом входе ---------- */
+/* ОТКЛЮЧЕНО 2026-12-22: стили тура по меню (подсказок) отключены.
+   Разметка закомментирована в src/partials/shared/hints.html, логика — в assets/js/shop.js.
+   Чтобы вернуть тур, раскомментируйте этот блок (внутри него уже сняты вложенные комментарии).
+    ---------- Подсказки при первом входе ---------- 
 
-/* Подсказка — облачко, которое выходит из нужного места страницы.
-   Слои: плашка про куки 58 → оверлей 60 → шторки 70 → бар 75 → меню 76 →
-   модалка 80 → подсказки 85 → тосты 90.
-   Устройство: затемнение (spot) — это прозрачная рамка размером с нужный
-   элемент; её огромная тень заливает всё вокруг, поэтому элемент остаётся
-   «в вырезе». Облачко и стрелку к нему двигает shop.js по замеру элемента. */
-.hints {
-  position: fixed;
-  inset: 0;
-  z-index: 85;
-  display: none;
-}
+    Подсказка — облачко, которое выходит из нужного места страницы.
+      Слои: плашка про куки 58 → оверлей 60 → шторки 70 → бар 75 → меню 76 →
+      модалка 80 → подсказки 85 → тосты 90.
+      Устройство: затемнение (spot) — это прозрачная рамка размером с нужный
+      элемент; её огромная тень заливает всё вокруг, поэтому элемент остаётся
+      «в вырезе». Облачко и стрелку к нему двигает shop.js по замеру элемента. 
+   .hints {
+     position: fixed;
+     inset: 0;
+     z-index: 85;
+     display: none;
+   }
 
-.hints.is-open { display: block; }
+   .hints.is-open { display: block; }
 
-/* Затемнение-ловушка клика: тап мимо облачка закрывает подсказки.
-   Само затемнение рисует тень подсветки, чтобы остался «вырез». */
-.hints__scrim { position: absolute; inset: 0; }
+    Затемнение-ловушка клика: тап мимо облачка закрывает подсказки.
+      Само затемнение рисует тень подсветки, чтобы остался «вырез». 
+   .hints__scrim { position: absolute; inset: 0; }
 
-.hints__spot {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 0;
-  height: 0;
-  border-radius: 4px;
-  outline: 2px solid var(--violet);
-  outline-offset: 3px;
-  box-shadow: 0 0 0 9999px rgba(34, 27, 51, 0.6);
-  transition: top 0.26s var(--ease), left 0.26s var(--ease),
-    width 0.26s var(--ease), height 0.26s var(--ease);
-}
+   .hints__spot {
+     position: absolute;
+     top: 0;
+     left: 0;
+     width: 0;
+     height: 0;
+     border-radius: 4px;
+     outline: 2px solid var(--violet);
+     outline-offset: 3px;
+     box-shadow: 0 0 0 9999px rgba(34, 27, 51, 0.6);
+     transition: top 0.26s var(--ease), left 0.26s var(--ease),
+       width 0.26s var(--ease), height 0.26s var(--ease);
+   }
 
-.hints__bubble {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: min(320px, calc(100vw - 24px));
-  padding: 18px 18px 16px;
-  background: var(--paper);
-  border-radius: var(--radius);
-  box-shadow: 0 18px 44px rgba(34, 27, 51, 0.26);
-  transition: top 0.26s var(--ease), left 0.26s var(--ease);
-}
+   .hints__bubble {
+     position: absolute;
+     top: 0;
+     left: 0;
+     width: min(320px, calc(100vw - 24px));
+     padding: 18px 18px 16px;
+     background: var(--paper);
+     border-radius: var(--radius);
+     box-shadow: 0 18px 44px rgba(34, 27, 51, 0.26);
+     transition: top 0.26s var(--ease), left 0.26s var(--ease);
+   }
 
-/* Хвостик облачка: повёрнутый квадрат того же цвета, что и фон облачка */
-.hints__arrow {
-  position: absolute;
-  width: 14px;
-  height: 14px;
-  margin-left: -7px;
-  background: var(--paper);
-  transform: rotate(45deg);
-}
+    Хвостик облачка: повёрнутый квадрат того же цвета, что и фон облачка 
+   .hints__arrow {
+     position: absolute;
+     width: 14px;
+     height: 14px;
+     margin-left: -7px;
+     background: var(--paper);
+     transform: rotate(45deg);
+   }
 
-.hints__arrow.is-top { top: -6px; }
-.hints__arrow.is-bottom { bottom: -6px; }
+   .hints__arrow.is-top { top: -6px; }
+   .hints__arrow.is-bottom { bottom: -6px; }
 
-.hints__eyebrow { margin-bottom: 8px; }
-.hints__title { margin-bottom: 6px; font-size: 1.2rem; }
-.hints__text { color: var(--ink-soft); font-size: 0.92rem; }
+   .hints__eyebrow { margin-bottom: 8px; }
+   .hints__title { margin-bottom: 6px; font-size: 1.2rem; }
+   .hints__text { color: var(--ink-soft); font-size: 0.92rem; }
 
-/* Точки-индикаторы: короткие полоски, активная — цветом акцента */
-.hints__dots { display: flex; gap: 6px; margin: 14px 0 12px; }
-.hints__dot { width: 22px; height: 3px; border-radius: 2px; background: var(--line); transition: background 0.2s var(--ease); }
-.hints__dot.is-active { background: var(--violet); }
+    Точки-индикаторы: короткие полоски, активная — цветом акцента 
+   .hints__dots { display: flex; gap: 6px; margin: 14px 0 12px; }
+   .hints__dot { width: 22px; height: 3px; border-radius: 2px; background: var(--line); transition: background 0.2s var(--ease); }
+   .hints__dot.is-active { background: var(--violet); }
 
-.hints__actions { display: flex; align-items: center; gap: 8px; }
-.hints__actions .btn--primary { margin-left: auto; }
+   .hints__actions { display: flex; align-items: center; gap: 8px; }
+   .hints__actions .btn--primary { margin-left: auto; }
 
-/* Переходы не нужны, если человек попросил уменьшить движение */
-@media (prefers-reduced-motion: reduce) {
-  .hints__spot, .hints__bubble, .hints__dot { transition: none; }
-}
+    Переходы не нужны, если человек попросил уменьшить движение 
+   @media (prefers-reduced-motion: reduce) {
+     .hints__spot, .hints__bubble, .hints__dot { transition: none; }
+   }
+*/
 
 .toast-stack {
   position: fixed;
@@ -1272,14 +1276,16 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
   .modal__panel { padding-top: 24px; }
 }
 
-/* ---------- Подсказки при первом входе ---------- */
+/* ОТКЛЮЧЕНО 2026-12-22: мобильные стили тура по меню (подсказок) отключены.
+    ---------- Подсказки при первом входе ---------- 
 
-/* На телефоне облачко чуть компактнее, а кнопки крупнее — целиться пальцем
-   проще. Положение (над или под подсвеченным местом) считает shop.js. */
-.hints__bubble { padding: 16px 16px 14px; }
-.hints__title { font-size: 1.15rem; }
-.hints__text { font-size: 0.95rem; }
-.hints__actions .btn { min-height: 44px; }
+    На телефоне облачко чуть компактнее, а кнопки крупнее — целиться пальцем
+      проще. Положение (над или под подсвеченным местом) считает shop.js. 
+   .hints__bubble { padding: 16px 16px 14px; }
+   .hints__title { font-size: 1.15rem; }
+   .hints__text { font-size: 0.95rem; }
+   .hints__actions .btn { min-height: 44px; }
+*/
 
 /* ---------- Широкие экраны: та же раскладка подстраивается сама ---------- */
 
@@ -1654,6 +1660,11 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
      по getBoundingClientRect — в разметке их нет. Тексты шагов и адреса
      элементов лежат в shop.js: они разные для мобильной и настольной версий.
      Общая для обеих версий страниц. -->
+<!-- ОТКЛЮЧЕНО 2026-12-22: тур по меню (подсказки) убран по просьбе человека.
+     Разметка ниже закомментирована; чтобы вернуть — снимите внешний комментарий
+     вокруг div.hints и раскомментируйте код с пометкой «ОТКЛЮЧЕНО 2026-12-22»
+     в shop.js, base.css и mobile.css.
+
 <div class="hints" data-hints aria-hidden="true">
   <div class="hints__scrim" data-close-hints></div>
   <div class="hints__spot" data-hints-spot aria-hidden="true"></div>
@@ -1661,16 +1672,17 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
     <p class="eyebrow hints__eyebrow" data-hints-counter>Шаг 1 из 4</p>
     <h2 class="hints__title" id="hints-title" data-hints-title>Карточка книги</h2>
     <p class="hints__text" data-hints-text></p>
-    <!-- Точки-индикаторы рисует JS: одна на шаг -->
+    Точки-индикаторы рисует JS: одна на шаг
     <div class="hints__dots" data-hints-dots aria-hidden="true"></div>
     <div class="hints__actions">
       <button class="btn btn--sm btn--ghost" type="button" data-hints-skip>Пропустить</button>
       <button class="btn btn--sm btn--primary" type="button" data-hints-next>Дальше</button>
     </div>
-    <!-- Хвостик облачка: JS ставит его под центр подсвеченного элемента -->
+    Хвостик облачка: JS ставит его под центр подсвеченного элемента
     <span class="hints__arrow" data-hints-arrow aria-hidden="true"></span>
   </div>
 </div>
+-->
 
 <noscript>
   <p class="small muted" style="padding:0 16px 24px">Для каталога, корзины и избранного нужен JavaScript.</p>
@@ -2036,8 +2048,8 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
   var STORAGE = {
     cart: 'gory-knig:cart:v1',
     favs: 'gory-knig:favs:v1',
-    // Флаг «подсказки при первом входе уже показали»
-    hints: 'gory-knig:hints:v1',
+    // ОТКЛЮЧЕНО 2026-12-22: тур по меню (подсказки) убран
+    // hints: 'gory-knig:hints:v1',
     // Кто вошёл в профиль: имя и email. Пароль не храним никогда
     user: 'gory-knig:user:v1',
     // Флаг «плашку про куки уже закрыли»: показываем её один раз
@@ -2066,9 +2078,8 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
     user: readUser(),
     profileTab: 'login',
     lastFocus: null,
-    // Подсказки при первом входе: текущий шаг, список шагов и элемент,
-    // на который вернём фокус после закрытия окна
-    hints: { index: 0, steps: [], lastFocus: null },
+    // ОТКЛЮЧЕНО 2026-12-22: тур по меню (подсказки) убран
+    // hints: { index: 0, steps: [], lastFocus: null },
     order: null
   };
 
@@ -3170,7 +3181,8 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
           specMarkup('Корзина', 'gory-knig:cart:v1') +
           specMarkup('Избранное', 'gory-knig:favs:v1') +
           specMarkup('Вход', 'gory-knig:user:v1 — имя и почта, пароль не хранится') +
-          specMarkup('Подсказки', 'gory-knig:hints:v1 — что окно уже показали') +
+          // ОТКЛЮЧЕНО 2026-12-22: ключ gory-knig:hints:v1 больше не используется
+          // specMarkup('Подсказки', 'gory-knig:hints:v1 — что окно уже показали') +
           specMarkup('Согласие', 'gory-knig:cookies:v1 — что плашку закрыли') +
         '</dl>' +
         '<p class="book-detail__note">' + icons.check +
@@ -3270,7 +3282,11 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
     }, 2600);
   }
 
-  /* ---------- Подсказки при первом входе ---------- */
+  /* ОТКЛЮЧЕНО 2026-12-22: тур по меню (подсказки при первом входе) убран по просьбе человека.
+     Разметка закомментирована в src/partials/shared/hints.html, стили — в base.css/mobile.css.
+     Чтобы вернуть тур, снимите комментарий до строки «КОНЕЦ ОТКЛЮЧЕНО» ниже.
+
+  ---------- Подсказки при первом входе ----------
 
   // Зазор между подсветкой и облачком и минимальный отступ от края экрана
   var HINTS_GAP = 12;
@@ -3536,6 +3552,7 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
     }
   }
 
+  КОНЕЦ ОТКЛЮЧЕНО */
   /* ---------- Панели, модальное окно, блокировка прокрутки ---------- */
 
   function lockBody() {
@@ -3543,10 +3560,9 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
   }
 
   function unlockBody() {
-    // Окно подсказок тоже держит прокрутку: пока оно открыто, body остаётся заблокированным
+    // ОТКЛЮЧЕНО 2026-12-22: окно подсказок больше не держит прокрутку
     if (!document.querySelector('[data-panel].is-open') &&
-        !document.querySelector('.modal.is-open') &&
-        !hintsOpen()) {
+        !document.querySelector('.modal.is-open')) {
       document.body.classList.remove('is-locked');
     }
   }
@@ -3910,8 +3926,7 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
     action = target.closest('[data-close-modal]');
     if (action) { closeBookModal(); return; }
 
-    // Подсказки при первом входе: «Дальше» листает шаги,
-    // «Пропустить» и клик по затемнению закрывают окно
+    /* ОТКЛЮЧЕНО 2026-12-22: кнопки тура по меню (подсказок) отключены
     action = target.closest('[data-hints-next]');
     if (action) { nextHint(); return; }
 
@@ -3919,6 +3934,7 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
       closeHints();
       return;
     }
+    */
 
     action = target.closest('[data-menu-categories]');
     if (action) { toggleMenuCategories(action); return; }
@@ -4096,20 +4112,21 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
 
   function onKeydown(event) {
     if (event.key === 'Escape') {
-      // Подсказки лежат выше модалки и панелей — закрываем их первыми
-      if (hintsOpen()) { closeHints(); return; }
+      // ОТКЛЮЧЕНО 2026-12-22: подсказки отключены, закрываем модалку и панели
+      // if (hintsOpen()) { closeHints(); return; }
       if (document.querySelector('.modal.is-open')) { closeBookModal(); return; }
       if (document.querySelector('[data-panel].is-open')) { closePanels(); return; }
     }
 
     if (event.key !== 'Tab') return;
 
-    // Фокус держим в облачке: за затемнением остаются кнопки страницы
+    /* ОТКЛЮЧЕНО 2026-12-22: фокус в облачке подсказок отключён
     if (hintsOpen()) {
       var bubble = document.querySelector('[data-hints-bubble]');
       if (bubble) trapFocus(bubble, event);
       return;
     }
+    */
 
     var modal = document.querySelector('.modal.is-open');
     if (modal) { trapFocus(modal, event); return; }
@@ -4150,6 +4167,7 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
     update();
   }
 
+  /* ОТКЛЮЧЕНО 2026-12-22: запуск тура по меню (подсказок) отключён
   // Первый вход на сайт: показываем подсказки один раз.
   // Флаг в localStorage ставится при закрытии окна — повторно не покажем.
   // Для проверки флаг можно обойти: index.html?hints=1
@@ -4170,6 +4188,7 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
     var search = location.search || '';
     return /(^|[?&])hints=1(&|$)/.test(search);
   }
+  */
 
   /* ---------- Переход со страницы книги /book/<id>/ (?book=<id>) ---------- */
 
@@ -4203,7 +4222,7 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
     renderAll();
     initReveal();
     initHeader();
-    initHints();
+    // initHints(); // ОТКЛЮЧЕНО 2026-12-22: тур по меню отключён
 
     document.addEventListener('click', onClick);
     document.addEventListener('input', onInput);

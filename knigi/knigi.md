@@ -35,7 +35,7 @@ git, принятые решения, статус кодревью и план�
 ```
 src/pages/            index.html — шаблон единой адаптивной страницы (include)
 src/partials/shared/  overlay, drawer-cart, drawer-favorites, drawer-profile,
-                      modal, toasts, hints (подсказки при первом входе),
+                      modal, toasts, hints (подсказки при первом входе; отключены 2026-12-22),
                       cookies (плашка согласия)
 src/partials/mobile/  header, hero, catalog, about, subscribe, footer,
                       tabbar, drawer-menu, drawer-filter, noscript
@@ -945,6 +945,12 @@ curl -s http://127.0.0.1:9224/json/list | head -c 200
   поэтому коммит и отправка выполнены агентом (см. раздел 6).
 
 ## 22. Журнал работ: подсказки при первом входе (8 декабря 2026)
+
+> **ОТКЛЮЧЕНО 2026-12-22:** тур по меню (подсказки при первом входе) закомментирован
+> по просьбе человека: разметка — `src/partials/shared/hints.html`, логика — блок
+> «ОТКЛЮЧЕНО 2026-12-22» в `assets/js/shop.js`, стили — в `base.css` и `mobile.css`,
+> тесты — `tests/shop.hints.test.js` и 4 теста в `tests/pages.test.js`. Ниже описано,
+> как всё работало до отключения; чтобы вернуть, ищите пометку «ОТКЛЮЧЕНО 2026-12-22».
 
 Формат выбран владельцем: облачка, которые выходят из нужных мест страницы —
 подсветка элемента, облачко рядом, стрелка на элемент. Показываются один раз,

@@ -30,8 +30,8 @@
   var STORAGE = {
     cart: 'gory-knig:cart:v1',
     favs: 'gory-knig:favs:v1',
-    // Флаг «подсказки при первом входе уже показали»
-    hints: 'gory-knig:hints:v1',
+    // ОТКЛЮЧЕНО 2026-12-22: тур по меню (подсказки) убран
+    // hints: 'gory-knig:hints:v1',
     // Кто вошёл в профиль: имя и email. Пароль не храним никогда
     user: 'gory-knig:user:v1',
     // Флаг «плашку про куки уже закрыли»: показываем её один раз
@@ -60,9 +60,8 @@
     user: readUser(),
     profileTab: 'login',
     lastFocus: null,
-    // Подсказки при первом входе: текущий шаг, список шагов и элемент,
-    // на который вернём фокус после закрытия окна
-    hints: { index: 0, steps: [], lastFocus: null },
+    // ОТКЛЮЧЕНО 2026-12-22: тур по меню (подсказки) убран
+    // hints: { index: 0, steps: [], lastFocus: null },
     order: null
   };
 
@@ -1164,7 +1163,8 @@
           specMarkup('Корзина', 'gory-knig:cart:v1') +
           specMarkup('Избранное', 'gory-knig:favs:v1') +
           specMarkup('Вход', 'gory-knig:user:v1 — имя и почта, пароль не хранится') +
-          specMarkup('Подсказки', 'gory-knig:hints:v1 — что окно уже показали') +
+          // ОТКЛЮЧЕНО 2026-12-22: ключ gory-knig:hints:v1 больше не используется
+          // specMarkup('Подсказки', 'gory-knig:hints:v1 — что окно уже показали') +
           specMarkup('Согласие', 'gory-knig:cookies:v1 — что плашку закрыли') +
         '</dl>' +
         '<p class="book-detail__note">' + icons.check +
@@ -1264,7 +1264,11 @@
     }, 2600);
   }
 
-  /* ---------- Подсказки при первом входе ---------- */
+  /* ОТКЛЮЧЕНО 2026-12-22: тур по меню (подсказки при первом входе) убран по просьбе человека.
+     Разметка закомментирована в src/partials/shared/hints.html, стили — в base.css/mobile.css.
+     Чтобы вернуть тур, снимите комментарий до строки «КОНЕЦ ОТКЛЮЧЕНО» ниже.
+
+  ---------- Подсказки при первом входе ----------
 
   // Зазор между подсветкой и облачком и минимальный отступ от края экрана
   var HINTS_GAP = 12;
@@ -1530,6 +1534,7 @@
     }
   }
 
+  КОНЕЦ ОТКЛЮЧЕНО */
   /* ---------- Панели, модальное окно, блокировка прокрутки ---------- */
 
   function lockBody() {
@@ -1537,10 +1542,9 @@
   }
 
   function unlockBody() {
-    // Окно подсказок тоже держит прокрутку: пока оно открыто, body остаётся заблокированным
+    // ОТКЛЮЧЕНО 2026-12-22: окно подсказок больше не держит прокрутку
     if (!document.querySelector('[data-panel].is-open') &&
-        !document.querySelector('.modal.is-open') &&
-        !hintsOpen()) {
+        !document.querySelector('.modal.is-open')) {
       document.body.classList.remove('is-locked');
     }
   }
@@ -1904,8 +1908,7 @@
     action = target.closest('[data-close-modal]');
     if (action) { closeBookModal(); return; }
 
-    // Подсказки при первом входе: «Дальше» листает шаги,
-    // «Пропустить» и клик по затемнению закрывают окно
+    /* ОТКЛЮЧЕНО 2026-12-22: кнопки тура по меню (подсказок) отключены
     action = target.closest('[data-hints-next]');
     if (action) { nextHint(); return; }
 
@@ -1913,6 +1916,7 @@
       closeHints();
       return;
     }
+    */
 
     action = target.closest('[data-menu-categories]');
     if (action) { toggleMenuCategories(action); return; }
@@ -2090,20 +2094,21 @@
 
   function onKeydown(event) {
     if (event.key === 'Escape') {
-      // Подсказки лежат выше модалки и панелей — закрываем их первыми
-      if (hintsOpen()) { closeHints(); return; }
+      // ОТКЛЮЧЕНО 2026-12-22: подсказки отключены, закрываем модалку и панели
+      // if (hintsOpen()) { closeHints(); return; }
       if (document.querySelector('.modal.is-open')) { closeBookModal(); return; }
       if (document.querySelector('[data-panel].is-open')) { closePanels(); return; }
     }
 
     if (event.key !== 'Tab') return;
 
-    // Фокус держим в облачке: за затемнением остаются кнопки страницы
+    /* ОТКЛЮЧЕНО 2026-12-22: фокус в облачке подсказок отключён
     if (hintsOpen()) {
       var bubble = document.querySelector('[data-hints-bubble]');
       if (bubble) trapFocus(bubble, event);
       return;
     }
+    */
 
     var modal = document.querySelector('.modal.is-open');
     if (modal) { trapFocus(modal, event); return; }
@@ -2144,6 +2149,7 @@
     update();
   }
 
+  /* ОТКЛЮЧЕНО 2026-12-22: запуск тура по меню (подсказок) отключён
   // Первый вход на сайт: показываем подсказки один раз.
   // Флаг в localStorage ставится при закрытии окна — повторно не покажем.
   // Для проверки флаг можно обойти: index.html?hints=1
@@ -2164,6 +2170,7 @@
     var search = location.search || '';
     return /(^|[?&])hints=1(&|$)/.test(search);
   }
+  */
 
   /* ---------- Переход со страницы книги /book/<id>/ (?book=<id>) ---------- */
 
@@ -2197,7 +2204,7 @@
     renderAll();
     initReveal();
     initHeader();
-    initHints();
+    // initHints(); // ОТКЛЮЧЕНО 2026-12-22: тур по меню отключён
 
     document.addEventListener('click', onClick);
     document.addEventListener('input', onInput);

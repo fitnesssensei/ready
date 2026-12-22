@@ -7,6 +7,11 @@
      по getBoundingClientRect — в разметке их нет. Тексты шагов и адреса
      элементов лежат в shop.js: они разные для мобильной и настольной версий.
      Общая для обеих версий страниц. -->
+<!-- ОТКЛЮЧЕНО 2026-12-22: тур по меню (подсказки) убран по просьбе человека.
+     Разметка ниже закомментирована; чтобы вернуть — снимите внешний комментарий
+     вокруг div.hints и раскомментируйте код с пометкой «ОТКЛЮЧЕНО 2026-12-22»
+     в shop.js, base.css и mobile.css.
+
 <div class="hints" data-hints aria-hidden="true">
   <div class="hints__scrim" data-close-hints></div>
   <div class="hints__spot" data-hints-spot aria-hidden="true"></div>
@@ -14,13 +19,14 @@
     <p class="eyebrow hints__eyebrow" data-hints-counter>Шаг 1 из 4</p>
     <h2 class="hints__title" id="hints-title" data-hints-title>Карточка книги</h2>
     <p class="hints__text" data-hints-text></p>
-    <!-- Точки-индикаторы рисует JS: одна на шаг -->
+    Точки-индикаторы рисует JS: одна на шаг
     <div class="hints__dots" data-hints-dots aria-hidden="true"></div>
     <div class="hints__actions">
       <button class="btn btn--sm btn--ghost" type="button" data-hints-skip>Пропустить</button>
       <button class="btn btn--sm btn--primary" type="button" data-hints-next>Дальше</button>
     </div>
-    <!-- Хвостик облачка: JS ставит его под центр подсвеченного элемента -->
+    Хвостик облачка: JS ставит его под центр подсвеченного элемента
     <span class="hints__arrow" data-hints-arrow aria-hidden="true"></span>
   </div>
 </div>
+-->
