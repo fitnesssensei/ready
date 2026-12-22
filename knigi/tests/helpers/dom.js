@@ -92,7 +92,9 @@ function createSandbox(options = {}) {
   const singles = options.singles || {};  // selector -> элемент (приоритетнее nodes)
   const byId = options.byId || {};        // id -> элемент
   const store = new Map(Object.entries(options.storage || {}));
-  const handlers = { click: [], input: [], change: [], submit: [], keydown: [] };
+  // Каждый слушатель хранит флаг capture: события scroll и error не всплывают,
+  // и без true в браузере обработчик просто не сработает.
+  const handlers = { click: [], input: [], change: [], submit: [], keydown: [], error: [], scroll: [] };
   // Слушатели окна (пока только resize): подсказки подписываются на ресайз
   // при открытии и обязаны снимать обработчик при закрытии.
   const windowHandlers = { resize: [] };
@@ -103,7 +105,9 @@ function createSandbox(options = {}) {
   const document = {
     readyState: 'complete',
     body: makeElement(),
-    addEventListener(type, fn) { if (handlers[type]) handlers[type].push(fn); },
+    addEventListener(type, fn, capture) {
+      if (handlers[type]) handlers[type].push({ fn, capture: Boolean(capture) });
+    },
     querySelector: find,
     querySelectorAll: (selector) => nodes[selector] || [],
     getElementById: (id) => byId[id] || null,
@@ -171,11 +175,20 @@ function createSandbox(options = {}) {
     byId,
     storage: store,
     timers,
-    click: (target) => handlers.click.forEach((fn) => fn({ target, preventDefault() {} })),
-    input: (target) => handlers.input.forEach((fn) => fn({ target })),
-    change: (target) => handlers.change.forEach((fn) => fn({ target })),
-    submit: (target) => handlers.submit.forEach((fn) => fn({ target, preventDefault() {} })),
-    keydown: (key) => handlers.keydown.forEach((fn) => fn({ key })),
+    click: (target) => handlers.click.forEach((entry) => entry.fn({ target, preventDefault() {} })),
+    input: (target) => handlers.input.forEach((entry) => entry.fn({ target })),
+    change: (target) => handlers.change.forEach((entry) => entry.fn({ target })),
+    submit: (target) => handlers.submit.forEach((entry) => entry.fn({ target, preventDefault() {} })),
+    keydown: (key) => handlers.keydown.forEach((entry) => entry.fn({ key })),
+    // Ошибка загрузки картинки (событие «error» на <img>) и скролл ленты
+    // (событие «scroll»): не всплывают, поэтому до document доходят только
+    // в фазе перехвата (capture === true) — как в браузере.
+    error: (target) => handlers.error
+      .filter((entry) => entry.capture).forEach((entry) => entry.fn({ target })),
+    scroll: (target) => handlers.scroll
+      .filter((entry) => entry.capture).forEach((entry) => entry.fn({ target })),
+    // Флаги capture у слушателей документа: без true scroll/error не сработают
+    captures: (type) => handlers[type].map((entry) => entry.capture),
     // Слушатели окна: тесты проверяют, что подсказки снимают свой обработчик
     windowListeners: (type = 'resize') => windowHandlers[type].slice(),
     resize: () => windowHandlers.resize.forEach((fn) => fn({ target: window })),

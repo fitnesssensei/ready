@@ -518,17 +518,22 @@
     return /^(https?:\/\/|\/)[^\s]*$/i.test(src) ? src : '';
   }
 
-  // Все годные ссылки книги: сначала список photos, иначе одиночное photo.
-  function photoList(book) {
+  // Слайды карусели: оригинал (full) и превью (preview, только в карточке).
+  // photos и thumbs выровнены по индексу; бракованная ссылка photos пропускается
+  // вместе со своим превью, чтобы не показать под ней чужую картинку.
+  // Нет превью (шаг 2 ещё не догнал книгу) — preview равен оригиналу.
+  function carouselPhotos(book, useThumbs) {
     var source = book && Array.isArray(book.photos) ? book.photos : [];
+    var thumbs = useThumbs && book && Array.isArray(book.thumbs) ? book.thumbs : [];
     var list = [];
-    source.forEach(function (url) {
-      var clean = cleanPhoto(url);
-      if (clean) list.push(clean);
+    source.forEach(function (url, index) {
+      var full = cleanPhoto(url);
+      if (!full) return;
+      list.push({ full: full, preview: cleanPhoto(thumbs[index]) || full });
     });
     if (!list.length) {
       var single = cleanPhoto(book && book.photo);
-      if (single) list.push(single);
+      if (single) list.push({ full: single, preview: single });
     }
     return list;
   }
@@ -536,15 +541,28 @@
   // Карусель фото: свайп/скролл с прилипанием к каждому снимку, стрелки и точки.
   // Нет фото — остаётся типографская обложка.
   function carouselMarkup(book, options) {
-    var photos = photoList(book);
+    var detail = Boolean(options && options.detail);
+    // Карточка каталога показывает превью (thumbs), окно книги — полные фото.
+    var photos = carouselPhotos(book, !detail);
     if (!photos.length) return coverMarkup(book);
 
-    var detail = Boolean(options && options.detail);
     var multi = photos.length > 1;
-    var slides = photos.map(function (src, index) {
-      var img = '<img class="book-photo" src="' + esc(src) + '" alt="' +
-        esc('Фото ' + (index + 1) + ' из ' + photos.length + ': «' + book.title + '»') + '" ' +
-        'loading="lazy" decoding="async">';
+    var slides = photos.map(function (photo, index) {
+      var full = photo.full;
+      var preview = photo.preview;
+      // Сразу грузим только активный снимок и соседний: у остальных нет src,
+      // ссылка ждёт в data-src до листания (см. carouselReveal).
+      var eager = index <= 1;
+      var alt = 'Фото ' + (index + 1) + ' из ' + photos.length + ': «' + book.title + '»';
+      var img = '<img class="book-photo" ' +
+        (eager ? 'src="' + esc(preview) + '"' : 'data-src="' + esc(preview) + '"') +
+        (preview !== full ? ' data-full="' + esc(full) + '"' : '') +
+        // У ленивого слайда alt пустой (не мигает текстом на 3G),
+        // подпись ждёт в data-alt и вернётся при подгрузке
+        (eager
+          ? ' alt="' + esc(alt) + '"'
+          : ' data-alt="' + esc(alt) + '" alt=""') +
+        ' loading="lazy" decoding="async">';
       // В каталоге снимок открывает карточку книги — поэтому слайд делаем кнопкой.
       return '<div class="book-carousel__slide" data-carousel-slide="' + index + '">' +
         (detail
@@ -608,6 +626,36 @@
     }
   }
 
+  // Ленивая карусель: у неактивных слайдов нет src, только data-src.
+  // Открываем активный снимок и соседей (index ± 1), остальные ждут листания.
+  function carouselSlides(track) {
+    if (!track || typeof track.querySelectorAll !== 'function') return [];
+    return Array.prototype.slice.call(track.querySelectorAll('[data-carousel-slide]'));
+  }
+
+  function revealSlide(slide) {
+    var img = slide && typeof slide.querySelector === 'function'
+      ? slide.querySelector('img.book-photo')
+      : null;
+    if (!img || typeof img.getAttribute !== 'function') return;
+    if (img.getAttribute('src')) return;
+    var lazy = img.getAttribute('data-src');
+    if (!lazy) return;
+    var alt = img.getAttribute('data-alt');
+    if (alt) img.setAttribute('alt', alt);
+    img.setAttribute('src', lazy);
+  }
+
+  function carouselReveal(track, index) {
+    var slides = carouselSlides(track);
+    if (!slides.length) return;
+    var current = Number(index) || 0;
+    for (var offset = -1; offset <= 1; offset += 1) {
+      var slide = slides[current + offset];
+      if (slide) revealSlide(slide);
+    }
+  }
+
   // Стрелка: шаг на один снимок, не выходя за границы карусели.
   function carouselStep(button, delta) {
     var parts = carouselParts(button);
@@ -618,6 +666,7 @@
     if (count && next > count - 1) next = count - 1;
     carouselScrollTo(parts.track, next);
     markCarouselDot(parts.track, next);
+    carouselReveal(parts.track, next);
   }
 
   // Точка: сразу к нужному снимку.
@@ -627,6 +676,7 @@
     var index = Number(dot.dataset.carouselDot) || 0;
     carouselScrollTo(parts.track, index);
     markCarouselDot(parts.track, index);
+    carouselReveal(parts.track, index);
   }
 
   // Свайп/скролл: активная точка следует за видимым снимком.
@@ -634,9 +684,32 @@
     document.addEventListener('scroll', function (event) {
       var track = event && event.target;
       if (track && track.getAttribute && track.getAttribute('data-carousel-track') !== null) {
-        markCarouselDot(track, carouselIndex(track));
+        var index = carouselIndex(track);
+        markCarouselDot(track, index);
+        carouselReveal(track, index);
       }
     }, true);
+  }
+
+  // Превью не загрузилось (команда build_photo_thumbs ещё не догнала книгу) —
+  // показываем полный оригинал из data-full. Ошибка картинки не всплывает,
+  // поэтому слушаем документ в фазе перехвата.
+  function onPhotoError(event) {
+    var img = event && event.target;
+    if (!img || typeof img.getAttribute !== 'function') return;
+    var isPhoto = img.classList && typeof img.classList.contains === 'function'
+      ? img.classList.contains('book-photo')
+      : (img.getAttribute('class') || '').split(/\s+/).indexOf('book-photo') !== -1;
+    if (!isPhoto) return;
+    if (img.getAttribute('data-full-failed') === '1') return;
+    var full = img.getAttribute('data-full');
+    if (!full) return;
+    img.setAttribute('data-full-failed', '1');
+    img.setAttribute('src', full);
+  }
+
+  function bindPhotoFallback() {
+    document.addEventListener('error', onPhotoError, true);
   }
 
   function cardMarkup(book) {
@@ -2081,6 +2154,7 @@
     document.addEventListener('submit', onSubmit);
     document.addEventListener('keydown', onKeydown);
     bindCarouselScroll();
+    bindPhotoFallback();
 
     document.querySelectorAll('[data-year]').forEach(function (node) {
       node.textContent = new Date().getFullYear();

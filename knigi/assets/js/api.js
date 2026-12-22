@@ -176,8 +176,13 @@
       popularity: numberOrZero(row.popularity),
       desc: row.desc || '',
       photo: row.photo_url || '',
+      // photos и thumbs выровнены по индексу, поэтому мусор не выкидываем,
+      // а заменяем пустой строкой (снимок без ссылки пропустит shop.js)
       photos: Array.isArray(row.photos)
-        ? row.photos.filter(function (url) { return typeof url === 'string' && url; })
+        ? row.photos.map(function (url) { return typeof url === 'string' && url ? url : ''; })
+        : [],
+      thumbs: Array.isArray(row.thumbs)
+        ? row.thumbs.map(function (url) { return typeof url === 'string' && url ? url : ''; })
         : [],
       rare: Boolean(row.rare),
       cover: {
