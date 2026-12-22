@@ -19,6 +19,8 @@
     python manage.py build_photo_thumbs --sku 978-5-04-123456-7 --force
 """
 
+from concurrent.futures import ThreadPoolExecutor
+
 from django.core.management.base import BaseCommand, CommandError
 
 from admin_panel import storage_s3
@@ -66,6 +68,12 @@ class Command(BaseCommand):
             default=100,
             help='Размер порции чтения из БД и прогресса (по умолчанию 100)',
         )
+        parser.add_argument(
+            '--workers',
+            type=int,
+            default=8,
+            help='Сколько фото обрабатывать параллельно (по умолчанию 8)',
+        )
 
     def handle(self, *args, **options):
         dry_run = options['dry_run']
@@ -74,6 +82,7 @@ class Command(BaseCommand):
         force = options['force']
         width = options['width'] or storage_s3.THUMB_WIDTH
         batch_size = options['batch_size'] or 100
+        workers = max(1, options['workers'] or 1)
 
         # Без флага и ключей команда молча ничего бы не сделала — лучше явная ошибка.
         if not storage_s3.is_enabled():
@@ -94,10 +103,12 @@ class Command(BaseCommand):
         # конфигурациях PostgreSQL/pgbouncer именованные курсоры «исчезают»
         # между чанками (psycopg2.errors.InvalidCursorName).
         last_id = 0
+        processed = 0
         while True:
             batch = list(queryset.filter(id__gt=last_id)[:batch_size])
             if not batch:
                 break
+            photos = []
             for book in batch:
                 last_id = book.id
                 if not book.photos:
@@ -105,51 +116,65 @@ class Command(BaseCommand):
                 if limit and stats['books'] >= limit:
                     break
                 stats['books'] += 1
-                self._process_book(book, stats, dry_run=dry_run, force=force, width=width)
-                if stats['books'] % batch_size == 0:
-                    self.stdout.write(
-                        f'  ... обработано книг: {stats["books"]}, фото: {stats["photos"]}'
-                    )
+                photos.extend(book.photos or [])
+            if photos:
+                stats['photos'] += len(photos)
+                # Фото независимы друг от друга, а основное время — ожидание S3
+                # (3 запроса на снимок), поэтому обрабатываем их пулом потоков.
+                if workers > 1:
+                    with ThreadPoolExecutor(max_workers=workers) as pool:
+                        results = list(pool.map(
+                            lambda photo: self._process_photo(photo, dry_run, force, width),
+                            photos,
+                        ))
+                else:
+                    results = [self._process_photo(p, dry_run, force, width) for p in photos]
+                for status, message in results:
+                    if status == 'error':
+                        stats['errors'] += 1
+                        self.stderr.write('  ✗ ' + message)
+                    else:
+                        stats[status] += 1
+                        if message:
+                            self.stdout.write(message)
+                processed += len(photos)
+                self.stdout.write(
+                    f'  ... книг: {stats["books"]}, фото: {processed}, '
+                    f'создано: {stats["created"]}, ошибок: {stats["errors"]}'
+                )
             if limit and stats['books'] >= limit:
                 break
 
         self._report(stats, dry_run)
 
-    def _process_book(self, book, stats, dry_run=False, force=False, width=None):
-        """Обрабатывает фото одной книги; ошибка считается, но не роняет прогон."""
-        width = width or storage_s3.THUMB_WIDTH
-        for photo in book.photos or []:
-            if not isinstance(photo, str) or not photo:
-                stats['skipped'] += 1
-                continue
-            key = storage_s3.object_key_from_photo_url(photo)
-            if key is None:
-                # Локальный путь или чужая ссылка — не наш бакет, превью не для них.
-                stats['skipped'] += 1
-                continue
-            stats['photos'] += 1
-            thumb_key = storage_s3.thumb_key_for(key)
-            try:
-                # Идемпотентность: уже собранное превью второй раз не делаем.
-                if not force and storage_s3.object_exists(thumb_key):
-                    stats['exists'] += 1
-                    continue
-            except storage_s3.PhotoStorageError as exc:
-                stats['errors'] += 1
-                self.stderr.write(f'  ✗ {key}: {exc}')
-                continue
-            if dry_run:
-                stats['created'] += 1
-                self.stdout.write(f'  → {key} → {thumb_key}')
-                continue
-            try:
-                data = storage_s3.download_book_photo(key)
-                storage_s3.upload_book_thumb(photo, data, width=width)
-            except storage_s3.PhotoStorageError as exc:
-                stats['errors'] += 1
-                self.stderr.write(f'  ✗ {key}: {exc}')
-                continue
-            stats['created'] += 1
+    def _process_photo(self, photo, dry_run, force, width):
+        """Обрабатывает одно фото и возвращает (статус, сообщение).
+
+        Статусы: created (создано/к созданию в dry-run), exists (уже есть),
+        skipped (не наше/пустое), error (сбой — текст в сообщении).
+        Исключений не бросает: одна ошибка не роняет остальные фото.
+        """
+        if not isinstance(photo, str) or not photo:
+            return 'skipped', ''
+        key = storage_s3.object_key_from_photo_url(photo)
+        if key is None:
+            # Локальный путь или чужая ссылка — не наш бакет, превью не для них.
+            return 'skipped', ''
+        thumb_key = storage_s3.thumb_key_for(key)
+        try:
+            # Идемпотентность: уже собранное превью второй раз не делаем.
+            if not force and storage_s3.object_exists(thumb_key):
+                return 'exists', ''
+        except storage_s3.PhotoStorageError as exc:
+            return 'error', f'{key}: {exc}'
+        if dry_run:
+            return 'created', f'  → {key} → {thumb_key}'
+        try:
+            data = storage_s3.download_book_photo(key)
+            storage_s3.upload_book_thumb(photo, data, width=width)
+        except storage_s3.PhotoStorageError as exc:
+            return 'error', f'{key}: {exc}'
+        return 'created', ''
 
     def _report(self, stats, dry_run):
         """Итоговая сводка: цифры + подсказка, что делать при ошибках."""

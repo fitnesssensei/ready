@@ -151,6 +151,19 @@ class BuildPhotoThumbsCommandTests(TestCase):
 
         self.assertEqual(upload.call_args.kwargs['width'], 320)
 
+    def test_workers_one_processes_all_photos(self):
+        make_book(photos=[ORIGINAL, ORIGINAL_2])
+
+        with patch('admin_panel.storage_s3.object_exists', return_value=False), \
+                patch('admin_panel.storage_s3.download_book_photo',
+                      return_value=b'original'), \
+                patch('admin_panel.storage_s3.upload_book_thumb',
+                      return_value=THUMB) as upload:
+            out = self.call('--workers', '1')
+
+        self.assertEqual(upload.call_count, 2)
+        self.assertIn('создано: 2', out)
+
     def test_raises_when_cloud_disabled(self):
         with patch('admin_panel.storage_s3.is_enabled', return_value=False):
             with self.assertRaises(CommandError):
