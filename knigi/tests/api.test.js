@@ -105,6 +105,24 @@ test('api: карточка книги приводится к формату в
   assert.strictEqual(book.cover.pattern, 'sun');
 });
 
+test('api: mapBook пробрасывает превью thumbs и отбрасывает мусор', () => {
+  const { api } = loadApi();
+  const book = api.mapBook({
+    id: 9,
+    photos: ['/media/book_photos/9/01.jpg'],
+    thumbs: ['/media/book_photos/9/thumbs/01.webp', '', 42],
+  });
+
+  // Индексы thumbs совпадают с photos: мусор заменяется пустой строкой, не сдвигает
+  assert.strictEqual(
+    JSON.stringify(book.thumbs),
+    JSON.stringify(['/media/book_photos/9/thumbs/01.webp', '', '']),
+    'мусор в thumbs должен вычищаться без сдвига индексов'
+  );
+  const empty = api.mapBook({ id: 10 });
+  assert.strictEqual(JSON.stringify(empty.thumbs), '[]', 'без поля thumbs должен быть пустой список');
+});
+
 test('api: пустые значения не превращаются в null', () => {
   const { api } = loadApi();
   const book = api.mapBook({ id: 7, title: 'Книга', pages: '', year: '', old_price: null, price: '1200' });

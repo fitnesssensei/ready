@@ -12,6 +12,7 @@ const { makeElement, createSandbox } = require('./helpers/dom');
 
 const CLOUD = 'https://storage.yandexcloud.net/magaz-prod-2026/book_photos/id-729901/';
 const PHOTOS = [CLOUD + 'a.jpg', CLOUD + 'b.jpg', CLOUD + 'c.jpg'];
+const THUMBS = [CLOUD + 'thumbs/a.webp', CLOUD + 'thumbs/b.webp', CLOUD + 'thumbs/c.webp'];
 
 // Лот в формате адаптера assets/js/api.js (mapBook).
 function makeBook(overrides = {}) {
@@ -34,6 +35,7 @@ function makeBook(overrides = {}) {
     desc: 'Описание книги',
     photo: '',
     photos: [],
+    thumbs: [],
     rare: false,
     cover: { bg: '#3B2F55', fg: '#EDE4F7', accent: '#B79BD8', pattern: 'frame', mark: '2010' },
   }, overrides);
@@ -59,14 +61,28 @@ function createCatalogEnv(books, extraNodes = {}) {
 const catalogHtml = (env) => env.nodes['[data-catalog]'][0].innerHTML;
 const count = (html, needle) => html.split(needle).length - 1;
 
+// Кусок разметки одного слайда карусели (от его data-carousel-slide до следующего)
+function slidePart(html, index) {
+  const start = html.indexOf('data-carousel-slide="' + index + '"');
+  if (start === -1) return '';
+  const next = html.indexOf('data-carousel-slide="', start + 1);
+  return html.slice(start, next === -1 ? html.length : next);
+}
+
+const hasSrc = (part) => /(^|\s)src="/.test(part);
+const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 test('карусель в карточке: все фото, стрелки и точки по числу снимков', () => {
   const html = catalogHtml(createCatalogEnv([makeBook({ photos: PHOTOS })]));
 
   assert.strictEqual(count(html, 'data-carousel-slide'), 3, 'не все слайды в карусели');
   assert.strictEqual(count(html, 'class="book-photo"'), 3, 'не все снимки отрисованы');
-  PHOTOS.forEach((src) => {
-    assert.ok(html.includes('src="' + src + '"'), 'нет снимка ' + src);
-  });
+  // Ленивая карусель: сразу грузятся активный снимок и соседний, третий ждёт data-src
+  assert.ok(slidePart(html, 0).includes('src="' + PHOTOS[0] + '"'), 'нет первого снимка');
+  assert.ok(slidePart(html, 1).includes('src="' + PHOTOS[1] + '"'), 'нет соседнего снимка');
+  const third = slidePart(html, 2);
+  assert.ok(third.includes('data-src="' + PHOTOS[2] + '"'), 'у третьего слайда нет data-src');
+  assert.ok(!hasSrc(third), 'у неактивного слайда не должно быть src');
   assert.strictEqual(count(html, 'data-carousel-dot="'), 3, 'точек должно быть по числу фото');
   assert.ok(html.includes('data-carousel-prev'), 'нет стрелки «назад»');
   assert.ok(html.includes('data-carousel-next'), 'нет стрелки «вперёд»');
@@ -133,5 +149,227 @@ test('модальное окно книги: карусель всех фото
     content.includes('alt="Фото 2 из 3: «' + book.title + '»"'),
     'подпись снимка не по порядку',
   );
+});
+
+// Открывает окно книги с переданным лотом и возвращает разметку окна
+function modalHtml(book) {
+  const nodes = {
+    '[data-modal]': [makeElement({ query: { '.modal__close': makeElement() } })],
+    '[data-modal-content]': [makeElement()],
+  };
+  const env = createCatalogEnv([book], nodes);
+  const trigger = makeElement({ dataset: { openBook: book.id } });
+  trigger.closest = (sel) => (sel === '[data-open-book]' ? trigger : null);
+  env.click(trigger);
+  return nodes['[data-modal-content]'][0].innerHTML;
+}
+
+test('карточка с превью: сначала thumbs, оригинал лежит в data-full', () => {
+  const html = catalogHtml(createCatalogEnv([makeBook({ photos: PHOTOS, thumbs: THUMBS })]));
+
+  const first = slidePart(html, 0);
+  assert.ok(first.includes('src="' + THUMBS[0] + '"'), 'первый слайд не из превью');
+  assert.ok(first.includes('data-full="' + PHOTOS[0] + '"'), 'нет ссылки на оригинал');
+  assert.ok(slidePart(html, 1).includes('src="' + THUMBS[1] + '"'), 'соседний слайд не из превью');
+
+  const third = slidePart(html, 2);
+  assert.ok(third.includes('data-src="' + THUMBS[2] + '"'), 'третий слайд не ждёт в data-src');
+  assert.ok(third.includes('data-full="' + PHOTOS[2] + '"'), 'у третьего слайда нет оригинала');
+  assert.ok(!hasSrc(third), 'у неактивного слайда не должно быть src');
+  PHOTOS.forEach((src) => {
+    assert.ok(
+      !new RegExp('(^|\\s)src="' + escapeRegExp(src) + '"').test(html),
+      'оригинал не должен грузиться сразу: ' + src,
+    );
+  });
+});
+
+test('без превью (thumbs пусто) карточка берёт оригиналы', () => {
+  const html = catalogHtml(createCatalogEnv([makeBook({ photos: PHOTOS })]));
+
+  const first = slidePart(html, 0);
+  assert.ok(first.includes('src="' + PHOTOS[0] + '"'), 'первый слайд не из оригинала');
+  assert.ok(!first.includes('data-full='), 'data-full не нужен, если превью нет');
+});
+
+test('опасные схемы в thumbs отбрасываются — остаётся оригинал', () => {
+  const html = catalogHtml(createCatalogEnv([
+    makeBook({ photos: PHOTOS, thumbs: ['javascript:alert(1)', 'data:image/png;base64,AAAA', THUMBS[2]] }),
+  ]));
+
+  assert.ok(!html.includes('javascript:'), 'опасный src попал в разметку');
+  assert.ok(!html.includes('data:image'), 'data:-ссылка попала в разметку');
+  assert.ok(slidePart(html, 0).includes('src="' + PHOTOS[0] + '"'), 'без годного превью нужен оригинал');
+  assert.ok(slidePart(html, 2).includes('data-src="' + THUMBS[2] + '"'), 'годное превью потерялось');
+});
+
+test('окно книги показывает полные фото, а не превью', () => {
+  const html = modalHtml(makeBook({ photos: PHOTOS, thumbs: THUMBS }));
+
+  assert.ok(slidePart(html, 0).includes('src="' + PHOTOS[0] + '"'), 'в окне первое фото не оригинал');
+  assert.ok(slidePart(html, 1).includes('src="' + PHOTOS[1] + '"'), 'в окне соседнее фото не оригинал');
+  const third = slidePart(html, 2);
+  assert.ok(third.includes('data-src="' + PHOTOS[2] + '"'), 'в окне третий слайд не ждёт data-src');
+  assert.ok(!hasSrc(third), 'в окне у неактивного слайда не должно быть src');
+  assert.ok(!html.includes('thumbs/'), 'превью попало в окно книги');
+});
+
+// Мини-карусель: track со слайдами и картинками, как её видит shop.js после
+// отрисовки разметки. Возвращает элементы для кликов и проверок.
+function makeCarouselDom(srcs, eager = 2, dotIndex = 2) {
+  const imgs = srcs.map((src, index) => makeElement({
+    attrs: index < eager
+      ? { class: 'book-photo', src }
+      : { class: 'book-photo', 'data-src': src },
+  }));
+  const slides = imgs.map((img) => makeElement({ query: { 'img.book-photo': img } }));
+  const dots = srcs.map((src, i) => makeElement({ dataset: { carouselDot: String(i) } }));
+  const track = makeElement();
+  track.clientWidth = 300;
+  track.scrollLeft = 0;
+  track.getAttribute = (name) => (name === 'data-carousel-track' ? '' : null);
+  track.scrollTo = function (opts) { this.scrollLeft = opts.left; };
+  track.closest = (sel) => (sel === '[data-carousel]' ? carousel : null);
+  track.querySelectorAll = (sel) => (sel === '[data-carousel-slide]' ? slides : []);
+
+  const carousel = makeElement({
+    dataset: { carouselCount: String(srcs.length) },
+    query: { '[data-carousel-track]': track },
+  });
+  carousel.querySelectorAll = (sel) => (sel === '[data-carousel-dot]' ? dots : []);
+
+  const next = makeElement();
+  next.closest = (sel) => (sel === '[data-carousel-next]' ? next
+    : (sel === '[data-carousel]' ? carousel : null));
+
+  const dot = makeElement({ dataset: { carouselDot: String(dotIndex) } });
+  dot.closest = (sel) => (sel === '[data-carousel-dot]' ? dot
+    : (sel === '[data-carousel]' ? carousel : null));
+
+  const sandbox = createCatalogEnv([]);
+  return { sandbox, imgs, track, next, dot };
+}
+
+test('ленивая карусель: при листании стрелкой появляется src у соседа', () => {
+  // Как после отрисовки: активный снимок (0) и соседний (1) уже грузятся
+  const { sandbox, imgs, next } = makeCarouselDom(THUMBS, 2);
+
+  assert.strictEqual(imgs[1].getAttribute('src'), THUMBS[1], 'соседний слайд не грузится сразу');
+  assert.strictEqual(imgs[2].getAttribute('src'), null, 'до листания у третьего слайда есть src');
+
+  sandbox.click(next);
+
+  assert.strictEqual(imgs[2].getAttribute('src'), THUMBS[2], 'соседний слайд не загрузился');
+});
+
+test('ленивая карусель: точка открывает выбранный слайд и соседей', () => {
+  const { sandbox, imgs, dot } = makeCarouselDom(THUMBS, 0);
+
+  sandbox.click(dot);
+
+  assert.strictEqual(imgs[0].getAttribute('src'), null, 'дальний слайд не должен грузиться');
+  assert.strictEqual(imgs[1].getAttribute('src'), THUMBS[1], 'сосед слева не загрузился');
+  assert.strictEqual(imgs[2].getAttribute('src'), THUMBS[2], 'выбранный слайд не загрузился');
+});
+
+test('ошибка загрузки превью: подмена на полный оригинал', () => {
+  const env = createCatalogEnv([]);
+  const img = makeElement({
+    attrs: { class: 'book-photo', src: THUMBS[0], 'data-full': PHOTOS[0] },
+    classes: ['book-photo'],
+  });
+
+  env.error(img);
+  assert.strictEqual(img.getAttribute('src'), PHOTOS[0], 'оригинал не подставился');
+  assert.strictEqual(img.getAttribute('data-full-failed'), '1', 'нет метки об уже выполненной подмене');
+
+  // Повторная ошибка уже оригинала ничего не ломает
+  env.error(img);
+  assert.strictEqual(img.getAttribute('src'), PHOTOS[0], 'повторная ошибка сломала src');
+});
+
+test('scroll и error слушаются в фазе перехвата: иначе в браузере не сработают', () => {
+  const env = createCatalogEnv([]);
+
+  assert.deepStrictEqual(env.captures('scroll'), [true], 'scroll слушается без capture');
+  assert.deepStrictEqual(env.captures('error'), [true], 'error слушается без capture');
+});
+
+test('ленивая карусель: при скролле ленты грузятся активный слайд и соседи', () => {
+  const FOUR = THUMBS.concat([CLOUD + 'thumbs/d.webp']);
+  const { sandbox, imgs, track } = makeCarouselDom(FOUR, 2);
+
+  track.scrollLeft = 600;   // свайп на третий снимок (index 2)
+  sandbox.scroll(track);
+
+  assert.strictEqual(imgs[0].getAttribute('src'), FOUR[0], 'первый слайд потерялся');
+  assert.strictEqual(imgs[2].getAttribute('src'), FOUR[2], 'активный слайд не загрузился');
+  assert.strictEqual(imgs[3].getAttribute('src'), FOUR[3], 'сосед справа не загрузился');
+});
+
+test('у ленивого слайда alt пустой, подпись возвращается при подгрузке', () => {
+  const html = catalogHtml(createCatalogEnv([makeBook({ photos: PHOTOS })]));
+  const third = slidePart(html, 2);
+
+  assert.ok(third.includes('alt=""'), 'у ленивого слайда должен быть пустой alt');
+  assert.ok(third.includes('data-alt="Фото 3 из 3'), 'подпись не сохранена в data-alt');
+
+  const { sandbox, imgs, track } = makeCarouselDom(THUMBS, 2);
+  imgs[2].setAttribute('data-alt', 'Фото 3 из 3: «Книга»');
+  track.scrollLeft = 600;
+  sandbox.scroll(track);
+  assert.strictEqual(imgs[2].getAttribute('alt'), 'Фото 3 из 3: «Книга»', 'alt не вернулся при подгрузке');
+});
+
+test('бракованный снимок в photos пропускается вместе со своим превью', () => {
+  const html = catalogHtml(createCatalogEnv([
+    makeBook({ photos: ['javascript:alert(1)', PHOTOS[1]], thumbs: [THUMBS[0], THUMBS[1]] }),
+  ]));
+
+  assert.ok(!html.includes('javascript:'), 'опасный src попал в разметку');
+  assert.ok(!html.includes(THUMBS[0]), 'превью выброшенного снимка показано под чужим фото');
+  const first = slidePart(html, 0);
+  assert.ok(first.includes('src="' + THUMBS[1] + '"'), 'превью годного снимка потерялось');
+  assert.ok(first.includes('data-full="' + PHOTOS[1] + '"'), 'оригинал годного снимка потерялся');
+});
+
+test('короткий список thumbs: хвост карусели берёт оригиналы', () => {
+  const html = catalogHtml(createCatalogEnv([
+    makeBook({ photos: PHOTOS, thumbs: [THUMBS[0]] }),
+  ]));
+
+  assert.ok(slidePart(html, 0).includes('src="' + THUMBS[0] + '"'), 'первое превью потерялось');
+  assert.ok(slidePart(html, 1).includes('src="' + PHOTOS[1] + '"'), 'второй слайд не из оригинала');
+  assert.ok(slidePart(html, 2).includes('data-src="' + PHOTOS[2] + '"'), 'третий слайд потерялся');
+});
+
+test('ошибка картинки без оригинала или не фото — ничего не меняется', () => {
+  const env = createCatalogEnv([]);
+  const noFull = makeElement({ attrs: { class: 'book-photo', src: THUMBS[0] }, classes: ['book-photo'] });
+  env.error(noFull);
+  assert.strictEqual(noFull.getAttribute('src'), THUMBS[0], 'src изменился без data-full');
+
+  const logo = makeElement({ attrs: { class: 'logo', src: 'a.png', 'data-full': 'b.png' }, classes: ['logo'] });
+  env.error(logo);
+  assert.strictEqual(logo.getAttribute('src'), 'a.png', 'чужая картинка переписана');
+
+  // Класс с похожим именем не считается фото книги
+  const similar = makeElement({
+    attrs: { class: 'book-photo-wrap', src: 'a.png', 'data-full': 'b.png' },
+    classes: ['book-photo-wrap'],
+  });
+  env.error(similar);
+  assert.strictEqual(similar.getAttribute('src'), 'a.png', 'похожий класс переписан');
+});
+
+test('ошибка фото без classList: класс читается из атрибута', () => {
+  const env = createCatalogEnv([]);
+  const img = makeElement({
+    attrs: { class: 'book-photo book-photo--big', src: THUMBS[0], 'data-full': PHOTOS[0] },
+  });
+  delete img.classList;
+
+  env.error(img);
+  assert.strictEqual(img.getAttribute('src'), PHOTOS[0], 'фолбэк по атрибуту class не сработал');
 });
 
