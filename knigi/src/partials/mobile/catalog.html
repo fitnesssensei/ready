@@ -1,4 +1,8 @@
-  <section class="catalog shell" id="catalog">
+  <!-- Раздел каталога получил h2: названия карточек — h3, и без h2
+       уровень заголовка пропускался (h1 → h3). Заголовок только для
+       скринридеров, вид сетки не меняется -->
+  <section class="catalog shell" id="catalog" aria-labelledby="catalog-title">
+    <h2 class="sr-only" id="catalog-title">Каталог книг</h2>
     <div class="toolbar">
       <p class="toolbar__count" data-count role="status" aria-live="polite">Загрузка каталога…</p>
       <button class="filter-btn" type="button" data-open-panel="filter" data-filter-button>

@@ -566,6 +566,53 @@ test('витрина: плашка про куки одна на страниц�
   assert.ok(html.includes('Куки и память браузера'), 'нет заголовка плашки');
 });
 
+test('витрина: заголовки по порядку — h1 первым, каталог с h2, карточки h3', () => {
+  // Правило заголовков: основной контент начинается с h1, подразделы — h2,
+  // вложенные — h3. Раньше hero начинался с абзаца eyebrow, а каталог был
+  // без h2 и карточки-заголовки h3 висели без родителя.
+  const html = pageHtml('index.html');
+  const main = html.slice(html.indexOf('<main>'), html.indexOf('</main>'));
+
+  // В самом начале main — h1, а не абзац
+  assert.match(
+    main,
+    /^<main>\s*<section class="hero shell">\s*(?:<!--[\s\S]*?-->\s*)*<h1\b/,
+    'основной контент должен начинаться с h1'
+  );
+
+  // h1 стоит в разметке раньше eyebrow, а визуально eyebrow возвращает order
+  const hero = main.slice(0, main.indexOf('</section>'));
+  assert.ok(hero.indexOf('<h1') < hero.indexOf('class="eyebrow"'), 'eyebrow оказался перед h1');
+
+  // У каталога есть h2 (только для скринридеров) и связь секции с ним;
+  // атрибуты проверяем по отдельности — их порядок в теге не важен
+  const catalogTag = (main.match(/<section[^>]*class="catalog[^>]*>/) || [''])[0];
+  assert.ok(catalogTag, 'не найдена секция каталога');
+  assert.ok(catalogTag.includes('id="catalog"'), 'у секции каталога нет id="catalog"');
+  assert.ok(
+    catalogTag.includes('aria-labelledby="catalog-title"'),
+    'секция каталога не связана с заголовком aria-labelledby'
+  );
+  const catalog = main.slice(main.indexOf(catalogTag));
+  assert.match(
+    catalog,
+    /<h2 class="sr-only" id="catalog-title">Каталог книг<\/h2>\s*<div class="toolbar">/,
+    'у раздела каталога нет h2 перед тулбаром'
+  );
+
+  // Карточки каталога по-прежнему h3 — под h2 каталога
+  const shop = fs.readFileSync(path.join(ROOT, 'assets/js/shop.js'), 'utf8');
+  assert.match(shop, /<h3 class="book-card__title">/, 'названия карточек должны быть h3');
+
+  // Стили: невидимый заголовок и визуальный порядок eyebrow над h1
+  const base = fs.readFileSync(path.join(ROOT, 'assets/css/base.css'), 'utf8');
+  assert.match(base, /\.sr-only\s*\{[^}]*clip-path:\s*inset\(50%\)/, 'в base.css нет класса .sr-only');
+  const css = fs.readFileSync(path.join(ROOT, 'assets/css/mobile.css'), 'utf8');
+  // order работает только в сетке/флексе: hero обязан оставаться grid
+  assert.match(css, /\.hero\s*\{[^}]*display:\s*grid/, 'hero перестал быть сеткой — order не сработает');
+  assert.match(css, /\.hero \.eyebrow\s*\{\s*order:\s*-1/, 'eyebrow не поднят над h1 в сетке hero');
+});
+
 test('витрина: модальное окно связано с заголовком, крестик подписан честно', () => {
   // Окно одно на карточку книги и на плашку про куки: заголовок приходит
   // из JS (id="modal-title"), поэтому в разметке проверяем связь и подпись

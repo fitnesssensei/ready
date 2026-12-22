@@ -53,6 +53,9 @@ section[id], footer[id] { scroll-margin-top: 132px; }
 
 .hero { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding-block: 26px 24px; }
 .hero .h1 { font-size: 1.95rem; }
+/* В DOM h1 идёт первым (правило заголовков), а надпись над ним
+   возвращаем наверх визуально через порядок элементов сетки */
+.hero .eyebrow { order: -1; }
 .hero__text { color: var(--ink-soft); font-size: 14px; }
 
 /* ---------- Разделы (чипы) ---------- */

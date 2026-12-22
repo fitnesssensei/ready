@@ -73,6 +73,23 @@ h1, h2, h3 { font-family: var(--font-serif); font-weight: 500; line-height: 1.12
 .small { font-size: 12.5px; line-height: 1.55; }
 .muted { color: var(--muted); }
 
+/* Заголовок для скринридеров: остаётся в дереве доступности,
+   но не занимает места и не меняет вид (h2 каталога, у которого
+   нет видимого заголовка в макете). */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  /* Канонический рецепт: clip устарел, clip-path держит скрытие и без него */
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
 /* ---------- Логотип ---------- */
 
 .logo { display: inline-flex; flex-direction: column; line-height: 1; }

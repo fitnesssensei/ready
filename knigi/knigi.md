@@ -1426,3 +1426,26 @@ admin_panel.tests_deploy_config admin_panel.tests_deploy_nginx` — 87 тест�
 выкатывалось. При выкате — см. §27 (VCL с веткой `/fonts/`, `restart gunicorn`,
 `ban` для `/`, `/index.html`, `/api/`).
 
+
+## 29. Журнал работ: порядок заголовков h1 → h2 → h3 (22 декабря 2026)
+
+Привели разметку витрины и админки к правилу заголовков.
+
+- `src/partials/mobile/hero.html`: `h1` идёт первым в `<main>`, `p.eyebrow` — после
+  него; визуальный порядок прежний за счёт `.hero .eyebrow { order: -1 }`
+  в `assets/css/mobile.css`.
+- `src/partials/mobile/catalog.html`: у секции `#catalog` появился `h2.sr-only`
+  «Каталог книг» и связь `aria-labelledby="catalog-title"`; названия карточек
+  остались `h3` (раньше шёл скачок h1 → h3). Класс `.sr-only` добавлен
+  в `assets/css/base.css`.
+- `../admin_panel/templates/admin_panel/base.html`: один `<main>`, `h1` — его
+  первое содержимое (внутри `<header>`); блок `.main-content` стал `div`,
+  чтобы не было вложенного `main`. Вид страницы не меняется.
+- Тесты: `tests/pages.test.js` — «витрина: заголовки по порядку — h1 первым,
+  каталог с h2, карточки h3»; `admin_panel/tests_template_headings.py` —
+  h1 первым в main и единственный main.
+
+Проверка: `cd knigi && node scripts/build-site.js` — `dist/index.html` 163 КБ;
+`node --test` — 164 теста, все зелёные; `venv/bin/python manage.py test --noinput`
+— 390 тестов, OK.
+

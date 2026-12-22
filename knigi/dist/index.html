@@ -139,6 +139,23 @@ h1, h2, h3 { font-family: var(--font-serif); font-weight: 500; line-height: 1.12
 .small { font-size: 12.5px; line-height: 1.55; }
 .muted { color: var(--muted); }
 
+/* Заголовок для скринридеров: остаётся в дереве доступности,
+   но не занимает места и не меняет вид (h2 каталога, у которого
+   нет видимого заголовка в макете). */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  /* Канонический рецепт: clip устарел, clip-path держит скрытие и без него */
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
 /* ---------- Логотип ---------- */
 
 .logo { display: inline-flex; flex-direction: column; line-height: 1; }
@@ -950,6 +967,9 @@ section[id], footer[id] { scroll-margin-top: 132px; }
 
 .hero { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding-block: 26px 24px; }
 .hero .h1 { font-size: 1.95rem; }
+/* В DOM h1 идёт первым (правило заголовков), а надпись над ним
+   возвращаем наверх визуально через порядок элементов сетки */
+.hero .eyebrow { order: -1; }
 .hero__text { color: var(--ink-soft); font-size: 14px; }
 
 /* ---------- Разделы (чипы) ---------- */
@@ -1464,12 +1484,18 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
 
 <main>
   <section class="hero shell">
-    <p class="eyebrow">С 2012 года в Дагомысе</p>
+    <!-- h1 идёт первым в основном содержимом (правило заголовков):
+         визуально надпись «eyebrow» остаётся над ним за счёт order в mobile.css -->
     <h1 class="h1">Книги, которые уже прожили одну жизнь</h1>
+    <p class="eyebrow">С 2012 года в Дагомысе</p>
     <p class="hero__text">Прижизненные издания, переплёты эпохи, экслибрисы прежних владельцев. Каждый экземпляр проверяем вручную.</p>
   </section>
 
-  <section class="catalog shell" id="catalog">
+  <!-- Раздел каталога получил h2: названия карточек — h3, и без h2
+       уровень заголовка пропускался (h1 → h3). Заголовок только для
+       скринридеров, вид сетки не меняется -->
+  <section class="catalog shell" id="catalog" aria-labelledby="catalog-title">
+    <h2 class="sr-only" id="catalog-title">Каталог книг</h2>
     <div class="toolbar">
       <p class="toolbar__count" data-count role="status" aria-live="polite">Загрузка каталога…</p>
       <button class="filter-btn" type="button" data-open-panel="filter" data-filter-button>

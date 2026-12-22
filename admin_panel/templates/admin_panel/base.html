@@ -105,26 +105,33 @@
     </style>
 </head>
 <body>
-    <header class="header">
-        <h1>Админка интернет-магазина</h1>
-    </header>
-    
-    <div class="container">
-        <aside class="sidebar">
-            <nav>
-                <ul>
-                    <li><a href="{% url 'admin_panel:dashboard' %}" class="{% if request.resolver_match.url_name == 'dashboard' %}active{% endif %}">Главная</a></li>
-                    <li><a href="{% url 'admin_panel:products' %}" class="{% if request.resolver_match.url_name == 'products' %}active{% endif %}">Товары</a></li>
-                    <li><a href="{% url 'admin_panel:orders' %}" class="{% if request.resolver_match.url_name == 'orders' %}active{% endif %}">Заказы</a></li>
-                    <li><a href="{% url 'admin_panel:customers' %}" class="{% if request.resolver_match.url_name == 'customers' %}active{% endif %}">Клиенты</a></li>
-                </ul>
-            </nav>
-        </aside>
+    <!-- Один main на страницу: h1 — первое содержимое основного блока,
+         до него заголовков нет. Вид не меняется: .container и .main-content
+         оформлены классами, а не тегами.
+         Осознанный компромисс: header внутри main по спецификации не даёт
+         landmark banner (работает как шапка основного содержимого). -->
+    <main>
+        <header class="header">
+            <h1>Админка интернет-магазина</h1>
+        </header>
         
-        <main class="main-content">
-            {% block content %}
-            {% endblock %}
-        </main>
-    </div>
+        <div class="container">
+            <aside class="sidebar">
+                <nav>
+                    <ul>
+                        <li><a href="{% url 'admin_panel:dashboard' %}" class="{% if request.resolver_match.url_name == 'dashboard' %}active{% endif %}">Главная</a></li>
+                        <li><a href="{% url 'admin_panel:products' %}" class="{% if request.resolver_match.url_name == 'products' %}active{% endif %}">Товары</a></li>
+                        <li><a href="{% url 'admin_panel:orders' %}" class="{% if request.resolver_match.url_name == 'orders' %}active{% endif %}">Заказы</a></li>
+                        <li><a href="{% url 'admin_panel:customers' %}" class="{% if request.resolver_match.url_name == 'customers' %}active{% endif %}">Клиенты</a></li>
+                    </ul>
+                </nav>
+            </aside>
+            
+            <div class="main-content">
+                {% block content %}
+                {% endblock %}
+            </div>
+        </div>
+    </main>
 </body>
 </html>
