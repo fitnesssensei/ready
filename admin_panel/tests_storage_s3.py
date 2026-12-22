@@ -12,6 +12,8 @@
 - что удаление по ссылке трогает только наш бакет (локальные пути и чужие URL — нет).
 """
 
+import io
+import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -27,12 +29,22 @@ from admin_panel.storage_s3 import (
     build_public_url,
     delete_book_photo,
     delete_book_photos,
+    download_book_photo,
     is_enabled,
+    make_thumb,
+    object_exists,
     object_key_from_photo_url,
     resolve_photo_url,
+    thumb_key_for,
     upload_book_photo,
+    upload_book_thumb,
 )
 from admin_panel.widgets import MultipleImageWidget
+
+try:  # Pillow — необязателен для тестов, которые его не трогают
+    from PIL import Image
+except ImportError:  # pragma: no cover
+    Image = None
 
 # Настройки «как в бою»: бакет gory-knig, ключи заданы.
 S3_SETTINGS = dict(
@@ -559,3 +571,173 @@ class DeleteBookPhotosTests(SimpleTestCase):
         with self.assertRaises(PhotoStorageError):
             delete_book_photos([self.URL_A])
         get_client.assert_not_called()
+
+
+class ThumbKeyTests(SimpleTestCase):
+    """Ключ превью: подпапка thumbs рядом с оригиналом, расширение .webp."""
+
+    def test_cloud_key_gets_thumbs_subfolder(self):
+        self.assertEqual(
+            thumb_key_for('book_photos/6427/01.jpg'),
+            'book_photos/6427/thumbs/01.webp',
+        )
+
+    def test_top_level_local_key_gets_thumbs_subfolder(self):
+        self.assertEqual(
+            thumb_key_for('book_photos/abc.jpg'),
+            'book_photos/thumbs/abc.webp',
+        )
+
+    def test_extension_is_replaced_even_for_png(self):
+        self.assertEqual(
+            thumb_key_for('book_photos/id-7/02.PNG'),
+            'book_photos/id-7/thumbs/02.webp',
+        )
+
+    def test_foreign_or_empty_key_returns_none(self):
+        for key in ('', None, 'other/01.jpg', 'book_photos/', 'book_photos/x/'):
+            self.assertIsNone(thumb_key_for(key), key)
+
+
+def make_image(width, height, mode='RGB'):
+    """Картинка в памяти: RGB — JPEG (как фото с телефона), иначе PNG."""
+    buffer = io.BytesIO()
+    color = (120, 90, 160) if mode == 'RGB' else (120, 90, 160, 128)
+    Image.new(mode, (width, height), color).save(
+        buffer, format='JPEG' if mode == 'RGB' else 'PNG'
+    )
+    return buffer.getvalue()
+
+
+@unittest.skipUnless(Image is not None, 'нужен Pillow')
+class MakeThumbTests(SimpleTestCase):
+    """Превью: WebP шириной не больше 480, без апскейла, альфа сводится на белый."""
+
+    def _open(self, data):
+        return Image.open(io.BytesIO(data))
+
+    def test_wide_image_is_scaled_to_480(self):
+        image = self._open(make_thumb(make_image(1600, 1200)))
+        self.assertEqual(image.format, 'WEBP')
+        self.assertEqual(image.size, (480, 360))
+
+    def test_narrow_image_is_not_upscaled(self):
+        image = self._open(make_thumb(make_image(300, 400)))
+        self.assertEqual(image.size, (300, 400))
+
+    def test_alpha_png_becomes_rgb_webp(self):
+        image = self._open(make_thumb(make_image(900, 900, mode='RGBA'), width=480))
+        self.assertEqual(image.mode, 'RGB')
+        self.assertEqual(image.size, (480, 480))
+
+    def test_invalid_image_raises_storage_error(self):
+        with self.assertRaises(PhotoStorageError):
+            make_thumb(b'not an image')
+
+
+class UploadBookThumbTests(SimpleTestCase):
+    """Превью кладётся рядом с оригиналом: WebP, тот же Cache-Control."""
+
+    URL = 'https://storage.yandexcloud.net/gory-knig/book_photos/AB-12/abc.jpg'
+
+    @override_settings(**S3_SETTINGS)
+    @patch('admin_panel.storage_s3.make_thumb', return_value=b'webp-bytes')
+    @patch('admin_panel.storage_s3._get_client')
+    def test_thumb_is_put_next_to_original(self, get_client, make_thumb):
+        client = MagicMock()
+        get_client.return_value = client
+
+        url = upload_book_thumb(self.URL, b'original-bytes')
+
+        kwargs = client.put_object.call_args.kwargs
+        self.assertEqual(kwargs['Bucket'], 'gory-knig')
+        self.assertEqual(kwargs['Key'], 'book_photos/AB-12/thumbs/abc.webp')
+        self.assertEqual(kwargs['Body'], b'webp-bytes')
+        self.assertEqual(kwargs['ContentType'], 'image/webp')
+        self.assertEqual(kwargs['CacheControl'], CACHE_CONTROL)
+        self.assertEqual(make_thumb.call_args.args[0], b'original-bytes')
+        self.assertEqual(
+            url, 'https://storage.yandexcloud.net/gory-knig/book_photos/AB-12/thumbs/abc.webp'
+        )
+
+    @override_settings(**S3_SETTINGS)
+    @patch('admin_panel.storage_s3._get_client')
+    def test_foreign_url_is_rejected_before_network(self, get_client):
+        with self.assertRaises(PhotoStorageError):
+            upload_book_thumb('https://example.com/book_photos/a.jpg', b'x')
+        get_client.assert_not_called()
+
+    @override_settings(**{**S3_SETTINGS, 'PHOTO_S3_ENABLED': False})
+    @patch('admin_panel.storage_s3._get_client')
+    def test_disabled_raises(self, get_client):
+        with self.assertRaises(PhotoStorageError):
+            upload_book_thumb(self.URL, b'x')
+        get_client.assert_not_called()
+
+    @override_settings(**S3_SETTINGS)
+    @patch('admin_panel.storage_s3.make_thumb', return_value=b'webp-bytes')
+    @patch('admin_panel.storage_s3._get_client')
+    def test_put_error_is_wrapped(self, get_client, make_thumb):
+        client = MagicMock()
+        client.put_object.side_effect = ClientError(
+            {'Error': {'Code': 'AccessDenied', 'Message': 'x'}}, 'PutObject'
+        )
+        get_client.return_value = client
+        with self.assertRaises(PhotoStorageError):
+            upload_book_thumb(self.URL, b'x')
+
+
+class ObjectExistsTests(SimpleTestCase):
+    """Проверка «превью уже есть»: 404 — это False, остальное — ошибка."""
+
+    @override_settings(**S3_SETTINGS)
+    @patch('admin_panel.storage_s3._get_client')
+    def test_existing_object_returns_true(self, get_client):
+        get_client.return_value = MagicMock()
+        self.assertTrue(object_exists('book_photos/AB-12/thumbs/abc.webp'))
+
+    @override_settings(**S3_SETTINGS)
+    @patch('admin_panel.storage_s3._get_client')
+    def test_missing_object_returns_false(self, get_client):
+        client = MagicMock()
+        client.head_object.side_effect = ClientError(
+            {'Error': {'Code': '404', 'Message': 'Not Found'}}, 'HeadObject'
+        )
+        get_client.return_value = client
+        self.assertFalse(object_exists('book_photos/AB-12/thumbs/abc.webp'))
+
+    @override_settings(**S3_SETTINGS)
+    @patch('admin_panel.storage_s3._get_client')
+    def test_other_error_is_wrapped(self, get_client):
+        client = MagicMock()
+        client.head_object.side_effect = ClientError(
+            {'Error': {'Code': 'AccessDenied', 'Message': 'x'}}, 'HeadObject'
+        )
+        get_client.return_value = client
+        with self.assertRaises(PhotoStorageError):
+            object_exists('book_photos/AB-12/thumbs/abc.webp')
+
+
+class DownloadBookPhotoTests(SimpleTestCase):
+    """Скачивание оригинала из бакета — для команды превью."""
+
+    @override_settings(**S3_SETTINGS)
+    @patch('admin_panel.storage_s3._get_client')
+    def test_returns_object_bytes(self, get_client):
+        client = MagicMock()
+        client.get_object.return_value = {'Body': io.BytesIO(JPEG_BYTES)}
+        get_client.return_value = client
+
+        self.assertEqual(download_book_photo('book_photos/AB-12/abc.jpg'), JPEG_BYTES)
+        self.assertEqual(client.get_object.call_args.kwargs['Key'], 'book_photos/AB-12/abc.jpg')
+
+    @override_settings(**S3_SETTINGS)
+    @patch('admin_panel.storage_s3._get_client')
+    def test_error_is_wrapped(self, get_client):
+        client = MagicMock()
+        client.get_object.side_effect = ClientError(
+            {'Error': {'Code': 'NoSuchKey', 'Message': 'x'}}, 'GetObject'
+        )
+        get_client.return_value = client
+        with self.assertRaises(PhotoStorageError):
+            download_book_photo('book_photos/AB-12/abc.jpg')

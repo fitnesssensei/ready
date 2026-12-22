@@ -16,6 +16,7 @@
   код (BookAdmin), а не этот модуль.
 """
 
+import io
 import logging
 import mimetypes
 import re
@@ -39,6 +40,13 @@ CACHE_CONTROL = 'public, max-age=31536000, immutable'
 
 # Все фото книг лежат под этим префиксом; чужие ключи бакета не удаляем.
 PHOTO_KEY_PREFIX = 'book_photos/'
+
+# Превью фото (шаг 2 плана веса витрины): WebP шириной до 480px лежит
+# в подпапке `thumbs` рядом с оригиналом. Витрина берёт его из поля `thumbs`
+# API; если превью ещё не собрано — грузит оригинал (запасной путь).
+THUMB_DIR = 'thumbs'
+THUMB_WIDTH = 480
+THUMB_QUALITY = 75
 
 
 class PhotoStorageError(Exception):
@@ -233,6 +241,134 @@ def upload_book_photo(uploaded_file, book, key=None):
 
     url = build_public_url(key)
     logger.debug('Фото загружено в Object Storage: %s', url)
+    return url
+
+
+def thumb_key_for(key):
+    """Ключ превью WebP для ключа оригинала.
+
+    Правило: превью лежит в подпапке `thumbs` папки оригинала, имя-основа
+    прежнее, расширение всегда `.webp`:
+    `book_photos/6427/01.jpg` → `book_photos/6427/thumbs/01.webp`,
+    `book_photos/x.jpg` → `book_photos/thumbs/x.webp`.
+    Для ключей вне `book_photos/` (наш префикс) возвращает None.
+    """
+    if not isinstance(key, str) or not key.startswith(PHOTO_KEY_PREFIX):
+        return None
+    folder, _, name = key.rpartition('/')
+    if not name:
+        return None
+    stem = name.rsplit('.', 1)[0] if '.' in name else name
+    if not stem:
+        return None
+    return f'{folder}/{THUMB_DIR}/{stem}.webp'
+
+
+def make_thumb(data, width=THUMB_WIDTH, quality=THUMB_QUALITY):
+    """Превью WebP из байтов оригинала: ширина не больше `width`, без апскейла.
+
+    EXIF-поворот применяется (иначе фото с телефона лягут на бок), прозрачность
+    (PNG/WebP) сводится на белый фон — на витрине карточка непрозрачная.
+    Ошибки Pillow превращаются в `PhotoStorageError`: вызывающий код решает,
+    предупредить администратора или пропустить фото (команда).
+    """
+    try:
+        from PIL import Image, ImageOps
+    except ImportError as exc:  # pragma: no cover - Pillow есть в requirements
+        raise PhotoStorageError('Не установлен Pillow: pip install Pillow') from exc
+
+    try:
+        image = Image.open(io.BytesIO(data))
+        image = ImageOps.exif_transpose(image)
+        if image.mode in ('RGBA', 'LA', 'P'):
+            rgba = image.convert('RGBA')
+            background = Image.new('RGB', rgba.size, (255, 255, 255))
+            background.paste(rgba, mask=rgba.split()[-1])
+            image = background
+        elif image.mode != 'RGB':
+            image = image.convert('RGB')
+        # Апскейл не делаем: маленькое фото не должно расти и размываться.
+        if image.width > width:
+            height = max(1, round(image.height * width / image.width))
+            image = image.resize((width, height), Image.LANCZOS)
+        out = io.BytesIO()
+        image.save(out, format='WEBP', quality=quality, method=4)
+        return out.getvalue()
+    except Exception as exc:
+        raise PhotoStorageError(f'Не удалось сделать превью: {exc}') from exc
+
+
+# Коды S3 «объекта нет»: так выглядит отсутствующее превью в head_object.
+_NOT_FOUND_CODES = {'404', 'NoSuchKey', 'NotFound'}
+
+
+def object_exists(key):
+    """Есть ли объект в бакете (`head_object`). 404 — это False, остальное — ошибка.
+
+    Нужна команде превью: по наличию `…/thumbs/NN.webp` она пропускает уже
+    собранные превью и остаётся идемпотентной при повторном запуске.
+    """
+    try:
+        _get_client().head_object(Bucket=settings.YC_S3_BUCKET, Key=key)
+    except ClientError as exc:
+        code = str((exc.response or {}).get('Error', {}).get('Code', ''))
+        if code in _NOT_FOUND_CODES:
+            return False
+        logger.exception('Не удалось проверить объект в Object Storage: %s', key)
+        raise PhotoStorageError(f'Ошибка проверки объекта в облаке: {exc}') from exc
+    except BotoCoreError as exc:
+        logger.exception('Не удалось проверить объект в Object Storage: %s', key)
+        raise PhotoStorageError(f'Ошибка проверки объекта в облаке: {exc}') from exc
+    return True
+
+
+def download_book_photo(key):
+    """Байты оригинала из бакета (`get_object`) — для команды сборки превью."""
+    if not is_enabled():
+        raise PhotoStorageError(
+            'Загрузка в Object Storage выключена: проверьте PHOTO_S3_ENABLED и ключи в .env'
+        )
+    try:
+        response = _get_client().get_object(Bucket=settings.YC_S3_BUCKET, Key=key)
+        return response['Body'].read()
+    except (ClientError, BotoCoreError) as exc:
+        logger.exception('Не удалось скачать фото из Object Storage: %s', key)
+        raise PhotoStorageError(f'Ошибка скачивания фото из облака: {exc}') from exc
+
+
+def upload_book_thumb(photo_url, data, width=THUMB_WIDTH, quality=THUMB_QUALITY):
+    """Делает превью WebP из оригинала и кладёт его рядом с оригиналом в бакете.
+
+    `photo_url` — публичная ссылка на уже залитый оригинал: ключ превью
+    выводится из неё (`thumb_key_for`), поэтому БД и лишние поля не нужны.
+    Возвращает публичную ссылку на превью. Ошибки — `PhotoStorageError`.
+    """
+    key = object_key_from_photo_url(photo_url)
+    if key is None:
+        raise PhotoStorageError(f'Ссылка не ведёт в наш бакет: {photo_url!r}')
+    if not is_enabled():
+        raise PhotoStorageError(
+            'Загрузка в Object Storage выключена: проверьте PHOTO_S3_ENABLED и ключи в .env'
+        )
+    thumb_key = thumb_key_for(key)
+    if not thumb_key:
+        raise PhotoStorageError(f'Из ключа {key!r} не получается ключ превью')
+
+    body = make_thumb(data, width=width, quality=quality)
+    try:
+        _get_client().put_object(
+            Bucket=settings.YC_S3_BUCKET,
+            Key=thumb_key,
+            Body=body,
+            ContentType='image/webp',
+            CacheControl=CACHE_CONTROL,
+        )
+    except (ClientError, BotoCoreError) as exc:
+        logger.exception('Не удалось загрузить превью в Object Storage: %s', thumb_key)
+        raise PhotoStorageError(f'Ошибка загрузки превью в облако: {exc}') from exc
+
+    url = build_public_url(thumb_key)
+    logger.debug('Превью загружено в Object Storage: %s', url)
     return url
 
 

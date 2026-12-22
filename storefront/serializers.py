@@ -13,9 +13,12 @@
     cover  — цвета типографической обложки (детерминированно от id книги);
     rare   — «редкость» для фильтра «Только редкости».
 
-И одно расширение для карусели фотографий:
+И расширения для карусели фотографий:
 
-    photos — список всех фото книги (`photo_url` = первое, для совместимости).
+    photos — список всех фото книги (`photo_url` = первое, для совместимости);
+    thumbs — превью WebP 480px выровнены по индексу с photos ('' — превью нет,
+             фронт тогда берёт оригинал). Строит их команда build_photo_thumbs
+             рядом с оригиналом: `…/book_photos/<книга>/thumbs/<имя>.webp`.
 
 И ISBN для карточки товара (раньше на его месте был выдуманный «инвентарный
 номер» ГК-…):
@@ -31,7 +34,7 @@ import hashlib
 
 from django.conf import settings
 
-from admin_panel import constants
+from admin_panel import constants, storage_s3
 from admin_panel.models import clean_book_title
 
 # Палитры обложек взяты из демо-данных knigi (data.js), чтобы вёрстка
@@ -111,6 +114,41 @@ def _photo_urls(book):
     return [url for url in (_photo_url(photo) for photo in photos) if url]
 
 
+def _thumb_for_photo(url):
+    """Ссылка на превью фото (WebP 480px) или '' — если превью не строили.
+
+    Соглашение то же, что у `storage_s3.thumb_key_for`: превью лежит в подпапке
+    `thumbs` рядом с оригиналом. Чужие домены и пути вне `book_photos/` превью
+    не имеют — для них пустая строка, фронт показывает оригинал.
+    """
+    if not url:
+        return ''
+    if url.startswith(('http://', 'https://')):
+        key = storage_s3.object_key_from_photo_url(url)
+        if key is None:
+            return ''
+        try:
+            return storage_s3.build_public_url(storage_s3.thumb_key_for(key))
+        except storage_s3.PhotoStorageError:
+            return ''
+    # Локальный путь: `book_photos/x.jpg` → тот же media-префикс + thumbs/.
+    base = str(getattr(settings, 'MEDIA_BASE_URL', '') or '').rstrip('/')
+    path = url[len(base):] if base and url.startswith(base) else url
+    path = path.lstrip('/')
+    if not path.startswith(storage_s3.PHOTO_KEY_PREFIX):
+        return ''
+    return _photo_url(storage_s3.thumb_key_for(path))
+
+
+def _photo_thumbs(book):
+    """Превью для карусели: тот же порядок и фильтр, что у `_photo_urls`."""
+    photos = book.photos or []
+    if not isinstance(photos, list):
+        return []
+    urls = (_photo_url(photo) for photo in photos)
+    return [_thumb_for_photo(url) for url in urls if url]
+
+
 def _first_photo(book):
     """Первое фото: обложка карточки и запасной путь к карусели."""
     urls = _photo_urls(book)
@@ -153,6 +191,7 @@ def book_to_dict(book, detailed=False):
         'desc': (book.description or '').strip()[:400],
         'photo_url': _first_photo(book),
         'photos': _photo_urls(book),
+        'thumbs': _photo_thumbs(book),
         'stock': book.stock,
         'rare': is_rare(book),
         'cover': cover_for(book),

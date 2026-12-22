@@ -796,3 +796,56 @@ class ShowcasePageTests(TestCase):
         ):
             self.assertIsNone(FONT_NAME_RE.match(bad), bad)
 
+
+CLOUD_BASE = 'https://storage.yandexcloud.net/magaz-prod-2026'
+CLOUD_BOOK = CLOUD_BASE + '/book_photos/id-1/'
+
+
+@override_settings(YC_S3_PUBLIC_BASE_URL=CLOUD_BASE)
+class ThumbSerializerTests(TestCase):
+    """Поле thumbs: ссылки на превью WebP выровнены по индексу с photos.
+
+    Превью делает команда build_photo_thumbs рядом с оригиналом
+    (`book_photos/<книга>/thumbs/<имя>.webp`); чужие домены превью не имеют
+    и получают пустую строку — фронт тогда берёт оригинал.
+    """
+
+    def setUp(self):
+        cache.clear()
+
+    def test_cloud_photos_get_thumb_urls(self):
+        make_book(photos=[CLOUD_BOOK + '01.jpg', CLOUD_BOOK + '02.jpg'])
+
+        card = self.client.get('/api/books/').json()['results'][0]
+
+        self.assertEqual(card['thumbs'], [
+            CLOUD_BOOK + 'thumbs/01.webp',
+            CLOUD_BOOK + 'thumbs/02.webp',
+        ])
+        # Оригиналы не подменяются — обратная совместимость контракта.
+        self.assertEqual(card['photos'][0], CLOUD_BOOK + '01.jpg')
+
+    def test_local_photo_path_gets_media_thumb(self):
+        make_book(photos=['book_photos/local.jpg'])
+
+        card = self.client.get('/api/books/').json()['results'][0]
+
+        base = settings.MEDIA_BASE_URL.rstrip('/')
+        self.assertEqual(card['thumbs'], [base + '/book_photos/thumbs/local.webp'])
+
+    def test_foreign_domain_has_empty_thumb_and_index_stays_aligned(self):
+        make_book(photos=[
+            'https://example.com/book_photos/x/01.jpg',
+            CLOUD_BOOK + '02.jpg',
+        ])
+
+        card = self.client.get('/api/books/').json()['results'][0]
+
+        self.assertEqual(card['thumbs'], ['', CLOUD_BOOK + 'thumbs/02.webp'])
+
+    def test_no_photos_means_empty_thumbs(self):
+        make_book()
+
+        card = self.client.get('/api/books/').json()['results'][0]
+
+        self.assertEqual(card['thumbs'], [])

@@ -659,8 +659,7 @@ class BaseBookAdmin(admin.ModelAdmin):
             # именно её ждёт Ozon.
             if storage_s3.is_enabled():
                 try:
-                    saved_paths.append(storage_s3.upload_book_photo(uploaded_file, obj))
-                    continue
+                    photo_url = storage_s3.upload_book_photo(uploaded_file, obj)
                 except storage_s3.PhotoStorageError:
                     # Подробности уже в логе storage_s3, здесь — только для пользователя.
                     messages.warning(
@@ -668,6 +667,10 @@ class BaseBookAdmin(admin.ModelAdmin):
                         f'Фото «{uploaded_file.name}» сохранено локально: '
                         'Яндекс Облако недоступно.',
                     )
+                else:
+                    saved_paths.append(photo_url)
+                    self._save_photo_thumb(request, uploaded_file, photo_url)
+                    continue
 
             # Запасной путь (и режим PHOTO_S3_ENABLED=False): локальное media/.
             unique_name = f'{uuid.uuid4()}.{ext}'
@@ -676,6 +679,24 @@ class BaseBookAdmin(admin.ModelAdmin):
             logger.debug('Saved book photo locally: %s', saved_path)
 
         return saved_paths
+
+    def _save_photo_thumb(self, request, uploaded_file, photo_url):
+        """Превью WebP рядом с только что залитым оригиналом (шаг 2 плана веса).
+
+        Витрина берёт превью из поля `thumbs` API; пока его нет, карточка
+        грузит оригинал. Поэтому ошибка превью не должна ломать сохранение
+        книги: только предупреждение администратору и запись в лог.
+        """
+        try:
+            uploaded_file.seek(0)
+            storage_s3.upload_book_thumb(photo_url, uploaded_file.read())
+        except (storage_s3.PhotoStorageError, OSError, ValueError) as exc:
+            logger.warning('Превью для %s не сделано: %s', photo_url, exc)
+            messages.warning(
+                request,
+                f'Фото «{uploaded_file.name}» сохранено, но превью не сделано — '
+                'на витрине будет оригинал.',
+            )
 
     def _photos_referenced_elsewhere(self, photos):
         """Идентичности `photos`, на которые ещё ссылается хоть одна книга.

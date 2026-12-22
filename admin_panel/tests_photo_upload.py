@@ -88,7 +88,9 @@ class SaveModelPhotoTests(TestCase):
 
         with patch('admin_panel.admin.storage_s3.is_enabled', return_value=True), \
                 patch('admin_panel.admin.storage_s3.upload_book_photo',
-                      return_value=CLOUD_URL) as upload:
+                      return_value=CLOUD_URL) as upload, \
+                patch('admin_panel.admin.storage_s3.upload_book_thumb',
+                      return_value=CLOUD_URL + '.webp'):
             self.admin.save_model(request, self.book, make_form(), change=False)
 
         self.book.refresh_from_db()
@@ -104,7 +106,9 @@ class SaveModelPhotoTests(TestCase):
 
         with patch('admin_panel.admin.storage_s3.is_enabled', return_value=True), \
                 patch('admin_panel.admin.storage_s3.upload_book_photo',
-                      return_value=CLOUD_URL):
+                      return_value=CLOUD_URL), \
+                patch('admin_panel.admin.storage_s3.upload_book_thumb',
+                      return_value=CLOUD_URL + '.webp'):
             self.admin.save_model(request, self.book, form, change=False)
 
         self.book.refresh_from_db()
@@ -160,7 +164,9 @@ class SaveModelPhotoTests(TestCase):
 
         with patch('admin_panel.admin.storage_s3.is_enabled', return_value=True), \
                 patch('admin_panel.admin.storage_s3.upload_book_photo',
-                      side_effect=[CLOUD_URL]) as upload:
+                      side_effect=[CLOUD_URL]) as upload, \
+                patch('admin_panel.admin.storage_s3.upload_book_thumb',
+                      return_value=CLOUD_URL + '.webp'):
             self.admin.save_model(request, self.book, make_form(existing), change=False)
 
         self.book.refresh_from_db()
@@ -173,12 +179,47 @@ class SaveModelPhotoTests(TestCase):
 
         with patch('admin_panel.admin.storage_s3.is_enabled', return_value=True), \
                 patch('admin_panel.admin.storage_s3.upload_book_photo',
-                      return_value=CLOUD_URL) as upload:
+                      return_value=CLOUD_URL) as upload, \
+                patch('admin_panel.admin.storage_s3.upload_book_thumb',
+                      return_value=CLOUD_URL + '.webp'):
             self.admin.save_model(request, self.book, make_form(), change=False)
 
         self.book.refresh_from_db()
         self.assertEqual(upload.call_count, MAX_BOOK_PHOTOS)
         self.assertEqual(len(self.book.photos), MAX_BOOK_PHOTOS)
+
+    def test_thumb_is_created_after_cloud_upload(self):
+        """После загрузки оригинала в облако сразу делается превью WebP."""
+        request = make_request(self.user, {'photos': make_files()})
+
+        with patch('admin_panel.admin.storage_s3.is_enabled', return_value=True), \
+                patch('admin_panel.admin.storage_s3.upload_book_photo',
+                      return_value=CLOUD_URL), \
+                patch('admin_panel.admin.storage_s3.upload_book_thumb',
+                      return_value=CLOUD_URL + '.webp') as thumb:
+            self.admin.save_model(request, self.book, make_form(), change=False)
+
+        thumb.assert_called_once()
+        # Превью строится по уже залитому оригиналу (его ссылка — первый аргумент).
+        self.assertEqual(thumb.call_args.args[0], CLOUD_URL)
+        self.book.refresh_from_db()
+        self.assertEqual(self.book.photos, [CLOUD_URL])
+
+    def test_thumb_failure_keeps_photo_and_warns(self):
+        """Ошибка превью не ломает сохранение: оригинал уже в бакете."""
+        request = make_request(self.user, {'photos': make_files()})
+
+        with patch('admin_panel.admin.storage_s3.is_enabled', return_value=True), \
+                patch('admin_panel.admin.storage_s3.upload_book_photo',
+                      return_value=CLOUD_URL), \
+                patch('admin_panel.admin.storage_s3.upload_book_thumb',
+                      side_effect=PhotoStorageError('не удалось сделать превью')):
+            self.admin.save_model(request, self.book, make_form(), change=False)
+
+        self.book.refresh_from_db()
+        self.assertEqual(self.book.photos, [CLOUD_URL])
+        warnings = [str(m.message) for m in request._messages]
+        self.assertTrue(any('превью' in m for m in warnings), warnings)
 
     def test_no_free_slots_skips_upload(self):
         # У книги уже MAX_BOOK_PHOTOS фото — загружать нечего, в облако не ходим.
