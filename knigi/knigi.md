@@ -209,10 +209,15 @@ thumbs, rare, cover {bg, fg, accent, pattern, mark}`.
    Пересборка `dist` меняет mtime — браузер сразу получает новую версию.
 2. **API** — `storefront/api.py`: готовые ответы `/api/books/`, `/api/books/<id>/`,
    `/api/categories/`, `/api/conditions/` лежат в Django-кэше. Ключ содержит
-   отпечаток каталога (число видимых книг + `max(updated_at)`), поэтому правка
-   в админке или заказ со списанием остатка сбрасывают кэш сразу; массовые
-   `queryset.update()` ждут `STOREFRONT_CATALOG_CACHE_TTL`. Ответы помечены
-   `ETag` + `Cache-Control: no-cache`, поэтому браузер переспрашивает и получает 304.
+   отпечаток каталога (число видимых книг + `max(updated_at)`): правка в админке
+   или заказ со списанием остатка сбрасывают отпечаток в воркере, принявшем
+   запрос (LocMem у каждого воркера свой, остальные — по `STOREFRONT_FINGERPRINT_TTL`
+   30 с); массовые `queryset.update()`/`QuerySet.delete()` ждут `STOREFRONT_CATALOG_CACHE_TTL`
+   (300 с). Varnish кэширует API до 5 мин — после публикации в админке нужен ban.
+   Видимые книги выбираются по частичному индексу `book_visible_idx` (миграции
+   `0101` + `0102` с `ANALYZE`): без него Postgres шёл seq-scan по 727 тыс. строк
+   и `/api/books/` отвечал 3–10 с. Ответы помечены `ETag` + `Cache-Control: no-cache`,
+   поэтому браузер переспрашивает и получает 304.
 3. **Браузер** — `assets/js/api.js`: первая страница каталога и фильтры живут
    в `localStorage` (`gory-knig:cache:v1:*`) 10 минут. Повторный заход рисует
    карточки сразу, свежие данные приходят в `onUpdate` и перерисовывают каталог

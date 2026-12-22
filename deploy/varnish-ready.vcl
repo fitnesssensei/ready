@@ -180,11 +180,14 @@ sub vcl_backend_response {
         return (deliver);
     }
 
-    # ── JSON API чтения: TTL = STOREFRONT_CATALOG_CACHE_TTL (120 с) ──────────
+    # ── JSON API чтения: TTL = STOREFRONT_CATALOG_CACHE_TTL (300 с) ─────────
     # Ключ Varnish — URL с query-строкой: фильтры и страницы кэшируются
     # раздельно. Инвалидация — ban после публикации или ожидание TTL.
+    # 300 с (решение 2026-12-22: API был медленным из-за seq-scan; после
+    # частичного индекса book_visible_idx холодный ответ ~0.1 с, но TTL 5 мин
+    # убирает лишние походы в Django и совпадает с STOREFRONT_CATALOG_CACHE_TTL).
     if (bereq.url ~ "^/api/(books|categories|conditions)/") {
-        set beresp.ttl = 120s;
+        set beresp.ttl = 300s;
         set beresp.do_gzip = true;
         unset beresp.http.Set-Cookie;
         unset beresp.http.Vary;

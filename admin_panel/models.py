@@ -1,10 +1,39 @@
 from email.policy import default
+import logging
 from random import choice
 from webbrowser import get
-from django.db import models
+from django.core.cache import cache  # сброс отпечатка каталога витрины при правке книги
+from django.db import models, transaction
 from django.conf import settings  # ← для ссылки на модель User (AUTH_USER_MODEL)
 from django.contrib.postgres.indexes import GinIndex  # GIN для JSONB-поиска (`photos @> ...`)
 from . import constants
+
+logger = logging.getLogger(__name__)
+
+
+def _invalidate_catalog_fingerprint():
+    """Сбросить отпечаток каталога витрины в кэше текущего процесса.
+
+    Сбой кэша не должен ронять сохранение книги или заказ (POST /api/orders/
+    идёт через Book.save() в транзакции): витрина просто дождётся TTL.
+    """
+    try:
+        cache.delete(constants.CATALOG_FINGERPRINT_CACHE_KEY)
+    except Exception:  # noqa: BLE001 — любой сбой кэша = просто проживём до TTL
+        logger.warning('кэш отпечатка каталога: ошибка сброса ключа', exc_info=True)
+
+
+def _drop_catalog_fingerprint():
+    """Сброс отпечатка сейчас и ещё раз после коммита, если мы в транзакции.
+
+    Повторный сброс закрывает гонку: параллельный запрос витрины может
+    пересчитать и закешировать старый отпечаток между delete и COMMIT.
+    Немедленный сброс нужен и тестам: TestCase оборачивает тест в atomic
+    и колбэки on_commit не выполняет.
+    """
+    _invalidate_catalog_fingerprint()
+    if transaction.get_connection().in_atomic_block:
+        transaction.on_commit(_invalidate_catalog_fingerprint)
 
 
 class OzonTemplate(models.Model):
@@ -245,6 +274,21 @@ class Book(models.Model):
     def save(self, *args, **kwargs):
         self.isbn_digits = normalize_isbn(self.isbn)
         super().save(*args, **kwargs)
+        # Правка книги (админка, заказ со списанием остатка) должна сдвинуть
+        # отпечаток каталога витрины. Кэш LocMem свой у каждого воркера
+        # gunicorn: воркер, принявший запрос, увидит правку сразу, остальные —
+        # не позже STOREFRONT_FINGERPRINT_TTL (30 с). Varnish кэширует API
+        # до 5 мин — там инвалидация только через ban/varnishadm.
+        _drop_catalog_fingerprint()
+
+    def delete(self, *args, **kwargs):
+        result = super().delete(*args, **kwargs)
+        # Удаление книги меняет число видимых книг в отпечатке каталога.
+        # QuerySet.delete() (массовое «Удалить выбранные» в админке) идёт мимо
+        # этого метода — для него предохранитель STOREFRONT_FINGERPRINT_TTL.
+        _drop_catalog_fingerprint()
+        return result
+
     class Meta:
         verbose_name = "Книга"
         verbose_name_plural = "Книги"
@@ -270,6 +314,17 @@ class Book(models.Model):
         # Поиск «кто ещё ссылается на это фото» в админке (Book.photos — JSONB):
         # без индекса `photos @> '["url"]'` идёт seq-scan по всей таблице книг.
         GinIndex(fields=['photos'], name='book_photos_gin', opclasses=['jsonb_path_ops']),
+        # Витрина «Горы книг»: visible_books() всегда фильтрует ровно по этим
+        # трём условиям, а таких книг на проде ~834 из 727 тыс. Частичный
+        # индекс по ним (id + updated_at в INCLUDE) покрывает COUNT/MAX(updated_at)
+        # отпечатка каталога и выборку 24 книг. Без него планировщик шёл
+        # seq-scan по всей таблице 1 ГБ: /api/books/ отвечал 3–10 с.
+        models.Index(
+            fields=['id'],
+            include=['updated_at'],
+            name='book_visible_idx',
+            condition=models.Q(is_published=True, stock__gt=0, price__gt=0),
+        ),
         ]
         # ... остальной код (constraints закомментированы и т.д.)
         # 🔇 Дедупликация на уровне БД отключена — она выполняется

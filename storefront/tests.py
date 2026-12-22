@@ -12,6 +12,7 @@ import os
 import shutil
 import tempfile
 from pathlib import Path
+from unittest import mock
 
 from django.conf import settings
 from django.core.cache import cache
@@ -223,7 +224,8 @@ class CatalogApiTests(TestCase):
             make_book(title='Книга ' + str(index))
         with self.assertNumQueries(3):  # отпечаток каталога + COUNT + выборка страницы
             self.client.get('/api/books/')
-        with self.assertNumQueries(1):  # только отпечаток: каталог из кэша
+        # Отпечаток и ответ уже в кэше: в БД не идём вообще.
+        with self.assertNumQueries(0):
             self.client.get('/api/books/')
 
     def test_book_detail_and_404(self):
@@ -265,10 +267,72 @@ class CatalogCacheTests(TestCase):
         make_book()
         first = self.client.get('/api/books/').json()
 
-        with self.assertNumQueries(1):  # только отпечаток, книги не выбираем
+        # Отпечаток каталога тоже в кэше (Book.save()/delete() его сбрасывают),
+        # поэтому повторный запрос не идёт в БД вообще: ни за отпечатком, ни за книгами.
+        with self.assertNumQueries(0):
             second = self.client.get('/api/books/').json()
 
         self.assertEqual(first, second)
+
+    def test_book_delete_invalidates_cache(self):
+        book = make_book()
+        self.assertEqual(self.client.get('/api/books/').json()['count'], 1)
+
+        book.delete()
+
+        self.assertEqual(
+            self.client.get('/api/books/').json()['count'],
+            0,
+            'после удаления книги витрина отдала старый каталог из кэша',
+        )
+
+    def test_save_and_delete_reset_fingerprint_key(self):
+        """Book.save()/delete() сбрасывают ключ отпечатка в своём воркере.
+
+        LocMemCache у каждого воркера gunicorn свой, поэтому для остальных
+        воркеров остаётся предохранитель STOREFRONT_FINGERPRINT_TTL (30 с).
+        """
+        book = make_book()
+        self.client.get('/api/books/')  # прогреваем кэш отпечатка
+        self.assertIsNotNone(cache.get(constants.CATALOG_FINGERPRINT_CACHE_KEY))
+
+        book.price = 1500
+        book.save()
+        self.assertIsNone(
+            cache.get(constants.CATALOG_FINGERPRINT_CACHE_KEY),
+            'save() не сбросил отпечаток каталога',
+        )
+
+        self.client.get('/api/books/')  # снова прогреваем
+        book.delete()
+        self.assertIsNone(
+            cache.get(constants.CATALOG_FINGERPRINT_CACHE_KEY),
+            'delete() не сбросил отпечаток каталога',
+        )
+
+    def test_bulk_delete_waits_for_ttl_backstop(self):
+        """QuerySet.delete() (массовое удаление в админке) идёт мимо Book.delete()."""
+        book = make_book()
+        self.assertEqual(self.client.get('/api/books/').json()['count'], 1)
+
+        Book.objects.filter(pk=book.pk).delete()
+
+        self.assertEqual(
+            self.client.get('/api/books/').json()['count'], 1,
+            'отпечаток закэширован — до сброса кэша витрина отдаёт старый каталог',
+        )
+        cache.clear()  # предохранитель: до него живёт старое значение
+        self.assertEqual(self.client.get('/api/books/').json()['count'], 0)
+
+    def test_cache_failure_does_not_break_save(self):
+        """Сбой кэша при сбросе отпечатка не должен ронять сохранение книги/заказ."""
+        book = make_book()
+        with mock.patch('admin_panel.models.cache.delete', side_effect=RuntimeError('cache down')):
+            book.price = 1234
+            book.save()
+
+        book.refresh_from_db()
+        self.assertEqual(book.price, 1234, 'сохранение книги упало вместе с кэшем')
 
     def test_admin_edit_invalidates_cache(self):
         book = make_book(price=1000)
@@ -353,7 +417,8 @@ class CatalogCacheTests(TestCase):
         self.assertEqual(first.status_code, 200)
         etag = first['ETag']
 
-        with self.assertNumQueries(1):  # только отпечаток каталога
+        # Отпечаток каталога и карточка в кэше — повторный запрос без SQL.
+        with self.assertNumQueries(0):
             second = self.client.get(url)
         self.assertEqual(first.json(), second.json())
 

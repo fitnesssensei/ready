@@ -18,6 +18,9 @@ JSON API витрины «Горы книг» (без DRF — только ``Jso
 Правка книги в админке или заказ (списание остатка) сдвигают ``updated_at``,
 и старые ключи перестают читаться; массовые ``queryset.update()`` проходят мимо
 ``auto_now``, для них есть предохранитель ``STOREFRONT_CATALOG_CACHE_TTL``.
+Сам отпечаток кэшируется на ``STOREFRONT_FINGERPRINT_TTL`` (30 с) и сбрасывается
+``Book.save()/delete()`` в своём воркере; Varnish кэширует API 300 с — после
+публикации в админке нужен ``ban`` через ``varnishadm``.
 У каждого ответа есть ETag: повторный запрос с ``If-None-Match`` получает 304.
 """
 
@@ -47,7 +50,12 @@ DEFAULT_PAGE_SIZE = getattr(settings, 'STOREFRONT_PAGE_SIZE', 24)
 MAX_PAGE_SIZE = getattr(settings, 'STOREFRONT_MAX_PAGE_SIZE', 60)
 CACHE_TTL = getattr(settings, 'STOREFRONT_CACHE_TTL', 300)
 # Кэш каталога короче справочников: данные меняются заказами (остатки).
-CATALOG_CACHE_TTL = getattr(settings, 'STOREFRONT_CATALOG_CACHE_TTL', 120)
+CATALOG_CACHE_TTL = getattr(settings, 'STOREFRONT_CATALOG_CACHE_TTL', 300)
+# Отпечаток каталога (COUNT + MAX(updated_at)) кэшируется отдельно: сам по себе
+# это агрегат по таблице книг, а нужен он на каждом запросе до чтения кэша.
+# Book.save()/delete() сбрасывают ключ в своём воркере (LocMem у каждого
+# воркера свой), остальные ждут этот TTL; queryset.update() ждёт его целиком.
+FINGERPRINT_TTL = getattr(settings, 'STOREFRONT_FINGERPRINT_TTL', 30)
 ORDER_RATE_LIMIT = getattr(settings, 'STOREFRONT_ORDER_RATE_LIMIT', 5)
 RATE_WINDOW = 60
 RARE_YEAR_MAX = 1955
@@ -148,15 +156,26 @@ def _catalog_fingerprint():
     Входит в ключ кэша, поэтому сохранение книги в админке или заказ со
     списанием остатка (там ``save(update_fields=[..., 'updated_at'])``) сразу
     дают новый ключ, а старые записи просто истекают по TTL.
-    Один дешёвый агрегат на запрос — плата за то, что кэш не «залипает».
+
+    Сам агрегат лежит в ``cache`` коротким TTL: без этого он выполнялся на
+    каждом запросе каталога ещё до чтения кэша ответа. ``Book.save()`` и
+    ``Book.delete()`` (admin_panel/models.py) сбрасывают ключ в своём воркере;
+    остальные воркеры (LocMem у каждого свой) и массовые ``queryset.update()`` /
+    ``QuerySet.delete()`` ждут ``STOREFRONT_FINGERPRINT_TTL`` (предохранитель).
     """
+    cached = _cache_get(constants.CATALOG_FINGERPRINT_CACHE_KEY)
+    if cached is not None:
+        return cached
+
     row = (
         Book.objects
         .filter(is_published=True, stock__gt=0, price__gt=0)
         .aggregate(updated=Max('updated_at'), total=Count('id'))
     )
     stamp = row['updated'].isoformat() if row['updated'] else 'empty'
-    return str(row['total']) + ':' + stamp
+    fingerprint = str(row['total']) + ':' + stamp
+    _cache_set(constants.CATALOG_FINGERPRINT_CACHE_KEY, fingerprint, FINGERPRINT_TTL)
+    return fingerprint
 
 
 def _request_digest(request):

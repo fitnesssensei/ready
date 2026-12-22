@@ -250,3 +250,10 @@ MAX_BOOK_PHOTOS = 30
 # (один запрос delete_objects): массовое удаление книг не должно висеть на S3.
 # Остальное — частями: администратор увидит предупреждение со счётчиком.
 MAX_CLOUD_PHOTO_DELETES = 1000
+
+# --- Отпечаток каталога витрины (storefront/api.py) ---
+# Ключ LocMemCache, под которым лежит COUNT + MAX(updated_at) видимых книг.
+# Book.save()/delete() сбрасывают его в своём воркере (кэш LocMem у каждого
+# воркера gunicorn свой, остальные ждут STOREFRONT_FINGERPRINT_TTL);
+# массовые queryset.update() и QuerySet.delete() ждут TTL целиком.
+CATALOG_FINGERPRINT_CACHE_KEY = 'storefront:catalog:fingerprint'

@@ -161,7 +161,12 @@ STOREFRONT_CACHE_TTL = config('STOREFRONT_CACHE_TTL', default=300, cast=int)
 # Кэш готовых ответов каталога. Ключ привязан к отпечатку каталога
 # (число видимых книг + max(updated_at)), так что правка в админке сбрасывает
 # кэш сразу; TTL — предохранитель для массовых queryset.update().
-STOREFRONT_CATALOG_CACHE_TTL = config('STOREFRONT_CATALOG_CACHE_TTL', default=120, cast=int)
+# 300 с — согласовано с TTL API в deploy/varnish-ready.vcl (тест сверяет).
+STOREFRONT_CATALOG_CACHE_TTL = config('STOREFRONT_CATALOG_CACHE_TTL', default=300, cast=int)
+# Кэш самого отпечатка каталога (COUNT + MAX(updated_at)): Book.save()/delete()
+# сбрасывают его в своём воркере (LocMem у каждого воркера свой), остальные
+# воркеры и массовые queryset.update()/QuerySet.delete() ждут этот TTL.
+STOREFRONT_FINGERPRINT_TTL = config('STOREFRONT_FINGERPRINT_TTL', default=30, cast=int)
 # Антиспам: заказов и подписок с одного IP в минуту.
 STOREFRONT_ORDER_RATE_LIMIT = config('STOREFRONT_ORDER_RATE_LIMIT', default=5, cast=int)
 
