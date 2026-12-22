@@ -266,11 +266,19 @@ section[id], footer[id] { scroll-margin-top: 132px; }
 
 /* ---------- Модальное окно ---------- */
 
-.modal { padding: 0; align-items: end; }
+.modal {
+  padding: 0;
+  align-items: end;
+  /* Высота окна — видимая область: dvh учитывает полосы браузера на
+     телефоне (адресная строка), иначе шторка уезжала под них.
+     Строка с vh — запасной вариант для старых браузеров. */
+  height: 100vh;
+  height: 100dvh;
+}
 /* Сверху панели — полоса под крестик: на телефоне фото в карточке занимает
    всю ширину панели, и крестик ложился бы прямо на него. Полоса:
    top 8 + высота 44 + зазор 4 = 56px. */
-.modal__panel { width: 100%; max-height: 92vh; padding: 56px 16px calc(24px + env(safe-area-inset-bottom)); border-radius: 12px 12px 0 0; }
+.modal__panel { width: 100%; max-height: 92vh; max-height: 92dvh; padding: 56px 16px calc(24px + env(safe-area-inset-bottom)); border-radius: 12px 12px 0 0; }
 /* Крестик закрывания — поверх всего содержимого карточки: панель вокруг него
    не прокручивается (см. base.css), поэтому при прокрутке он остаётся на
    месте. Подложка непрозрачная, чтобы не сливался с фото; 44px — удобная
@@ -288,7 +296,7 @@ section[id], footer[id] { scroll-margin-top: 132px; }
 }
 /* Детальная страница на телефоне: сначала крупное фото (2/3 экрана), текст ниже */
 .book-detail { grid-template-columns: minmax(0, 1fr); gap: 14px; }
-.book-detail__media { height: 62vh; }
+.book-detail__media { height: 62vh; height: 62dvh; }
 .book-detail__media .cover { --cover-title: 12px; padding: 10px; }
 .book-detail__media .cover__rule,
 .book-detail__media .cover__author,
@@ -412,7 +420,7 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
 
   /* Планшет: в подробной карточке (модальное окно) фото слева, текст справа */
   .book-detail { grid-template-columns: 200px minmax(0, 1fr); }
-  .book-detail__media { height: 52vh; }
+  .book-detail__media { height: 52vh; height: 52dvh; }
   /* Фото слева, крестик справа — полоса под него сверху не нужна */
   .modal__panel { padding-top: 24px; }
 }
@@ -501,11 +509,12 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
   .modal__panel {
     width: min(880px, 100%);
     max-height: min(88vh, 780px);
+    max-height: min(88dvh, 780px);
     padding: 32px;
     border-radius: var(--radius);
   }
   .book-detail { grid-template-columns: minmax(0, 320px) minmax(0, 1fr); gap: 32px; }
-  .book-detail__media { height: 56vh; }
+  .book-detail__media { height: 56vh; height: 56dvh; }
 
   /* Плашка про куки — одной строкой: текст слева, кнопки справа */
   .cookies { padding: 12px 0 14px; }

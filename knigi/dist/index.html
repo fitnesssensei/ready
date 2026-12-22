@@ -108,6 +108,16 @@ body {
 
 body.is-locked { overflow: hidden; }
 
+/* iOS Safari: одной overflow: hidden мало — прокрутка страницы не держится,
+   и при блокировке страница может сброситься в начало («уезжает» вверх,
+   шторка прячется под панелями браузера). На сенсорных поднимаем body
+   в position: fixed на месте; top задаёт shop.js по запомненной прокрутке
+   (отрицательное значение), а после закрытия прокрутка возвращается.
+   На десктопе остаётся только overflow: hidden — полоса прокрутки не дёргается. */
+@media (hover: none), (pointer: coarse) {
+  body.is-locked { position: fixed; left: 0; right: 0; width: 100%; overflow: hidden; }
+}
+
 h1, h2, h3, h4, p, ul, ol, dl, dd, figure { margin: 0; }
 ul, ol { padding: 0; list-style: none; }
 a { color: inherit; text-decoration: none; }
@@ -1153,11 +1163,19 @@ section[id], footer[id] { scroll-margin-top: 132px; }
 
 /* ---------- Модальное окно ---------- */
 
-.modal { padding: 0; align-items: end; }
+.modal {
+  padding: 0;
+  align-items: end;
+  /* Высота окна — видимая область: dvh учитывает полосы браузера на
+     телефоне (адресная строка), иначе шторка уезжала под них.
+     Строка с vh — запасной вариант для старых браузеров. */
+  height: 100vh;
+  height: 100dvh;
+}
 /* Сверху панели — полоса под крестик: на телефоне фото в карточке занимает
    всю ширину панели, и крестик ложился бы прямо на него. Полоса:
    top 8 + высота 44 + зазор 4 = 56px. */
-.modal__panel { width: 100%; max-height: 92vh; padding: 56px 16px calc(24px + env(safe-area-inset-bottom)); border-radius: 12px 12px 0 0; }
+.modal__panel { width: 100%; max-height: 92vh; max-height: 92dvh; padding: 56px 16px calc(24px + env(safe-area-inset-bottom)); border-radius: 12px 12px 0 0; }
 /* Крестик закрывания — поверх всего содержимого карточки: панель вокруг него
    не прокручивается (см. base.css), поэтому при прокрутке он остаётся на
    месте. Подложка непрозрачная, чтобы не сливался с фото; 44px — удобная
@@ -1175,7 +1193,7 @@ section[id], footer[id] { scroll-margin-top: 132px; }
 }
 /* Детальная страница на телефоне: сначала крупное фото (2/3 экрана), текст ниже */
 .book-detail { grid-template-columns: minmax(0, 1fr); gap: 14px; }
-.book-detail__media { height: 62vh; }
+.book-detail__media { height: 62vh; height: 62dvh; }
 .book-detail__media .cover { --cover-title: 12px; padding: 10px; }
 .book-detail__media .cover__rule,
 .book-detail__media .cover__author,
@@ -1299,7 +1317,7 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
 
   /* Планшет: в подробной карточке (модальное окно) фото слева, текст справа */
   .book-detail { grid-template-columns: 200px minmax(0, 1fr); }
-  .book-detail__media { height: 52vh; }
+  .book-detail__media { height: 52vh; height: 52dvh; }
   /* Фото слева, крестик справа — полоса под него сверху не нужна */
   .modal__panel { padding-top: 24px; }
 }
@@ -1388,11 +1406,12 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
   .modal__panel {
     width: min(880px, 100%);
     max-height: min(88vh, 780px);
+    max-height: min(88dvh, 780px);
     padding: 32px;
     border-radius: var(--radius);
   }
   .book-detail { grid-template-columns: minmax(0, 320px) minmax(0, 1fr); gap: 32px; }
-  .book-detail__media { height: 56vh; }
+  .book-detail__media { height: 56vh; height: 56dvh; }
 
   /* Плашка про куки — одной строкой: текст слева, кнопки справа */
   .cookies { padding: 12px 0 14px; }
@@ -2106,6 +2125,10 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
     user: readUser(),
     profileTab: 'login',
     lastFocus: null,
+    // Прокрутка страницы в момент блокировки: на iOS Safari body нельзя
+    // просто перекрыть overflow — страница сбрасывается в начало,
+    // поэтому фиксируем её на месте (top: -lockScrollY) и возвращаемся.
+    lockScrollY: 0,
     // ОТКЛЮЧЕНО 2026-12-22: тур по меню (подсказки) убран
     // hints: { index: 0, steps: [], lastFocus: null },
     order: null
@@ -3583,15 +3606,26 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
   /* ---------- Панели, модальное окно, блокировка прокрутки ---------- */
 
   function lockBody() {
+    // Повторная блокировка (например, из шторки открыли карточку) не должна
+    // затирать запомненную прокрутку — иначе страница «уедет» в начало.
+    if (document.body.classList.contains('is-locked')) return;
+    state.lockScrollY = window.pageYOffset || 0;
     document.body.classList.add('is-locked');
+    // На сенсорных body фиксируется (см. base.css), и top держит страницу
+    // на том же месте, что и до открытия карточки.
+    if (document.body.style) document.body.style.top = (-state.lockScrollY) + 'px';
   }
 
   function unlockBody() {
     // ОТКЛЮЧЕНО 2026-12-22: окно подсказок больше не держит прокрутку
-    if (!document.querySelector('[data-panel].is-open') &&
-        !document.querySelector('.modal.is-open')) {
-      document.body.classList.remove('is-locked');
-    }
+    if (document.querySelector('[data-panel].is-open') ||
+        document.querySelector('.modal.is-open')) return;
+    if (!document.body.classList.contains('is-locked')) return;
+    document.body.classList.remove('is-locked');
+    if (document.body.style) document.body.style.top = '';
+    var y = state.lockScrollY || 0;
+    state.lockScrollY = 0;
+    if (y && typeof window.scrollTo === 'function') window.scrollTo(0, y);
   }
 
   function restoreFocus() {

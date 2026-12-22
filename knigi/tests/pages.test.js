@@ -710,6 +710,27 @@ test('модалка на телефоне: крестик закреплён п
   assert.match(close, /height:\s*44px/, 'крестик на телефоне меньше 44px');
 });
 
+test('модалка на телефоне: высота по видимой области (dvh), а не по большому вьюпорту', () => {
+  // На телефоне 100vh/92vh считаются вместе с полосами браузера (адресной
+  // строкой), и нижняя шторка «уезжала» вверх и под панели браузера. dvh —
+  // динамическая видимая высота; vh остаётся строкой выше как запасной
+  // вариант для старых браузеров.
+  const css = fs.readFileSync(path.join(ROOT, 'assets/css/mobile.css'), 'utf8');
+  const phone = css.slice(0, css.indexOf('@media (min-width: 640px)'));
+  const tablet = css.slice(css.indexOf('@media (min-width: 640px)'), css.indexOf('@media (min-width: 960px)'));
+  const wide = css.slice(css.indexOf('@media (min-width: 960px)'));
+  const modal = (phone.match(/\.modal\s*\{[^}]*\}/) || [''])[0];
+  const panel = (phone.match(/\.modal__panel\s*\{[^}]*\}/) || [''])[0];
+  const media = (phone.match(/\.book-detail__media\s*\{[^}]*\}/) || [''])[0];
+  assert.match(modal, /height:\s*100vh/, 'нет запасного height: 100vh');
+  assert.match(modal, /height:\s*100dvh/, 'модалка не ограничена видимой высотой (dvh)');
+  assert.match(panel, /max-height:\s*92dvh/, 'панель выше видимой области');
+  assert.match(media, /height:\s*62dvh/, 'фото в карточке считается от большого вьюпорта');
+  assert.match(tablet, /\.book-detail__media\s*\{[^}]*height:\s*52dvh/, 'на планшете фото осталось на vh');
+  assert.match(wide, /\.modal__panel\s*\{[^}]*max-height:\s*min\(88dvh,\s*780px\)/, 'на широком экране панель осталась на vh');
+  assert.match(wide, /\.book-detail__media\s*\{[^}]*height:\s*56dvh/, 'на широком экране фото осталось на vh');
+});
+
 test('адаптивность: от 960px одна и та же страница перестраивается сама', () => {
   const css = fs.readFileSync(path.join(ROOT, 'assets/css/mobile.css'), 'utf8');
   const wide = css.slice(css.indexOf('@media (min-width: 960px)'));

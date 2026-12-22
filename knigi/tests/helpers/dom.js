@@ -27,6 +27,8 @@ function makeElement(init = {}) {
     checked: Boolean(init.checked),
     hidden: Boolean(init.hidden),
     scrollTop: 0,
+    // Инлайн-стили: shop.js ставит body.style.top при блокировке прокрутки
+    style: {},
     className: init.className || '',
     children: [],
     parentNode: null,
@@ -125,6 +127,10 @@ function createSandbox(options = {}) {
     // По умолчанию 0 — код считает, что измерить нечем, и не двигает облачко.
     innerWidth: Number(options.innerWidth) || 0,
     innerHeight: Number(options.innerHeight) || 0,
+    // Прокрутка окна: проверки блокировки при открытой карточке (iOS Safari)
+    // читают pageYOffset и возвращают позицию через scrollTo.
+    pageYOffset: Number(options.pageYOffset) || 0,
+    scrollTo(x, y) { window.pageYOffset = y; },
     // Адрес страницы: нужен проверке параметра ?hints=1
     location: { search: options.search || '' },
     setTimeout: timers.setTimeout,

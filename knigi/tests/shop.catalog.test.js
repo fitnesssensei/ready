@@ -191,12 +191,12 @@ test('каталог: сброс фильтров возвращает все к
 // Модальное окно: открывается кликом по обложке или названию (data-open-book).
 // Тест появился после того, как общее открытие окна вынесли в openModal() —
 // им пользуются и карточка книги, и окно про куки.
-function createModalEnv() {
+function createModalEnv(options = {}) {
   const nodes = {
     '[data-modal]': [makeElement({ query: { '.modal__close': makeElement() } })],
     '[data-modal-content]': [makeElement()],
   };
-  return { env: createCatalogEnv(nodes), nodes };
+  return { env: createCatalogEnv(nodes, options), nodes };
 }
 
 test('карточка книги: клик открывает модальное окно с заголовком и ценой', () => {
@@ -216,6 +216,28 @@ test('карточка книги: клик открывает модально�
   assert.ok(content.includes(book.title), 'в окне нет названия книги');
   assert.ok(content.includes('Сохранность'), 'в окне нет характеристик книги');
   assert.ok(env.document.body.classList.contains('is-locked'), 'прокрутка не заблокирована');
+});
+
+test('карточка книги: прокрутка страницы держится, пока открыта (iOS)', () => {
+  // iOS Safari не держит прокрутку при overflow: hidden на body и может
+  // сбросить страницу в начало — нижняя шторка «уезжает» вверх. Поэтому при
+  // открытии body фиксируется (position: fixed в CSS, top — отрицательная
+  // запомненная прокрутка), а после закрытия прокрутка возвращается.
+  const { env, nodes } = createModalEnv({ pageYOffset: 1200 });
+  const book = DATA.books[0];
+  const trigger = makeElement({ dataset: { openBook: book.id } });
+  trigger.closest = (sel) => (sel === '[data-open-book]' ? trigger : null);
+
+  env.click(trigger);
+  assert.ok(env.document.body.classList.contains('is-locked'), 'прокрутка не заблокирована');
+  assert.strictEqual(env.document.body.style.top, '-1200px', 'body не зафиксирован на месте прокрутки');
+
+  const closer = makeElement();
+  closer.closest = (sel) => (sel === '[data-close-modal]' ? closer : null);
+  env.click(closer);
+  assert.ok(!env.document.body.classList.contains('is-locked'), 'прокрутка осталась заблокированной');
+  assert.strictEqual(env.document.body.style.top, '', 'у body остался сдвиг top');
+  assert.strictEqual(env.window.pageYOffset, 1200, 'прокрутка не вернулась на место');
 });
 
 test('карточка книги: ISBN вместо инвентарного номера', () => {

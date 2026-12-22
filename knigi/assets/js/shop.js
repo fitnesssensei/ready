@@ -60,6 +60,10 @@
     user: readUser(),
     profileTab: 'login',
     lastFocus: null,
+    // Прокрутка страницы в момент блокировки: на iOS Safari body нельзя
+    // просто перекрыть overflow — страница сбрасывается в начало,
+    // поэтому фиксируем её на месте (top: -lockScrollY) и возвращаемся.
+    lockScrollY: 0,
     // ОТКЛЮЧЕНО 2026-12-22: тур по меню (подсказки) убран
     // hints: { index: 0, steps: [], lastFocus: null },
     order: null
@@ -1537,15 +1541,26 @@
   /* ---------- Панели, модальное окно, блокировка прокрутки ---------- */
 
   function lockBody() {
+    // Повторная блокировка (например, из шторки открыли карточку) не должна
+    // затирать запомненную прокрутку — иначе страница «уедет» в начало.
+    if (document.body.classList.contains('is-locked')) return;
+    state.lockScrollY = window.pageYOffset || 0;
     document.body.classList.add('is-locked');
+    // На сенсорных body фиксируется (см. base.css), и top держит страницу
+    // на том же месте, что и до открытия карточки.
+    if (document.body.style) document.body.style.top = (-state.lockScrollY) + 'px';
   }
 
   function unlockBody() {
     // ОТКЛЮЧЕНО 2026-12-22: окно подсказок больше не держит прокрутку
-    if (!document.querySelector('[data-panel].is-open') &&
-        !document.querySelector('.modal.is-open')) {
-      document.body.classList.remove('is-locked');
-    }
+    if (document.querySelector('[data-panel].is-open') ||
+        document.querySelector('.modal.is-open')) return;
+    if (!document.body.classList.contains('is-locked')) return;
+    document.body.classList.remove('is-locked');
+    if (document.body.style) document.body.style.top = '';
+    var y = state.lockScrollY || 0;
+    state.lockScrollY = 0;
+    if (y && typeof window.scrollTo === 'function') window.scrollTo(0, y);
   }
 
   function restoreFocus() {
