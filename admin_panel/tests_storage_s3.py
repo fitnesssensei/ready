@@ -38,6 +38,8 @@ from admin_panel.storage_s3 import (
     thumb_key_for,
     upload_book_photo,
     upload_book_thumb,
+    _force_connection_close,
+    _get_client,
 )
 from admin_panel.widgets import MultipleImageWidget
 
@@ -754,3 +756,28 @@ class DownloadBookPhotoTests(SimpleTestCase):
         get_client.return_value = client
         with self.assertRaises(PhotoStorageError):
             download_book_photo('book_photos/AB-12/abc.jpg')
+
+
+class ClientConnectionCloseTests(SimpleTestCase):
+    """Клиент S3 просит закрывать соединение: иначе пул виснет на CLOSE-WAIT."""
+
+    def test_force_connection_close_sets_header(self):
+        request = SimpleNamespace(headers={})
+
+        _force_connection_close(request)
+
+        self.assertEqual(request.headers['Connection'], 'close')
+
+    @override_settings(**S3_SETTINGS)
+    @patch('admin_panel.storage_s3.boto3.client')
+    def test_get_client_registers_close_hook(self, boto_client):
+        _get_client.cache_clear()
+        try:
+            client = _get_client()
+        finally:
+            # Кеш не должен пережить тест: другие тесты ждут чистый клиент.
+            _get_client.cache_clear()
+
+        args, _ = client.meta.events.register.call_args
+        self.assertEqual(args[0], 'before-send.s3.*')
+        self.assertIs(args[1], _force_connection_close)

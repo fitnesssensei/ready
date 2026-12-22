@@ -67,6 +67,18 @@ def is_enabled():
     )
 
 
+def _force_connection_close(request, **kwargs):
+    """Просит S3 закрыть соединение после ответа (`Connection: close`).
+
+    Яндекс Object Storage закрывает idle keep-alive соединения, а пул urllib3
+    потом подвисал на уже закрытом сокете (видно как CLOSE-WAIT) до
+    read-timeout — сборка превью залипала на десятки секунд на фото.
+    С этим заголовком каждый запрос идёт по свежему соединению: +хендшейк,
+    зато нет зависаний (замер: ~5 фото/с без залипаний).
+    """
+    request.headers['Connection'] = 'close'
+
+
 @lru_cache(maxsize=1)
 def _get_client():
     """S3-клиент Яндекс Облака. Кешируется: создание клиента небесплатно.
@@ -74,7 +86,7 @@ def _get_client():
     В тестах подменяется через `patch('admin_panel.storage_s3._get_client')`,
     поэтому реальная сеть в тестах не используется.
     """
-    return boto3.client(
+    client = boto3.client(
         's3',
         endpoint_url=settings.YC_S3_ENDPOINT,
         region_name=settings.YC_S3_REGION,
@@ -91,6 +103,9 @@ def _get_client():
             retries={'max_attempts': settings.YC_S3_MAX_ATTEMPTS, 'mode': 'standard'},
         ),
     )
+    # Каждый запрос — по свежему соединению: keep-alive до S3 у нас залипает.
+    client.meta.events.register('before-send.s3.*', _force_connection_close)
+    return client
 
 
 # Всё, что не буквы/цифры/точка/дефис/подчёркивание, превращаем в дефис:
