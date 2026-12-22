@@ -14,6 +14,11 @@
 
   var BASE = '/api';
 
+  // Размер страницы каталога по умолчанию: витрина показывает по 30 книг,
+  // «Показать ещё» запрашивает следующую страницу (page + 1) тем же размером.
+  // Потолок сервера — 60 (STOREFRONT_MAX_PAGE_SIZE).
+  var DEFAULT_PAGE_SIZE = 30;
+
   // Сортировки витрины → значения API
   var SORT_TO_API = {
     popular: 'popular',
@@ -141,7 +146,7 @@
     }
 
     add('page', page || 1);
-    add('page_size', pageSize || 60);
+    add('page_size', pageSize || DEFAULT_PAGE_SIZE);
 
     if (state.category && state.category !== 'all') add('category', state.category);
     if (state.query) add('q', state.query);

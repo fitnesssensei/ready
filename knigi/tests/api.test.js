@@ -62,6 +62,13 @@ test('api: query-строка собирается из состояния фи�
   assert.strictEqual(params.get('rare'), '1');
 });
 
+test('api: размер страницы по умолчанию — 30 книг', () => {
+  const { api } = loadApi();
+  const params = new URLSearchParams(api.buildQuery(STATE, 1));
+
+  assert.strictEqual(params.get('page_size'), '30', 'витрина должна просить по 30 книг');
+});
+
 test('api: категория «all» и пустой поиск в запрос не попадают', () => {
   const { api } = loadApi();
   const params = new URLSearchParams(api.buildQuery(STATE, 1, 24));

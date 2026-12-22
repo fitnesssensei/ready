@@ -291,20 +291,26 @@ test('API-режим: «Показать ещё» дописывает книг�
 
   const env = createApiEnv(api);
   const grid = env.nodes['[data-catalog]'][0];
+  const more = env.nodes['[data-catalog-more]'][0];
   pending[0]({ books: [{ id: '101', title: 'Первая книга', price: 100 }], count: 2, page: 1, pages: 2 });
   await flush();
+  assert.strictEqual(more.hidden, false, 'кнопка «Показать ещё» должна быть видна, пока есть страницы');
 
   env.click(clickTarget('[data-load-more]', {}));
   await flush();
 
   assert.strictEqual(api.calls.books.length, 2, 'догрузка не запрошена');
+  assert.strictEqual(api.calls.books[0].page, 1, 'первая страница должна идти с page=1');
+  assert.strictEqual(api.calls.books[0].pageSize, 30, 'первая страница должна просить 30 книг');
   assert.strictEqual(api.calls.books[1].page, 2, 'догрузка должна идти со второй страницы');
+  assert.strictEqual(api.calls.books[1].pageSize, 30, '«Показать ещё» должно добавлять 30 книг');
   assert.ok(grid.innerHTML.includes('Первая книга'), 'первая страница пропала во время догрузки');
   assert.ok(!grid.innerHTML.includes('book-card--skeleton'), 'заглушки во время «Показать ещё»');
 
   pending[1]({ books: [{ id: '102', title: 'Вторая книга', price: 200 }], count: 2, page: 2, pages: 2 });
   await flush();
   assert.ok(grid.innerHTML.includes('Вторая книга'), 'вторая страница не дописана');
+  assert.strictEqual(more.hidden, true, 'кнопка «Показать ещё» осталась на последней странице');
 });
 
 

@@ -40,7 +40,7 @@ src/partials/shared/  overlay, drawer-cart, drawer-favorites, drawer-profile,
 src/partials/mobile/  header, hero, catalog, about, subscribe, footer,
                       tabbar, drawer-menu, drawer-filter, noscript
 assets/css/           fonts.css (51), base.css (800), mobile.css (513)
-assets/js/            api.js (309) — обмен с /api/, shop.js (2185) — вся логика
+assets/js/            api.js (324) — обмен с /api/, shop.js (2239) — вся логика
 assets/fonts/         4 woff2 + 2 лицензии (в сборке — dist/fonts/)
 scripts/build-site.js CLI сборки (11 строк)
 scripts/lib/build.js  логика сборки (181 строка)
@@ -181,7 +181,7 @@ thumbs, rare, cover {bg, fg, accent, pattern, mark}`.
 - **Ленивая карусель**: `src` сразу есть только у активного слайда и соседнего
   (0 и 1), у остальных — `data-src` и пустой `alt` (подпись ждёт в `data-alt`).
   При стрелках, точках и скролле ленты (`carouselReveal`) грузятся активный
-  снимок и соседи `index ± 1`, подпись возвращается. Поэтому каталог из 60
+  снимок и соседи `index ± 1`, подпись возвращается. Поэтому каталог из 30
   карточек не тянет все 25 снимков каждой книги разом.
 - **Превью в карточке**: `book.thumbs[i]` (WebP 480 px, индекс совпадает
   с `photos`) — если API поле отдал; у превью есть `data-full` с оригиналом,
@@ -264,7 +264,9 @@ checkout, order, lastFocus, user, profileTab, hints {index, steps, lastFocus}`.
   (карточка каталога, избранное в панели, карточка книги в модальном окне);
 - `toggleCart()` / `toggleFav()` / `addAllFavorites()` / `submitCheckout()`;
 - `requestCatalog()` / `refreshCatalog()` / `renderCatalogStatus()` — загрузка
-  из `/api/books/` с пагинацией (`PAGE_LIMIT` 60), плашка о недоступности API,
+  из `/api/books/` с пагинацией (по 30 книг на страницу: `PAGE_LIMIT` 30 в `shop.js`
+  и дефолт `page_size` 30 в `api.js`; «Показать ещё» запрашивает следующую страницу
+  и добавляет ещё 30, потолок API — 60), плашка о недоступности API,
   статус «показано N из M» и кнопка «Показать ещё»; пока первый ответ в пути
   (`catalogLoading`), сетка показывает `skeletonMarkup()` — 6 карточек-заглушек
   без фото (`book-card--skeleton`, `aria-busy="true"`), а счётчик вместо «0 книг»

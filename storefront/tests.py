@@ -9,6 +9,7 @@
 
 import json
 import os
+import re
 import shutil
 import tempfile
 from pathlib import Path
@@ -173,6 +174,29 @@ class CatalogApiTests(TestCase):
     def test_page_size_is_capped(self):
         data = self.client.get('/api/books/?page_size=1000').json()
         self.assertEqual(data['page_size'], 60)
+
+    def test_default_page_size_is_30(self):
+        """Витрина показывает по 30 книг: без page_size API отдаёт 30."""
+        data = self.client.get('/api/books/').json()
+        self.assertEqual(data['page_size'], 30)
+
+    def test_frontend_page_size_matches_api_default(self):
+        """PAGE_LIMIT в shop.js и DEFAULT_PAGE_SIZE в api.js равны дефолту API.
+
+        Значение 30 живёт в трёх местах (shop.js, api.js, настройки Django);
+        тест не даёт им разойтись при следующей правке.
+        """
+        base = Path(settings.BASE_DIR)
+        shop_src = (base / 'knigi' / 'assets' / 'js' / 'shop.js').read_text(encoding='utf-8')
+        api_src = (base / 'knigi' / 'assets' / 'js' / 'api.js').read_text(encoding='utf-8')
+        shop_limit = int(re.search(r'PAGE_LIMIT = (\d+)', shop_src).group(1))
+        api_limit = int(re.search(r'DEFAULT_PAGE_SIZE = (\d+)', api_src).group(1))
+        default_page_size = self.client.get('/api/books/').json()['page_size']
+
+        self.assertEqual(shop_limit, default_page_size,
+                         'PAGE_LIMIT в shop.js разошёлся с размером страницы API')
+        self.assertEqual(api_limit, default_page_size,
+                         'DEFAULT_PAGE_SIZE в api.js разошёлся с размером страницы API')
 
     def test_filter_by_genre_and_search(self):
         make_book(title='Евгений Онегин', author='А. С. Пушкин', genre='classic')

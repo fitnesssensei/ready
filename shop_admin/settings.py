@@ -154,7 +154,8 @@ SHOWCASE_DIST_DIR = config('SHOWCASE_DIST_DIR', default=str(BASE_DIR / 'knigi' /
 SHOWCASE_MAX_AGE = config('SHOWCASE_MAX_AGE', default=0, cast=int)
 
 # Каталог витрины: размер страницы и потолок (сервер слабый — 1 vCPU).
-STOREFRONT_PAGE_SIZE = config('STOREFRONT_PAGE_SIZE', default=24, cast=int)
+# Витрина показывает по 30 книг, «Показать ещё» добавляет ещё 30 (PAGE_LIMIT в knigi/assets/js/shop.js).
+STOREFRONT_PAGE_SIZE = config('STOREFRONT_PAGE_SIZE', default=30, cast=int)
 STOREFRONT_MAX_PAGE_SIZE = config('STOREFRONT_MAX_PAGE_SIZE', default=60, cast=int)
 # Сколько секунд кэшировать списки жанров/сохранности (LocMemCache, свой у воркера).
 STOREFRONT_CACHE_TTL = config('STOREFRONT_CACHE_TTL', default=300, cast=int)

@@ -46,7 +46,7 @@ from .serializers import CONDITION_LABELS, GENRE_LABELS, book_to_dict
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_PAGE_SIZE = getattr(settings, 'STOREFRONT_PAGE_SIZE', 24)
+DEFAULT_PAGE_SIZE = getattr(settings, 'STOREFRONT_PAGE_SIZE', 30)
 MAX_PAGE_SIZE = getattr(settings, 'STOREFRONT_MAX_PAGE_SIZE', 60)
 CACHE_TTL = getattr(settings, 'STOREFRONT_CACHE_TTL', 300)
 # Кэш каталога короче справочников: данные меняются заказами (остатки).

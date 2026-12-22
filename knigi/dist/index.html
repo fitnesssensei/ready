@@ -1693,6 +1693,11 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
 
   var BASE = '/api';
 
+  // Размер страницы каталога по умолчанию: витрина показывает по 30 книг,
+  // «Показать ещё» запрашивает следующую страницу (page + 1) тем же размером.
+  // Потолок сервера — 60 (STOREFRONT_MAX_PAGE_SIZE).
+  var DEFAULT_PAGE_SIZE = 30;
+
   // Сортировки витрины → значения API
   var SORT_TO_API = {
     popular: 'popular',
@@ -1820,7 +1825,7 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
     }
 
     add('page', page || 1);
-    add('page_size', pageSize || 60);
+    add('page_size', pageSize || DEFAULT_PAGE_SIZE);
 
     if (state.category && state.category !== 'all') add('category', state.category);
     if (state.query) add('q', state.query);
@@ -2015,7 +2020,7 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
   var categories = window.GORY_KNIG_CATEGORIES || [];
   var conditions = window.GORY_KNIG_CONDITIONS || [];
   var api = window.GORY_KNIG_API || null;
-  var PAGE_LIMIT = 60;  // столько же, сколько максимум на сервере
+  var PAGE_LIMIT = 30;  // по 30 книг на страницу: «Показать ещё» добавляет ещё 30 (потолок API — 60)
   var catalogMeta = { count: 0, page: 1, pages: 1 };
   // Сколько карточек-заглушек рисуем, пока каталог грузится: на медленном
   // интернете витрина не должна выглядеть пустой («0 книг»)

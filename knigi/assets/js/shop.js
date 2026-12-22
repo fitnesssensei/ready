@@ -14,7 +14,7 @@
   var categories = window.GORY_KNIG_CATEGORIES || [];
   var conditions = window.GORY_KNIG_CONDITIONS || [];
   var api = window.GORY_KNIG_API || null;
-  var PAGE_LIMIT = 60;  // столько же, сколько максимум на сервере
+  var PAGE_LIMIT = 30;  // по 30 книг на страницу: «Показать ещё» добавляет ещё 30 (потолок API — 60)
   var catalogMeta = { count: 0, page: 1, pages: 1 };
   // Сколько карточек-заглушек рисуем, пока каталог грузится: на медленном
   // интернете витрина не должна выглядеть пустой («0 книг»)
