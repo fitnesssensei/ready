@@ -795,9 +795,9 @@ media/ozon_templates/
 Основные URL находятся в `shop_admin/urls.py`.
 
 ```txt
-/                 → витрина «Горы книг» (knigi/dist/index.html)
-/desktop.html     → витрина, настольная версия
-/mobile.html      → витрина, мобильная версия
+/                 → витрина «Горы книг» (knigi/dist/index.html, единая страница)
+/desktop.html     → старый адрес настольной версии, 301 на /
+/mobile.html      → старый адрес мобильной версии, 301 на /
 /robots.txt       → robots.txt (админка и API закрыты)
 /sitemap.xml      → карта сайта витрины
 /admin/           → Django Admin
@@ -1141,7 +1141,7 @@ bash deploy/optimize_A.sh --dry-run
 python manage.py publish_books --source ozon --limit 500 --dry-run
 python manage.py publish_books --source ozon --limit 500
 python manage.py publish_books --genre classic --unpublish --limit 100
-# Демо-каталог для локальной проверки (14 лотов из knigi/assets/js/data.js, нужен node)
+# Демо-каталог для локальной проверки (14 лотов из knigi/tests/fixtures/catalog.js, нужен node)
 python manage.py seed_demo_books
 python manage.py seed_demo_books --purge
 # Пересобрать статическую витрину (нужен node + системный zip)
@@ -1655,15 +1655,16 @@ python manage.py test admin_panel -v2 # Ran 25 tests ... OK (БД не подн�
 | Сборка | `cd knigi && node scripts/build-site.js` (нужен node + системный `zip`) |
 | Тесты витрины | `cd knigi && node --test` |
 | Django-приложение | `storefront/` (`api.py`, `views.py`, `urls.py`, `serializers.py`, `tests.py`) |
-| Маршруты | `/`, `/desktop.html`, `/mobile.html`, `/api/...` — в `shop_admin/urls.py` |
+| Маршруты | `/`, `/api/...` — в `shop_admin/urls.py` (`/desktop.html` и `/mobile.html` — старые адреса, 301 на `/`) |
 | Пример конфига nginx | `deploy/nginx-ready.conf.example` |
 
 ### Как витрина получает данные
 
 `knigi/assets/js/api.js` забирает каталог из `/api/books/`, жанры и сохранность —
 из `/api/categories/` и `/api/conditions/`, заказ отправляет в `/api/orders/`.
-Если API недоступен (страницу открыли с диска) — `shop.js` работает на демо-каталоге
-`knigi/assets/js/data.js` и показывает плашку «каталог временно недоступен».
+Если API недоступен, `shop.js` показывает плашку «Каталог временно недоступен»
+и заглушку «Каталог пополняется»; демо-каталога в сборке нет (фикстура
+`knigi/tests/fixtures/catalog.js` — только для тестов и `seed_demo_books`).
 
 ### Что попадает в каталог
 
@@ -1699,6 +1700,12 @@ python manage.py test admin_panel -v2 # Ran 25 tests ... OK (БД не подн�
 | `desc` | `description` | в каталоге обрезается до 400 символов |
 | — | `photos[0]` | `photo_url` (префикс `MEDIA_BASE_URL`) |
 | — | `photos` | `photos` — все фото книги для карусели витрины (порядок админки) |
+
+Картинки: `photos` — полные снимки (их показывает окно книги), витрина грузит
+их лениво: сразу только активный слайд и соседний, остальные — `data-src` при
+листании. Поле `thumbs` (превью WebP 480 px) витрина уже понимает, но API его
+пока не отдаёт: шаг 2 плана `PLANSmd/planVesVitriny.md` пропущен, карточка
+работает на оригиналах; при ошибке превью подменяется оригиналом (`data-full`).
 
 ### Настройки (`shop_admin/settings.py`)
 

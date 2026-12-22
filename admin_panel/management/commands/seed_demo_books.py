@@ -46,7 +46,7 @@ DEMO_SKU_PREFIX = 'DEMO-'
 
 
 class Command(BaseCommand):
-    help = 'Импортирует 14 демо-книг из knigi/assets/js/data.js (только для локальной проверки)'
+    help = 'Импортирует 14 демо-книг из knigi/tests/fixtures/catalog.js (только для локальной проверки)'
 
     def add_arguments(self, parser):
         parser.add_argument('--dry-run', action='store_true', help='Только показать, что будет создано.')
@@ -115,12 +115,12 @@ class Command(BaseCommand):
         except FileNotFoundError as exc:
             raise CommandError('Для демо-каталога нужен node (только локально).') from exc
         except subprocess.CalledProcessError as exc:
-            raise CommandError('node не смог прочитать data.js: ' + (exc.stderr or '').strip()) from exc
+            raise CommandError('node не смог прочитать catalog.js: ' + (exc.stderr or '').strip()) from exc
 
         try:
             books = json.loads(completed.stdout or '[]')
         except json.JSONDecodeError as exc:
-            raise CommandError('Не удалось разобрать JSON из data.js') from exc
+            raise CommandError('Не удалось разобрать JSON из catalog.js') from exc
         if not isinstance(books, list) or not books:
-            raise CommandError('В data.js нет GORY_KNIG_BOOKS')
+            raise CommandError('В catalog.js нет GORY_KNIG_BOOKS')
         return books
