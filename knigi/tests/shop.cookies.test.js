@@ -68,7 +68,7 @@ test('куки: «Принять» запоминает согласие и пр
   assert.strictEqual(env.storage.get(COOKIES_KEY), '1', 'согласие не записано');
   assert.ok(!bar.classList.contains('is-open'), 'плашка осталась на экране');
   assert.strictEqual(bar.attrs['aria-hidden'], 'true', 'плашка не скрыта от скринридера');
-  assert.ok(lastToast(env).includes('больше не показываем'), 'нет уведомления о согласии');
+  assert.strictEqual(lastToast(env), '', 'после согласия тост показываться не должен');
 });
 
 test('куки: пока плашка открыта, у body есть запас снизу', () => {
