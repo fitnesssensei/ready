@@ -279,6 +279,10 @@ def make_thumb(data, width=THUMB_WIDTH, quality=THUMB_QUALITY):
 
     try:
         image = Image.open(io.BytesIO(data))
+        # JPEG сразу декодируем в уменьшенном масштабе (draft): фото с телефона
+        # 4000+ px иначе декодируются и сжимаются в 480px по ~0.5 с на снимок.
+        # Квадратная цель учитывает EXIF-поворот; для PNG/WebP draft — no-op.
+        image.draft('RGB', (width, width))
         image = ImageOps.exif_transpose(image)
         if image.mode in ('RGBA', 'LA', 'P'):
             rgba = image.convert('RGBA')

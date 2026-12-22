@@ -630,6 +630,19 @@ class MakeThumbTests(SimpleTestCase):
         self.assertEqual(image.mode, 'RGB')
         self.assertEqual(image.size, (480, 480))
 
+    def test_exif_rotation_is_applied_with_draft(self):
+        # Кадр 1200×1600 с EXIF orientation=6 показывается повёрнутым на 90°:
+        # превью должно быть горизонтальным 480×360 (draft не ломает поворот).
+        image = Image.new('RGB', (1200, 1600), (200, 100, 50))
+        exif = image.getexif()
+        exif[274] = 6
+        buffer = io.BytesIO()
+        image.save(buffer, format='JPEG', exif=exif)
+
+        result = Image.open(io.BytesIO(make_thumb(buffer.getvalue())))
+
+        self.assertEqual(result.size, (480, 360))
+
     def test_invalid_image_raises_storage_error(self):
         with self.assertRaises(PhotoStorageError):
             make_thumb(b'not an image')
