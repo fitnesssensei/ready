@@ -200,8 +200,11 @@ test('подвал: реквизиты ИП слева в подвале, ссы
   // Порядок: строки «Сочи, Дагомыс» → реквизиты → копирайт
   const note = footer.indexOf('Дагомыс');
   const dlStart = footer.indexOf('<dl class="footer__requisites"');
-  const copy = footer.indexOf('data-year');
+  const copy = footer.indexOf('© 2012 ГОРА-КНИГ');
   assert.ok(note > -1 && dlStart > note && copy > dlStart, 'реквизиты стоят не между «Сочи, Дагомыс» и копирайтом');
+  assert.ok(footer.includes('© 2012 ГОРА-КНИГ'), 'в подвале нет подписи «© 2012 ГОРА-КНИГ»');
+  assert.ok(!footer.includes('демонстрационный проект'), 'в подвале осталась подпись «демонстрационный проект»');
+  assert.ok(!footer.includes('data-year'), 'в подвале осталась автоподстановка года');
   // В секции «О магазине» реквизитов быть не должно — только в подвале
   const about = (index.match(/<section[^>]*id="about"[\s\S]*?<\/section>/) || [''])[0];
   assert.ok(about && !about.includes('ОГРНИП'), 'реквизиты остались в секции «О магазине»');
