@@ -50,6 +50,10 @@ function makeApi(options = {}) {
           { value: 'poetry', label: 'Поэзия', count: 1 },
         ],
         conditions: [{ value: 'veriGood', label: 'Очень хорошая', count: 1 }],
+        authors: [
+          { value: 'all', label: 'Все авторы', count: books.length },
+          { value: 'Автор', label: 'Автор', count: 1 },
+        ],
       });
     },
     sendOrder(payload) {
@@ -82,6 +86,7 @@ function createApiEnv(api, extraNodes = {}, storage = {}, search = '') {
     '[data-sort]': [makeElement()],
     '[data-condition-list]': [makeElement()],
     '[data-category-list]': [makeElement({ attrs: { 'data-category-list': 'side' } })],
+    '[data-author-list]': [makeElement()],
     '[data-toasts]': [makeElement()],
     ...extraNodes,
   };
@@ -175,6 +180,71 @@ test('API-режим: смена жанра перезапрашивает се�
   assert.strictEqual(api.calls.books.length, 2, 'новый запрос не ушёл');
   assert.strictEqual(api.calls.books[1].state.category, 'poetry');
   assert.strictEqual(api.calls.books[1].page, 1, 'фильтр должен начинать с первой страницы');
+});
+
+test('API-режим: авторы из фильтров рисуются в меню, клик шлёт author в запрос', async () => {
+  const api = makeApi({ pages: 2 });
+  const env = createApiEnv(api);
+  await flush();
+
+  assert.ok(
+    env.nodes['[data-author-list]'][0].innerHTML.includes('data-author="Автор"'),
+    'авторы из API не нарисованы'
+  );
+
+  env.click(clickTarget('[data-author]', { author: 'Автор' }));
+  await flush();
+
+  assert.strictEqual(api.calls.books.length, 2, 'новый запрос не ушёл');
+  assert.strictEqual(api.calls.books[1].state.author, 'Автор');
+  assert.strictEqual(api.calls.books[1].page, 1, 'фильтр должен начинать с первой страницы');
+
+  // «Показать ещё» не должно терять выбранного автора
+  env.click(clickTarget('[data-load-more]'));
+  await flush();
+  const more = api.calls.books[api.calls.books.length - 1];
+  assert.strictEqual(more.page, 2, '«Показать ещё» не запросило вторую страницу');
+  assert.strictEqual(more.state.author, 'Автор', '«Показать ещё» потеряло выбранного автора');
+});
+
+test('API-режим: поиск в меню не фильтрует каталог и не шлёт запрос', async () => {
+  const api = makeApi();
+  const env = createApiEnv(api);
+  await flush();
+
+  const input = makeElement({
+    attrs: { 'data-menu-search': 'categories' },
+    matches: ['[data-menu-search]'],
+    value: 'поэ',
+  });
+  env.input(input);
+  env.timers.flush();
+  await flush();
+
+  assert.strictEqual(api.calls.books.length, 1, 'поиск в меню ушёл в запрос каталога');
+});
+
+test('API-режим: сброс фильтров снимает автора и чистит поиск в меню', async () => {
+  const api = makeApi();
+  const env = createApiEnv(api);
+  await flush();
+
+  env.click(clickTarget('[data-author]', { author: 'Автор' }));
+  await flush();
+  assert.strictEqual(api.calls.books[1].state.author, 'Автор');
+
+  const searchInput = makeElement({
+    attrs: { 'data-menu-search': 'authors' },
+    matches: ['[data-menu-search]'],
+    value: 'тол',
+  });
+  env.nodes['[data-menu-search]'] = [searchInput];
+  env.click(clickTarget('[data-reset-filters]'));
+  await flush();
+
+  const last = api.calls.books[api.calls.books.length - 1];
+  assert.strictEqual(last.state.author, 'all', 'сброс не снял фильтр по автору');
+  assert.strictEqual(searchInput.value, '', 'сброс не очистил поиск в меню');
 });
 
 test('API-режим: заказ уходит на сервер, номер берётся из ответа', async () => {

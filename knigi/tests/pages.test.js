@@ -92,6 +92,10 @@ test('витрина: бургер-меню с разделами и жанра�
   assert.ok(html.includes('data-menu-categories'), 'нет кнопки «Рубрики»');
   assert.ok(html.includes('aria-controls="menu-categories"'), 'нет связи кнопки и списка');
   assert.ok(html.includes('id="menu-categories"'), 'нет списка жанров');
+  // «Авторы» — такой же аккордеон, как «Рубрики», со своим списком и поиском
+  assert.ok(html.includes('data-menu-authors'), 'нет кнопки «Авторы»');
+  assert.ok(html.includes('aria-controls="menu-authors"'), 'нет связи кнопки «Авторы» и списка');
+  assert.ok(html.includes('id="menu-authors"'), 'нет списка авторов');
 
   // Пункты меню: пять заглушек и «Рубрики» с жанрами
   const menuStart = html.indexOf('id="mobile-menu"');
@@ -114,6 +118,19 @@ test('витрина: бургер-меню с разделами и жанра�
     0,
     'жанры не должны быть захардкожены — их рисует shop.js'
   );
+  // Авторов тоже рисует shop.js — в разметке только контейнер списка
+  assert.ok(
+    menu.includes('data-author-list="chips"'),
+    'в «Авторах» нет контейнера для списка авторов'
+  );
+  assert.strictEqual(
+    (menu.match(/data-author="[^"]*"/g) || []).length,
+    0,
+    'авторы не должны быть захардкожены — их рисует shop.js'
+  );
+  // Поиск внутри обоих разделов меню
+  assert.ok(menu.includes('data-menu-search="categories"'), 'нет поиска по рубрикам');
+  assert.ok(menu.includes('data-menu-search="authors"'), 'нет поиска по авторам');
 
   assert.ok(!html.includes('toolbar__sort'), 'сортировка всё ещё в тулбаре');
 

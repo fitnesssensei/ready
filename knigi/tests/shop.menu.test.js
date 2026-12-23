@@ -100,6 +100,220 @@ test('меню: выбор жанра внутри панели закрывае
   assert.ok(!panel.classList.contains('is-open'), 'панель не закрылась после выбора жанра');
 });
 
+test('меню: кнопка «Авторы» раскрывает и сворачивает список авторов', () => {
+  const authorsList = makeElement();
+  const env = createSandbox({
+    nodes: {
+      '[data-cart-count]': [makeElement()],
+      '[data-fav-count]': [makeElement()],
+    },
+    byId: { 'menu-authors': authorsList },
+  });
+  const button = makeElement({ attrs: { 'aria-controls': 'menu-authors' } });
+  button.closest = (sel) => (sel === '[data-menu-authors]' ? button : null);
+
+  env.click(button);
+  assert.ok(authorsList.classList.contains('is-open'), 'список авторов не раскрылся');
+  assert.strictEqual(button.attrs['aria-expanded'], 'true');
+
+  env.click(button);
+  assert.ok(!authorsList.classList.contains('is-open'), 'список авторов не свернулся');
+  assert.strictEqual(button.attrs['aria-expanded'], 'false');
+});
+
+test('меню: выбор автора внутри панели закрывает её', () => {
+  const { env, panel } = createMenuEnv();
+  env.nodes['[data-panel].is-open'] = [panel];
+
+  const chip = makeElement({ dataset: { author: 'Лев Толстой' } });
+  chip.closest = (sel) => {
+    if (sel === '[data-author]') return chip;
+    if (sel === '[data-panel]') return panel;
+    return null;
+  };
+  env.click(chip);
+
+  assert.ok(!panel.classList.contains('is-open'), 'панель не закрылась после выбора автора');
+});
+
+// Список авторов для меню: «Все авторы» + total штук по убыванию количества
+// плюс редкий автор, который в топ-30 не попадает
+function authorsFixture(total = 40) {
+  const list = [{ value: 'all', label: 'Все авторы', count: 0 }];
+  for (let index = 1; index <= total; index += 1) {
+    list.push({ value: 'Автор ' + index, label: 'Автор ' + index, count: total - index + 1 });
+  }
+  list.push({ value: 'Лев Толстой', label: 'Лев Толстой', count: 1 });
+  return list;
+}
+
+test('меню авторы: без поиска «Все авторы» и топ-30, поиск идёт по всему списку', () => {
+  const authorList = makeElement();
+  const env = createSandbox({
+    nodes: {
+      '[data-author-list]': [authorList],
+      '[data-cart-count]': [makeElement()],
+      '[data-fav-count]': [makeElement()],
+    },
+    window: { GORY_KNIG_AUTHORS: authorsFixture() },
+    catalog: false,
+  });
+
+  const chips = (html) => (html.match(/data-author="/g) || []).length;
+  assert.ok(authorList.innerHTML.includes('data-author="all"'), 'нет чипа «Все авторы»');
+  assert.strictEqual(chips(authorList.innerHTML), 31, 'должно быть 30 авторов топа плюс «Все авторы»');
+  assert.ok(!authorList.innerHTML.includes('Лев Толстой'), 'автор вне топа попал в список без поиска');
+
+  const input = makeElement({
+    attrs: { 'data-menu-search': 'authors' },
+    matches: ['[data-menu-search]'],
+    value: 'толстой',
+  });
+  env.input(input);
+  env.timers.flush();
+
+  assert.ok(authorList.innerHTML.includes('data-author="Лев Толстой"'), 'поиск не нашёл автора вне топа');
+  assert.strictEqual(chips(authorList.innerHTML), 2, 'в результате поиска лишние авторы');
+
+  // Поиск без совпадений показывает подсказку, а не пустой блок
+  const empty = makeElement({
+    attrs: { 'data-menu-search': 'authors' },
+    matches: ['[data-menu-search]'],
+    value: 'неттакого',
+  });
+  env.input(empty);
+  env.timers.flush();
+  assert.ok(authorList.innerHTML.includes('Ничего не найдено'), 'нет подсказки о пустом поиске');
+  assert.ok(!authorList.innerHTML.includes('data-author="all"'), '«Все авторы» остались при пустом поиске');
+});
+
+test('меню рубрики: поиск сужает жанры, «Все книги» остаётся', () => {
+  const categoryList = makeElement({ attrs: { 'data-category-list': 'chips' } });
+  const env = createSandbox({
+    nodes: {
+      '[data-category-list]': [categoryList],
+      '[data-cart-count]': [makeElement()],
+      '[data-fav-count]': [makeElement()],
+    },
+    // catalog: false — фикстура каталога перезаписала бы свои жанры поверх наших
+    catalog: false,
+    window: {
+      GORY_KNIG_CATEGORIES: [
+        { value: 'all', label: 'Все книги', count: 0 },
+        { value: 'poetry', label: 'Поэзия', count: 3 },
+        { value: 'prose', label: 'Проза', count: 5 },
+      ],
+    },
+  });
+
+  const input = makeElement({
+    attrs: { 'data-menu-search': 'categories' },
+    matches: ['[data-menu-search]'],
+    value: 'поэ',
+  });
+  env.input(input);
+  env.timers.flush();
+
+  assert.ok(categoryList.innerHTML.includes('data-category="poetry"'), 'жанр по запросу не найден');
+  assert.ok(!categoryList.innerHTML.includes('data-category="prose"'), 'посторонний жанр остался');
+  assert.ok(categoryList.innerHTML.includes('data-category="all"'), 'пункт «Все книги» пропал');
+
+  // Поиск без совпадений показывает подсказку
+  const empty = makeElement({
+    attrs: { 'data-menu-search': 'categories' },
+    matches: ['[data-menu-search]'],
+    value: 'неттакого',
+  });
+  env.input(empty);
+  env.timers.flush();
+  assert.ok(categoryList.innerHTML.includes('Ничего не найдено'), 'нет подсказки о пустом поиске');
+});
+
+test('меню авторы: имя автора экранируется в разметке чипа', () => {
+  const authorList = makeElement();
+  createSandbox({
+    nodes: {
+      '[data-author-list]': [authorList],
+      '[data-cart-count]': [makeElement()],
+      '[data-fav-count]': [makeElement()],
+    },
+    catalog: false,
+    window: {
+      GORY_KNIG_AUTHORS: [
+        { value: 'all', label: 'Все авторы', count: 0 },
+        { value: 'Автор "Кавычки" <b>&', label: 'Автор "Кавычки" <b>&', count: 1 },
+      ],
+    },
+  });
+
+  assert.ok(
+    authorList.innerHTML.includes('data-author="Автор &quot;Кавычки&quot; &lt;b&gt;&amp;"'),
+    'имя автора не экранировано в data-author'
+  );
+  assert.ok(!authorList.innerHTML.includes('<b>'), 'тег из имени автора попал в разметку');
+});
+
+test('меню: после поиска выбранный чип остаётся подсвеченным', () => {
+  const categoryList = makeElement({ attrs: { 'data-category-list': 'chips' } });
+  const activeChip = makeElement({ dataset: { category: 'poetry' } });
+  activeChip.closest = (sel) => (sel === '[data-category]' ? activeChip : null);
+  const env = createSandbox({
+    nodes: {
+      '[data-category-list]': [categoryList],
+      '[data-category]': [activeChip],
+      '[data-cart-count]': [makeElement()],
+      '[data-fav-count]': [makeElement()],
+    },
+    catalog: false,
+    window: {
+      GORY_KNIG_CATEGORIES: [
+        { value: 'all', label: 'Все книги', count: 0 },
+        { value: 'poetry', label: 'Поэзия', count: 3 },
+      ],
+    },
+  });
+
+  env.click(activeChip);
+  // Сбрасываем подсветку, как её сбросила бы перерисовка innerHTML,
+  // и проверяем, что поиск в меню её возвращает
+  delete activeChip.attrs['aria-pressed'];
+  activeChip.classList.remove('is-active');
+
+  const input = makeElement({
+    attrs: { 'data-menu-search': 'categories' },
+    matches: ['[data-menu-search]'],
+    value: 'поэ',
+  });
+  env.input(input);
+  env.timers.flush();
+
+  assert.strictEqual(activeChip.attrs['aria-pressed'], 'true', 'выбранный жанр потерял aria-pressed');
+  assert.ok(activeChip.classList.contains('is-active'), 'выбранный жанр потерял подсветку');
+});
+
+test('локальный режим: клик по автору фильтрует каталог без запроса к API', () => {
+  const catalog = makeElement();
+  const env = createSandbox({
+    nodes: {
+      '[data-catalog]': [catalog],
+      '[data-cart-count]': [makeElement()],
+      '[data-fav-count]': [makeElement()],
+    },
+    catalog: false,
+    catalogBooks: [
+      { id: '1', title: 'Война и мир', author: ' Лев Толстой ', price: 100, category: 'Проза', condition: 'Отличная', year: 1873, popularity: 2 },
+      { id: '2', title: 'Герой нашего времени', author: 'М. Лермонтов', price: 200, category: 'Проза', condition: 'Отличная', year: 1840, popularity: 1 },
+    ],
+  });
+
+  const chip = makeElement({ dataset: { author: 'Лев Толстой' } });
+  chip.closest = (sel) => (sel === '[data-author]' ? chip : null);
+  env.click(chip);
+
+  assert.ok(catalog.innerHTML.includes('Война и мир'), 'книга автора не осталась в каталоге');
+  assert.ok(!catalog.innerHTML.includes('Герой нашего времени'), 'книга другого автора не отфильтрована');
+});
+
 // Окружение с панелями избранного и корзины: их открывают кнопки нижнего меню
 function createTabbarEnv() {
   const favorites = makeElement();

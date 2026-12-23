@@ -149,6 +149,9 @@
     add('page_size', pageSize || DEFAULT_PAGE_SIZE);
 
     if (state.category && state.category !== 'all') add('category', state.category);
+    // Автор из раздела «Авторы» бургер-меню: сервер сравнивает имя без
+    // пробелов по краям (Trim), значение приходит из /api/authors/
+    if (state.author && state.author !== 'all') add('author', state.author);
     if (state.query) add('q', state.query);
     if (state.sort && SORT_TO_API[state.sort]) add('sort', SORT_TO_API[state.sort]);
     if (state.maxPrice) add('max_price', state.maxPrice);
@@ -212,6 +215,19 @@
     return items;
   }
 
+  // Авторы: сервер отдаёт всех (на проде ~660), в начало — пункт «Все авторы»
+  function mapAuthors(list) {
+    var items = [{ value: 'all', label: 'Все авторы', count: 0 }];
+    (list || []).forEach(function (row) {
+      items.push({
+        value: row.code,
+        label: row.label || row.code,
+        count: numberOrZero(row.count)
+      });
+    });
+    return items;
+  }
+
   function mapConditions(list) {
     return (list || []).map(function (row) {
       return { value: row.code, label: row.label || row.code, count: numberOrZero(row.count) };
@@ -224,6 +240,7 @@
     base: BASE,
     mapBook: mapBook,
     mapCategories: mapCategories,
+    mapAuthors: mapAuthors,
     mapConditions: mapConditions,
     buildQuery: buildQuery,
     csrfToken: csrfToken,
@@ -268,17 +285,19 @@
       });
     },
 
-    // Жанры и сохранность, которые реально есть на витрине
+    // Жанры, сохранность и авторы, которые реально есть на витрине
     loadFilters: function (onUpdate) {
       var name = 'filters';
 
       var network = Promise.all([
         getJSON(BASE + '/categories/'),
-        getJSON(BASE + '/conditions/')
+        getJSON(BASE + '/conditions/'),
+        getJSON(BASE + '/authors/')
       ]).then(function (responses) {
         var result = {
           categories: mapCategories(responses[0]),
-          conditions: mapConditions(responses[1])
+          conditions: mapConditions(responses[1]),
+          authors: mapAuthors(responses[2])
         };
         writeCache(name, result);
         return result;
@@ -296,6 +315,8 @@
       return Promise.resolve({
         categories: cached.categories,
         conditions: cached.conditions,
+        // В кэше, записанном до появления раздела «Авторы», поля authors нет
+        authors: cached.authors || [],
         cached: true
       });
     },

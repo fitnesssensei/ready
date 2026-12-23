@@ -261,6 +261,22 @@ section[id], footer[id] { scroll-margin-top: 132px; }
 .menu-nav__group { display: none; padding: 14px 0; border-bottom: 1px solid var(--line); }
 .menu-nav__group.is-open { display: block; }
 .menu-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+/* Поиск внутри раздела меню («Рубрики», «Авторы»): фильтрует чипы под полем */
+.menu-search { display: block; margin-bottom: 10px; }
+.menu-search input {
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+  font-size: 14px;
+  outline: none;
+  transition: border-color 0.2s var(--ease);
+}
+.menu-search input:focus { border-color: var(--ink); }
+.menu-search input::placeholder { color: var(--muted); }
+/* «Ничего не найдено» в разделе меню, когда поиск не дал совпадений */
+.menu-empty { font-size: 13px; color: var(--muted); }
 
 .filter-group { display: grid; gap: 8px; }
 .filter-group__title { font-size: 10.5px; font-weight: 600; letter-spacing: 0.15em; text-transform: uppercase; color: var(--muted); }

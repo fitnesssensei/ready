@@ -181,20 +181,52 @@ test('кэш: вторая страница не кэшируется', async ()
 
 test('кэш: фильтры кэшируются и обновляются', async () => {
   const { api, calls } = loadApi({
-    answer: (url) => ({
-      body: url.indexOf('categories') !== -1
-        ? [{ code: 'poetry', label: 'Поэзия', count: 3 }]
-        : [{ code: 'good', label: 'Хорошая', count: 2 }],
-    }),
+    answer: (url) => {
+      if (url.indexOf('categories') !== -1) return { body: [{ code: 'poetry', label: 'Поэзия', count: 3 }] };
+      if (url.indexOf('authors') !== -1) return { body: [{ code: 'Лев Толстой', label: 'Лев Толстой', count: 2 }] };
+      return { body: [{ code: 'good', label: 'Хорошая', count: 2 }] };
+    },
   });
 
   const first = await api.loadFilters();
   assert.strictEqual(first.categories[1].value, 'poetry');
-  assert.strictEqual(calls.length, 2, 'первый вызов должен сходить за двумя списками');
+  assert.strictEqual(first.authors[1].value, 'Лев Толстой');
+  assert.strictEqual(calls.length, 3, 'первый вызов должен сходить за тремя списками');
 
   const cached = await api.loadFilters();
   assert.strictEqual(cached.cached, true, 'фильтры не взялись из кэша');
   assert.strictEqual(cached.conditions[0].value, 'good');
+  assert.strictEqual(cached.authors[1].value, 'Лев Толстой', 'авторы не сохранились в кэше фильтров');
+});
+
+test('кэш: старый кэш фильтров без авторов не ломает loadFilters', async () => {
+  const storage = createStorage();
+  // Запись кэша, сделанная до появления раздела «Авторы»: поля authors нет
+  storage.setItem(PREFIX + 'filters', JSON.stringify({
+    ts: Date.now(),
+    data: {
+      categories: [{ value: 'all', label: 'Все книги', count: 0 }],
+      conditions: [],
+    },
+  }));
+  const { api } = loadApi({
+    storage,
+    answer: (url) => {
+      if (url.indexOf('categories') !== -1) return { body: [] };
+      if (url.indexOf('authors') !== -1) return { body: [{ code: 'Лев Толстой', label: 'Лев Толстой', count: 1 }] };
+      return { body: [] };
+    },
+  });
+
+  let updated = null;
+  const cached = await api.loadFilters((filters) => { updated = filters; });
+  assert.strictEqual(cached.cached, true, 'старый кэш не отдан');
+  // Массив пришёл из другого контекста vm — сравниваем длину, а не deepStrictEqual
+  assert.strictEqual(cached.authors.length, 0, 'у старого кэша авторов быть не должно');
+
+  // Свежий ответ приходит вторым вызовом и заполняет авторов
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(updated && updated.authors[1].value === 'Лев Толстой', 'свежие авторы не пришли вторым вызовом');
 });
 
 test('кэш: clearCache чистит только свои ключи', async () => {

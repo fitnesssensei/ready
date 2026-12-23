@@ -16,10 +16,26 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m6 9 6 6 6-6" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button>
       <div class="menu-nav__group" id="menu-categories">
+        <!-- Поиск по рубрикам: сужает чипы жанров по названию -->
+        <div class="menu-search">
+          <input type="search" placeholder="Поиск по рубрикам" aria-label="Поиск по рубрикам" data-menu-search="categories" autocomplete="off">
+        </div>
         <!-- Жанры рисует shop.js по данным /api/categories/ -->
         <div class="menu-chips" role="group" aria-label="Рубрики каталога" data-category-list="chips"></div>
       </div>
-      <button type="button">Авторы</button>
+      <!-- «Авторы» — такой же аккордеон, как «Рубрики»: чипы и поиск -->
+      <button type="button" data-menu-authors aria-expanded="false" aria-controls="menu-authors">
+        Авторы
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m6 9 6 6 6-6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <div class="menu-nav__group" id="menu-authors">
+        <!-- Поиск по авторам: ищет по всему списку из /api/authors/, а не по топ-30 -->
+        <div class="menu-search">
+          <input type="search" placeholder="Поиск по авторам" aria-label="Поиск по авторам" data-menu-search="authors" autocomplete="off">
+        </div>
+        <!-- Авторов рисует shop.js: без поиска топ-30, с поиском — все совпадения -->
+        <div class="menu-chips" role="group" aria-label="Авторы каталога" data-author-list="chips"></div>
+      </div>
       <button type="button">Уценённые книги</button>
       <button type="button">Скупка</button>
       <!-- «Вход» открывает ту же шторку, что и «Профиль» в нижнем меню.

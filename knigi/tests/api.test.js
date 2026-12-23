@@ -207,20 +207,33 @@ test('api: без cookie CSRF-заголовок пустой, но запрос
   assert.strictEqual(calls[0].config.headers['X-CSRFToken'], '');
 });
 
-test('api: loadFilters склеивает жанры, сохранность и пункт «Все книги»', async () => {
-  const { api } = loadApi({
-    answer: (url) => ({
-      body: url.indexOf('categories') !== -1
-        ? [{ code: 'poetry', label: 'Поэзия', count: 3 }]
-        : [{ code: 'good', label: 'Хорошая', count: 2 }],
-    }),
+test('api: loadFilters склеивает жанры, сохранность, авторов и пункты «Все …»', async () => {
+  const { api, calls } = loadApi({
+    answer: (url) => {
+      if (url.indexOf('categories') !== -1) return { body: [{ code: 'poetry', label: 'Поэзия', count: 3 }] };
+      if (url.indexOf('authors') !== -1) return { body: [{ code: 'Лев Толстой', label: 'Лев Толстой', count: 2 }] };
+      return { body: [{ code: 'good', label: 'Хорошая', count: 2 }] };
+    },
   });
 
   const filters = await api.loadFilters();
 
+  assert.strictEqual(calls.length, 3, 'должно уйти три запроса справочников');
   assert.strictEqual(JSON.stringify(filters.categories[0]), JSON.stringify({ value: 'all', label: 'Все книги', count: 0 }));
   assert.strictEqual(JSON.stringify(filters.categories[1]), JSON.stringify({ value: 'poetry', label: 'Поэзия', count: 3 }));
   assert.strictEqual(JSON.stringify(filters.conditions[0]), JSON.stringify({ value: 'good', label: 'Хорошая', count: 2 }));
+  assert.strictEqual(JSON.stringify(filters.authors[0]), JSON.stringify({ value: 'all', label: 'Все авторы', count: 0 }));
+  assert.strictEqual(JSON.stringify(filters.authors[1]), JSON.stringify({ value: 'Лев Толстой', label: 'Лев Толстой', count: 2 }));
+});
+
+test('api: фильтр автора уходит в query-строку, «all» — нет', () => {
+  const { api } = loadApi();
+
+  const params = new URLSearchParams(api.buildQuery({ ...STATE, author: 'Лев Толстой' }, 1));
+  assert.strictEqual(params.get('author'), 'Лев Толстой');
+
+  const all = new URLSearchParams(api.buildQuery({ ...STATE, author: 'all' }, 1));
+  assert.ok(!all.has('author'), 'автор all ушёл в запрос');
 });
 
 test('api: loadBook забирает одну книгу по id и приводит к карточке витрины', async () => {

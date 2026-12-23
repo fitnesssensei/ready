@@ -12,9 +12,15 @@
   // заполнить страница: так тесты и seed_demo_books подают свои данные.
   var books = window.GORY_KNIG_BOOKS || [];
   var categories = window.GORY_KNIG_CATEGORIES || [];
+  // Авторы для раздела «Авторы» бургер-меню: приходят из /api/authors/ через
+  // loadFilters. В локальном режиме (без API) список пуст — авторы только с сервера
+  var authors = window.GORY_KNIG_AUTHORS || [];
   var conditions = window.GORY_KNIG_CONDITIONS || [];
   var api = window.GORY_KNIG_API || null;
   var PAGE_LIMIT = 30;  // по 30 книг на страницу: «Показать ещё» добавляет ещё 30 (потолок API — 60)
+  // В разделе «Авторы» без поиска показываем 30 самых «плодовитых» авторов:
+  // весь список (на проде ~660 имён) в шторку не влезет, его ищет строка поиска
+  var AUTHORS_TOP = 30;
   var catalogMeta = { count: 0, page: 1, pages: 1 };
   // Сколько карточек-заглушек рисуем, пока каталог грузится: на медленном
   // интернете витрина не должна выглядеть пустой («0 книг»)
@@ -46,8 +52,14 @@
   // ?book=<id> обрабатываем один раз — после первого ответа каталога
   var deepLinkDone = false;
 
+  // Текст поиска внутри разделов меню: 'categories' — рубрики, 'authors' — авторы.
+  // Хранится отдельно от state.query: поиск в меню каталог не фильтрует
+  var menuQueries = { categories: '', authors: '' };
+
   var state = {
     category: 'all',
+    // Автор из раздела «Авторы» меню: 'all' — без фильтра
+    author: 'all',
     conditions: [],
     rareOnly: false,
     maxPrice: PRICE_MAX,
@@ -226,6 +238,8 @@
     var query = state.query.trim().toLowerCase();
     var list = books.filter(function (book) {
       if (state.category !== 'all' && book.category !== state.category) return false;
+      // Имя сравниваем без пробелов по краям: сервер тоже режет их (Trim)
+      if (state.author !== 'all' && String(book.author || '').trim() !== state.author) return false;
       if (state.conditions.length && state.conditions.indexOf(book.condition) === -1) return false;
       if (state.rareOnly && !isRare(book)) return false;
       if (book.price > state.maxPrice) return false;
@@ -277,14 +291,80 @@
     return '<li><button type="button" data-category="' + esc(item.value) + '">' + label + counter + '</button></li>';
   }
 
-  // Разделы рисуются из данных: в режиме API это реальные жанры из БД
+  // Поиск внутри раздела меню: чип остаётся, если подпись содержит запрос
+  function menuMatches(label, query) {
+    if (!query) return true;
+    return String(label).toLowerCase().indexOf(query) !== -1;
+  }
+
+  // Подсветка выбранных чипов (жанр и автор). Вызывается и после поиска
+  // в меню: перерисовка innerHTML сбрасывает is-active и aria-pressed
+  function syncChipStates() {
+    document.querySelectorAll('[data-category]').forEach(function (button) {
+      var active = button.dataset.category === state.category;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', String(active));
+    });
+    document.querySelectorAll('[data-author]').forEach(function (button) {
+      var active = button.dataset.author === state.author;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', String(active));
+    });
+  }
+
+  // Разделы рисуются из данных: в режиме API это реальные жанры из БД.
+  // Поиск в разделе «Рубрики» сужает список жанров по названию
   function renderCategoryLists() {
+    var query = menuQueries.categories;
     document.querySelectorAll('[data-category-list]').forEach(function (node) {
       var style = node.getAttribute('data-category-list') || 'side';
-      node.innerHTML = categories.map(function (item) {
+      var list = categories.filter(function (item) {
+        // Пункт «Все книги» (сброс фильтра) остаётся всегда
+        return item.value === 'all' || menuMatches(item.label, query);
+      });
+      // Поиск не нашёл ни одного жанра — прячем и «Все книги»,
+      // вместо чипов показываем подсказку
+      var hasMatches = list.some(function (item) { return item.value !== 'all'; });
+      if (query && !hasMatches) {
+        node.innerHTML = '<span class="menu-empty">Ничего не найдено</span>';
+        return;
+      }
+      node.innerHTML = list.map(function (item) {
         return categoryMarkup(item, style);
       }).join('');
     });
+    syncChipStates();
+  }
+
+  // Чип автора в меню: data-author хранит имя как есть, его и шлём в API
+  function authorMarkup(item) {
+    return '<button class="chip" type="button" data-author="' + esc(item.value) + '">' +
+      esc(item.label) + '</button>';
+  }
+
+  // Авторы рисуются из /api/authors/: без поиска — топ-30 (сервер уже
+  // отсортировал по количеству книг), с поиском — все совпадения из списка
+  function renderAuthorLists() {
+    var query = menuQueries.authors;
+    document.querySelectorAll('[data-author-list]').forEach(function (node) {
+      // Список авторов ещё не пришёл (первый рендер до ответа API или кэш
+      // без авторов): раздел пустой, а не «Ничего не найдено»
+      if (!authors.length) { node.innerHTML = ''; return; }
+      var rest = authors.filter(function (item) {
+        return item.value !== 'all' && menuMatches(item.label, query);
+      });
+      if (!query) rest = rest.slice(0, AUTHORS_TOP);
+      // «Все авторы» — первым чипом; если поиск ничего не нашёл,
+      // его тоже прячем и показываем подсказку
+      var all = query && !rest.length
+        ? []
+        : authors.filter(function (item) { return item.value === 'all'; });
+      var list = all.concat(rest);
+      node.innerHTML = list.length
+        ? list.map(authorMarkup).join('')
+        : '<span class="menu-empty">Ничего не найдено</span>';
+    });
+    syncChipStates();
   }
 
   // Сохранность: в демо-данных это строки, из API — объекты {value, label}
@@ -449,11 +529,8 @@
       if (node.innerHTML !== html) node.innerHTML = html;
     });
 
-    document.querySelectorAll('[data-category]').forEach(function (button) {
-      var active = button.dataset.category === state.category;
-      button.classList.toggle('is-active', active);
-      button.setAttribute('aria-pressed', String(active));
-    });
+    // Подсветка выбранных жанра и автора — общая функция (см. syncChipStates)
+    syncChipStates();
 
     document.querySelectorAll('[data-category-count]').forEach(function (node) {
       var value = node.dataset.categoryCount;
@@ -509,6 +586,7 @@
   // Полная перерисовка: списки фильтров, каталог, корзина, избранное, профиль
   function renderAll() {
     renderCategoryLists();
+    renderAuthorLists();
     renderConditionLists();
     renderBadges();
     renderCatalog();
@@ -1625,8 +1703,9 @@
     if (!silent) restoreFocus();
   }
 
-  // Раскрывает и скрывает список жанров в меню по кнопке «Рубрики»
-  function toggleMenuCategories(button) {
+  // Раскрывает и скрывает раздел меню по кнопке-аккордеону:
+  // «Рубрики» (список жанров) и «Авторы» (список авторов) работают одинаково
+  function toggleMenuGroup(button) {
     var list = document.getElementById(button.getAttribute('aria-controls'));
     if (!list) return;
     var open = list.classList.toggle('is-open');
@@ -1754,12 +1833,26 @@
     toast('Добавили ' + added + ' ' + booksWord(added) + ' в корзину');
   }
 
+  // Сброс текста поиска внутри разделов меню («Рубрики», «Авторы»)
+  function clearMenuSearches() {
+    menuQueries.categories = '';
+    menuQueries.authors = '';
+    document.querySelectorAll('[data-menu-search]').forEach(function (input) {
+      input.value = '';
+    });
+  }
+
   function resetFilters() {
     state.category = 'all';
+    state.author = 'all';
     state.conditions = [];
     state.rareOnly = false;
     state.maxPrice = PRICE_MAX;
     state.query = '';
+    // Заодно чистим поиск в меню: иначе чипы там остаются отфильтрованными
+    clearMenuSearches();
+    renderCategoryLists();
+    renderAuthorLists();
     refreshCatalog();
   }
 
@@ -1932,14 +2025,27 @@
     }
     */
 
-    action = target.closest('[data-menu-categories]');
-    if (action) { toggleMenuCategories(action); return; }
+    // Аккордеоны меню: «Рубрики» и «Авторы» раскрываются одинаково
+    action = target.closest('[data-menu-categories]') || target.closest('[data-menu-authors]');
+    if (action) { toggleMenuGroup(action); return; }
 
     action = target.closest('[data-category]');
     if (action) {
       state.category = action.dataset.category;
       refreshCatalog();
       // Жанр выбран внутри меню — закрываем панель, чтобы был виден отфильтрованный каталог
+      if (action.closest('[data-panel]')) closePanels();
+      return;
+    }
+
+    action = target.closest('[data-author]');
+    if (action) {
+      // Повторный клик по тому же автору не гоняет каталог заново
+      if (state.author !== action.dataset.author) {
+        state.author = action.dataset.author;
+        refreshCatalog();
+      }
+      // Автор выбран внутри меню — закрываем панель, чтобы был виден отфильтрованный каталог
       if (action.closest('[data-panel]')) closePanels();
       return;
     }
@@ -2021,12 +2127,29 @@
     searchTimer = window.setTimeout(refreshCatalog, 140);
   }
 
+  // Таймер задержки поиска внутри разделов меню (см. onInput)
+  var menuSearchTimer = null;
+
   function onInput(event) {
     var input = event.target;
     if (!input.matches) return;
 
     if (input.matches('[data-search]')) {
       applySearch(input.value, input);
+      return;
+    }
+
+    if (input.matches('[data-menu-search]')) {
+      // Поиск внутри раздела меню: сужает чипы, каталог при этом не трогаем.
+      // Задержка как у поиска в шапке: список авторов (на проде ~660 имён)
+      // не перерисовывается на каждый символ
+      var section = input.getAttribute('data-menu-search');
+      menuQueries[section] = String(input.value || '').trim().toLowerCase();
+      window.clearTimeout(menuSearchTimer);
+      menuSearchTimer = window.setTimeout(function () {
+        if (section === 'categories') renderCategoryLists();
+        if (section === 'authors') renderAuthorLists();
+      }, 120);
       return;
     }
 
@@ -2239,6 +2362,7 @@
       function applyFilters(filters) {
         if (filters.categories && filters.categories.length) categories = filters.categories;
         if (filters.conditions && filters.conditions.length) conditions = filters.conditions;
+        if (filters.authors && filters.authors.length) authors = filters.authors;
         renderAll();
       }
       api.loadFilters(applyFilters).then(applyFilters).catch(function () {
