@@ -195,6 +195,55 @@ test('заказ: гостю поля пустые', () => {
     'у гостя в поле email что-то подставилось');
 });
 
+test('заказ: введённый телефон запоминается в профиль вошедшего', () => {
+  // У старого профиля может не быть телефона: он появится из формы заказа
+  // и в следующий раз подставится сам (решение человека 2026-12-23)
+  const USER_KEY = 'gory-knig:user:v1';
+  const env = createShopEnv({}, {
+    [CART_KEY]: JSON.stringify(['onegin']),
+    // Профиль без телефона — как у пользователей, вошедших до обновления
+    [USER_KEY]: JSON.stringify({ name: 'Анна', email: 'anna@mail.ru', phone: '' }),
+  });
+
+  env.click(clickTarget('[data-checkout]'));
+  const form = makeElement({ matches: ['[data-checkout-form]'] });
+  const field = (value) => ({ value, focus() {} });
+  form.elements = {
+    name: field('Анна'),
+    phone: field('+7 900 000-00-00'),
+    email: field('anna@mail.ru'),
+    agree: { checked: true },
+    delivery: field('courier'),
+  };
+  form.querySelectorAll = () => [];
+  env.submit(form);
+
+  assert.strictEqual(env.storage.get(USER_KEY),
+    JSON.stringify({ name: 'Анна', email: 'anna@mail.ru', phone: '+7 900 000-00-00' }),
+    'телефон из заказа не сохранился в профиль');
+});
+
+test('заказ: гостю профиль не создаётся', () => {
+  // Без входа запоминать контакты некуда — localStorage профиля не трогаем
+  const USER_KEY = 'gory-knig:user:v1';
+  const env = createShopEnv({}, { [CART_KEY]: JSON.stringify(['onegin']) });
+
+  env.click(clickTarget('[data-checkout]'));
+  const form = makeElement({ matches: ['[data-checkout-form]'] });
+  const field = (value) => ({ value, focus() {} });
+  form.elements = {
+    name: field('Иван'),
+    phone: field('+7 999 123-45-67'),
+    email: field('ivan@example.ru'),
+    agree: { checked: true },
+    delivery: field('courier'),
+  };
+  form.querySelectorAll = () => [];
+  env.submit(form);
+
+  assert.strictEqual(env.storage.get(USER_KEY), undefined, 'гостю создался профиль из заказа');
+});
+
 test('подписка: пустой email и успешная отправка', () => {
   const env = createShopEnv();
   const emailInput = makeElement({ value: '' });

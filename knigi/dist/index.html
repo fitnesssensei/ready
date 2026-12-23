@@ -4212,6 +4212,11 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
       return;
     }
 
+    // Вошедшему запоминаем контакты из формы заказа: у старых профилей может
+    // не быть телефона, тогда он появится здесь и в следующий раз подставится
+    // сам (решение человека 2026-12-23)
+    rememberCheckoutContacts(name.value.trim(), phone.value.trim(), email.value.trim());
+
     // Заказ на сервер: сумма пересчитывается по ценам в БД (/api/orders/)
     if (api && dataSource === 'api' && canOrderOnServer()) {
       sendOrderToServer(form);
@@ -4235,6 +4240,24 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
 
     renderAll();
     toast('Заказ принят — ' + money(total));
+  }
+
+  // Запоминает в профиле вошедшего контакты из формы заказа (имя, телефон,
+  // email). Гостю ничего не пишем — профиля у него нет. Пустые значения
+  // не затирают уже сохранённые (2026-12-23).
+  function rememberCheckoutContacts(nameValue, phoneValue, emailValue) {
+    if (!state.user) return;
+    var next = {
+      name: nameValue || state.user.name || '',
+      email: emailValue || state.user.email || '',
+      phone: phoneValue || state.user.phone || ''
+    };
+    if (next.name === state.user.name &&
+        next.email === state.user.email &&
+        next.phone === state.user.phone) return;
+    state.user = next;
+    saveUser(state.user);
+    renderProfile();
   }
 
   // Все книги корзины пришли из БД (числовые id) — можно отправлять на сервер
