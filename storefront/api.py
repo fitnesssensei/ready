@@ -6,6 +6,7 @@ JSON API витрины «Горы книг» (без DRF — только ``Jso
     GET  /api/books/           каталог: пагинация, поиск, фильтры, сортировка
     GET  /api/books/<id>/      одна книга
     GET  /api/categories/      жанры с количеством книг
+    GET  /api/authors/         авторы с количеством книг
     GET  /api/conditions/      варианты сохранности с количеством книг
     POST /api/orders/          заказ: сумма и остатки считаются на сервере
     POST /api/subscribe/       подписка на письма
@@ -35,6 +36,7 @@ from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.db import transaction
 from django.db.models import Count, Max, Q
+from django.db.models.functions import Trim
 from django.http import JsonResponse
 from django.utils.cache import get_conditional_response, patch_cache_control
 from django.views.decorators.http import require_GET, require_POST
@@ -255,6 +257,13 @@ def _catalog_payload(request):
     if genre and genre != 'all':
         queryset = queryset.filter(genre=genre)
 
+    # Фильтр по автору: клик по чипу в разделе «Авторы» бургер-меню.
+    # Сравниваем обрезанное имя: в базе встречаются авторы с пробелами по краям,
+    # а список /api/authors/ отдаёт имена уже без них
+    author = (request.GET.get('author') or '').strip()
+    if author:
+        queryset = queryset.annotate(author_trim=Trim('author')).filter(author_trim=author)
+
     conditions = [part.strip() for part in (request.GET.get('condition') or '').split(',') if part.strip()]
     if conditions:
         queryset = queryset.filter(condition__in=conditions)
@@ -344,6 +353,44 @@ def _categories_payload():
         {'code': row['genre'], 'label': GENRE_LABELS.get(row['genre'], row['genre']), 'count': row['count']}
         for row in rows
         if row['genre']
+    ]
+
+
+@require_GET
+def authors(request):
+    """Авторы, которые реально есть на витрине, с количеством книг."""
+    fingerprint = _catalog_fingerprint()
+    return _cached_json(
+        request,
+        cache_key='storefront:authors:' + fingerprint,
+        etag=_response_etag(fingerprint, 'authors'),
+        builder=_authors_payload,
+        ttl=CACHE_TTL,
+    )
+
+
+def _authors_payload():
+    # Отдаём весь список: меню показывает топ-30, а строка поиска
+    # в разделе «Авторы» ищет по всем авторам витрины (на проде ~660 имён)
+    rows = (
+        visible_books()
+        .exclude(author='')
+        .values('author')
+        .annotate(count=Count('id'))
+        .order_by('-count', 'author')
+    )
+    # Имена с пробелами по краям склеиваем с обычным написанием, заглушки
+    # («Не указан», «нет автора» и т. п.) в меню не пускаем. Склейка и
+    # сортировка в Python: SQLite LOWER() не понимает кириллицу
+    merged = {}
+    for row in rows:
+        name = (row['author'] or '').strip()
+        if not name or name.lower() in constants.NO_AUTHOR_VALUES:
+            continue
+        merged[name] = merged.get(name, 0) + row['count']
+    return [
+        {'code': name, 'label': name, 'count': count}
+        for name, count in sorted(merged.items(), key=lambda item: (-item[1], item[0]))
     ]
 
 

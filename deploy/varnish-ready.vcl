@@ -131,7 +131,7 @@ sub vcl_backend_fetch {
     if (!bereq.uncacheable &&
         (bereq.url == "/" || bereq.url == "/index.html" ||
          bereq.url ~ "^/book/[0-9]+/$" ||
-         bereq.url ~ "^/api/(books|categories|conditions)/" ||
+         bereq.url ~ "^/api/(books|categories|authors|conditions)/" ||
          bereq.url ~ "^/(robots\.txt|sitemap\.xml)$")) {
         unset bereq.http.Accept-Encoding;
     }
@@ -186,7 +186,7 @@ sub vcl_backend_response {
     # 300 с (решение 2026-12-22: API был медленным из-за seq-scan; после
     # частичного индекса book_visible_idx холодный ответ ~0.1 с, но TTL 5 мин
     # убирает лишние походы в Django и совпадает с STOREFRONT_CATALOG_CACHE_TTL).
-    if (bereq.url ~ "^/api/(books|categories|conditions)/") {
+    if (bereq.url ~ "^/api/(books|categories|authors|conditions)/") {
         set beresp.ttl = 300s;
         set beresp.do_gzip = true;
         unset beresp.http.Set-Cookie;

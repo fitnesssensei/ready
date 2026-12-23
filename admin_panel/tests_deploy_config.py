@@ -151,7 +151,7 @@ class VarnishVclTests(SimpleTestCase):
         for branch_marker in (
             'if (bereq.url == "/" || bereq.url == "/index.html")',
             'if (bereq.url ~ "^/book/[0-9]+/$")',
-            'if (bereq.url ~ "^/api/(books|categories|conditions)/")',
+            'if (bereq.url ~ "^/api/(books|categories|authors|conditions)/")',
             'if (bereq.url ~ "^/(robots\\.txt|sitemap\\.xml)$")',
         ):
             # Каждая ветка с do_gzip должна иметь своё условие и в заголовке if
@@ -246,7 +246,7 @@ class VarnishVclTests(SimpleTestCase):
 
     def test_api_branch_ttl_matches_django_default(self):
         back = brace_block(self.vcl, 'sub vcl_backend_response')
-        api = brace_block(back, 'if (bereq.url ~ "^/api/(books|categories|conditions)/")')
+        api = brace_block(back, 'if (bereq.url ~ "^/api/(books|categories|authors|conditions)/")')
         self.assertIn('set beresp.do_gzip = true;', api)
         self.assertIn('unset beresp.http.Set-Cookie;', api)
         self.assertIn('unset beresp.http.Vary;', api)

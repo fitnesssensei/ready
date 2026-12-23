@@ -21,7 +21,7 @@
 | Слой | Где | Что делает |
 |---|---|---|
 | 1. HTTP | `storefront/views.py:31-62`, `middleware.py:15-24` | страница витрины: `ETag` (mtime+размер), `Last-Modified`, 304; gzip только для витрины и `/api/` |
-| 2. API | `storefront/api.py:150-230` | готовые ответы `/api/books/`, `/api/books/<pk>/`, `/api/categories/`, `/api/conditions/` в `LocMemCache`; ключ содержит отпечаток каталога (число видимых книг + `max(updated_at)`); сам отпечаток кэшируется 30 с (`STOREFRONT_FINGERPRINT_TTL`), `Book.save()/delete()` сбрасывают его в своём воркере (остальные воркеры — по TTL 30 с); TTL 300 с (книги и справочники); `ETag` + `no-cache`. Быстроту запросов к видимым книгам даёт частичный индекс `book_visible_idx` (миграция `0101`, `ANALYZE` — `0102`): без него был seq-scan 727 тыс. строк и 3–10 с на холодный ответ |
+| 2. API | `storefront/api.py:150-230` | готовые ответы `/api/books/`, `/api/books/<pk>/`, `/api/categories/`, `/api/authors/`, `/api/conditions/` в `LocMemCache`; ключ содержит отпечаток каталога (число видимых книг + `max(updated_at)`); сам отпечаток кэшируется 30 с (`STOREFRONT_FINGERPRINT_TTL`), `Book.save()/delete()` сбрасывают его в своём воркере (остальные воркеры — по TTL 30 с); TTL 300 с (книги и справочники); `ETag` + `no-cache`. Быстроту запросов к видимым книгам даёт частичный индекс `book_visible_idx` (миграция `0101`, `ANALYZE` — `0102`): без него был seq-scan 727 тыс. строк и 3–10 с на холодный ответ |
 | 3. Браузер | `knigi/assets/js/api.js:79-127` | `localStorage` `gory-knig:cache:v1:*`, TTL 10 мин, ≤300 КБ |
 
 Varnish встаёт перед Django и кэширует то же, что слой 2, но без запуска Python.
@@ -49,7 +49,7 @@ Varnish не умеет TLS, поэтому «сэндвич»: TLS термин
 | Путь | Действие | TTL | Почему |
 |---|---|---|---|
 | `GET /`, `/index.html` | кэш, если у клиента есть cookie `csrftoken`; иначе pass | 5 мин | страница выставляет `csrftoken` (`@ensure_csrf_cookie`), без cookie `POST /api/orders/` получит 403 |
-| `GET /api/books/`, `/api/books/<pk>/`, `/api/categories/`, `/api/conditions/` | кэш | 300 с | = `STOREFRONT_CATALOG_CACHE_TTL` для книг и = `STOREFRONT_CACHE_TTL` для справочников (оба 300 с, решение 2026-12-22); ключ Varnish — URL с query, фильтры кэшируются раздельно |
+| `GET /api/books/`, `/api/books/<pk>/`, `/api/categories/`, `/api/authors/`, `/api/conditions/` | кэш | 300 с | = `STOREFRONT_CATALOG_CACHE_TTL` для книг и = `STOREFRONT_CACHE_TTL` для справочников (оба 300 с, решение 2026-12-22); ключ Varnish — URL с query, фильтры кэшируются раздельно |
 | `GET /book/<id>/` | кэш | 5 мин | серверная страница книги (`storefront/views.py::book_page`), HTML без JS для поисковиков; `/book/<id>` без косой черты — 301 от Django, не кэшируется; 404 снятой книги не кэшируется |
 | `GET /robots.txt`, `/sitemap.xml` | кэш | 5 мин | статические ответы Django |
 | `GET /fonts/<имя>.<хеш>.woff2` | кэш | 30 дней | шрифты витрины: хеш содержимого в имени файла, query срезается из ключа (`regsub` в `vcl_recv`), woff2 уже сжат — `do_gzip = false`; новый шрифт — новое имя, ban не нужен |

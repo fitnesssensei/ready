@@ -215,6 +215,64 @@ class CatalogApiTests(TestCase):
         nothing = self.client.get('/api/books/?q=Толстой').json()
         self.assertEqual(nothing['count'], 0)
 
+    def test_filter_by_author_and_authors_list(self):
+        make_book(title='Война и мир', author='Лев Толстой')
+        make_book(title='Анна Каренина', author='Лев Толстой')
+        # Автор с пробелами по краям склеивается с обычным написанием
+        make_book(title='Детство', author=' Лев Толстой ')
+        make_book(title='Герой нашего времени', author='М. Лермонтов')
+        # Заглушки вместо автора в список не попадают, регистр не важен
+        for index, author in enumerate(['', '   ', 'Не указан', 'не указан', 'нет автора']):
+            make_book(title='Без автора ' + str(index), author=author)
+
+        authors = self.client.get('/api/authors/').json()
+        self.assertEqual([row['code'] for row in authors], ['Лев Толстой', 'М. Лермонтов'])
+        self.assertEqual(
+            authors[0],
+            {'code': 'Лев Толстой', 'label': 'Лев Толстой', 'count': 3},
+        )
+        self.assertEqual(authors[1]['count'], 1)
+
+        # Клик по чипу находит и книгу, где автор записан с пробелами по краям
+        by_author = self.client.get('/api/books/', {'author': 'Лев Толстой'}).json()
+        self.assertEqual(by_author['count'], 3)
+        self.assertEqual(
+            {row['author'] for row in by_author['results']},
+            {'Лев Толстой', ' Лев Толстой '},
+        )
+
+    def test_author_filter_edge_cases(self):
+        make_book(title='Поэма', author='А. А. Блок', genre='poetry')
+        make_book(title='Роман', author='А. А. Блок', genre='classic')
+        make_book(title='Стихи', author='Б. Пастернак', genre='poetry')
+        make_book(title='Облако', author='В. Маяковский', genre='poetry')
+
+        # При равном количестве книг авторы идут по алфавиту
+        authors = self.client.get('/api/authors/').json()
+        self.assertEqual(
+            [row['code'] for row in authors],
+            ['А. А. Блок', 'Б. Пастернак', 'В. Маяковский'],
+        )
+
+        # Пустой и пробельный автор — фильтр не применяется
+        self.assertEqual(self.client.get('/api/books/', {'author': '  '}).json()['count'], 4)
+
+        # Несуществующий автор — пустой список, а не ошибка
+        missing = self.client.get('/api/books/', {'author': 'Некто'}).json()
+        self.assertEqual((missing['count'], missing['results']), (0, []))
+
+        # Автор складывается с пагинацией
+        paged = self.client.get('/api/books/', {
+            'author': 'А. А. Блок', 'page_size': 1, 'page': 2,
+        }).json()
+        self.assertEqual((paged['count'], paged['pages'], len(paged['results'])), (2, 2, 1))
+        # Сортировка по умолчанию — новые сверху, поэтому на второй странице «Поэма»
+        self.assertEqual(paged['results'][0]['title'], 'Поэма')
+
+        # Автор складывается с поиском q
+        combined = self.client.get('/api/books/', {'author': 'А. А. Блок', 'q': 'Поэма'}).json()
+        self.assertEqual([row['title'] for row in combined['results']], ['Поэма'])
+
     def test_filter_by_condition_price_and_rare(self):
         cheap_old = make_book(title='Старое дешёвое', price=5000, publication_year=1900)
         make_book(title='Новое дорогое', price=90000, publication_year=2020, book_type='printed book')
@@ -489,6 +547,34 @@ class CatalogCacheTests(TestCase):
             2,
             'справочник жанров залип на старом количестве',
         )
+
+    def test_authors_follow_catalog_changes(self):
+        make_book(author='Лев Толстой')
+        self.assertEqual(self.client.get('/api/authors/').json()[0]['count'], 1)
+
+        make_book(title='Вторая', author='Лев Толстой')
+
+        self.assertEqual(
+            self.client.get('/api/authors/').json()[0]['count'],
+            2,
+            'список авторов залип на старом количестве',
+        )
+
+    def test_authors_are_cached_and_conditional(self):
+        make_book(author='Лев Толстой')
+        first = self.client.get('/api/authors/')
+        self.assertEqual(first.status_code, 200)
+        control = first['Cache-Control']
+        self.assertIn('no-cache', control, 'без no-cache браузер не переспросит сервер')
+        self.assertIn('public', control)
+        etag = first['ETag']
+        self.assertTrue(etag, 'у списка авторов нет ETag')
+
+        # Отпечаток каталога и ответ уже в кэше: повтор без SQL и с 304
+        with self.assertNumQueries(0):
+            repeat = self.client.get('/api/authors/', HTTP_IF_NONE_MATCH=etag)
+        self.assertEqual(repeat.status_code, 304)
+        self.assertEqual(repeat.content, b'', 'у 304 не должно быть тела')
 
 
 class OrderApiTests(TestCase):

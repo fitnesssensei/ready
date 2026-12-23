@@ -257,3 +257,9 @@ MAX_CLOUD_PHOTO_DELETES = 1000
 # воркера gunicorn свой, остальные ждут STOREFRONT_FINGERPRINT_TTL);
 # массовые queryset.update() и QuerySet.delete() ждут TTL целиком.
 CATALOG_FINGERPRINT_CACHE_KEY = 'storefront:catalog:fingerprint'
+
+# --- Авторы витрины (storefront/api.py) ---
+# Заглушки вместо автора, которые встречаются в данных в разном регистре
+# ('Не указан', 'не указан', 'нет автора'): в список /api/authors/ не попадают.
+# Сравниваем в нижнем регистре: SQLite LOWER() не понимает кириллицу.
+NO_AUTHOR_VALUES = ('не указан', 'не указано', 'нет автора')
