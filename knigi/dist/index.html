@@ -2341,7 +2341,13 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
       var raw = window.localStorage.getItem(STORAGE.user);
       var value = raw ? JSON.parse(raw) : null;
       if (!value || typeof value !== 'object' || !value.email) return null;
-      return { name: String(value.name || ''), email: String(value.email) };
+      // phone добавлен для автоподстановки в форму заказа (2026-12-23);
+      // старые записи без телефона читаются как пустая строка
+      return {
+        name: String(value.name || ''),
+        email: String(value.email),
+        phone: String(value.phone || '')
+      };
     } catch (error) {
       return null;
     }
@@ -3196,15 +3202,21 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
 
 
   function checkoutMarkup() {
+    // Вошедшему подставляем контакты из профиля (регистрация/вход):
+    // имя, телефон и email (решение человека 2026-12-23)
+    var user = state.user || {};
     return '<form class="checkout" data-checkout-form novalidate>' +
         '<p class="checkout__note">Проверьте контактные данные — менеджер свяжется в течение рабочего дня, ' +
           'чтобы подтвердить сохранность и удобное время доставки.</p>' +
         '<label class="field"><span>Имя и фамилия</span>' +
-          '<input name="name" type="text" autocomplete="name" placeholder="Анна Петрова" required></label>' +
+          '<input name="name" type="text" autocomplete="name" placeholder="Анна Петрова" value="' +
+            esc(user.name || '') + '" required></label>' +
         '<label class="field"><span>Телефон</span>' +
-          '<input name="phone" type="tel" autocomplete="tel" placeholder="+7 900 000-00-00" required></label>' +
+          '<input name="phone" type="tel" autocomplete="tel" placeholder="+7 900 000-00-00" value="' +
+            esc(user.phone || '') + '" required></label>' +
         '<label class="field"><span>Email</span>' +
-          '<input name="email" type="email" autocomplete="email" placeholder="anna@mail.ru"></label>' +
+          '<input name="email" type="email" autocomplete="email" placeholder="anna@mail.ru" value="' +
+            esc(user.email || '') + '"></label>' +
         '<label class="field"><span>Как получить</span>' +
           '<select name="delivery">' +
             '<option value="courier">Курьер по Сочи</option>' +
@@ -3438,9 +3450,15 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
     // если почта совпала. Пароль не сохраняем нигде.
     var previous = readUser();
     var sameEmail = previous && previous.email === email.value.trim();
+    // Телефон спрашиваем только при регистрации; при входе с прежней почтой
+    // берём сохранённый, чтобы он подставлялся в форму заказа (2026-12-23)
+    var phoneField = fields.phone;
     state.user = {
       name: mode === 'register' ? name.value.trim() : (sameEmail ? previous.name : ''),
-      email: email.value.trim()
+      email: email.value.trim(),
+      phone: mode === 'register'
+        ? (phoneField ? phoneField.value.trim() : '')
+        : (sameEmail ? (previous.phone || '') : '')
     };
 
     saveUser(state.user);

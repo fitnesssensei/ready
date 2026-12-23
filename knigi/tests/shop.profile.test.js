@@ -137,7 +137,7 @@ test('профиль: вход запоминает почту и показыв
 
   env.submit(profileForm('login', { email, password }));
 
-  assert.strictEqual(env.storage.get(USER_KEY), JSON.stringify({ name: '', email: 'reader@example.ru' }));
+  assert.strictEqual(env.storage.get(USER_KEY), JSON.stringify({ name: '', email: 'reader@example.ru', phone: '' }));
   assert.ok(body.innerHTML.includes('Вы вошли как reader@example.ru'), 'нет приветствия с почтой');
   assert.ok(body.innerHTML.includes('data-profile-logout'), 'нет кнопки «Выйти»');
   assert.strictEqual(label.attrs['aria-label'], 'Профиль: reader@example.ru', 'подпись кнопки бара не обновилась');
@@ -148,7 +148,7 @@ test('профиль: вошедшему — меню из четырёх пун
   // Решение человека 2026-12-23: в шторке «Профиль» у вошедшего должны быть
   // ровно четыре пункта: Перейти в каталог, Избранные, Корзина, Выход.
   const { body } = createProfileEnv({
-    [USER_KEY]: JSON.stringify({ name: 'Анна', email: 'anna@mail.ru' }),
+    [USER_KEY]: JSON.stringify({ name: 'Анна', email: 'anna@mail.ru', phone: '' }),
   });
 
   // Достаём пары «атрибут кнопки → подпись» в том порядке, в каком они в разметке
@@ -179,10 +179,42 @@ test('профиль: регистрация запоминает имя и по
 
   env.submit(profileForm('register', { name, email, password, agree }));
 
-  assert.strictEqual(env.storage.get(USER_KEY), JSON.stringify({ name: 'Анна', email: 'anna@mail.ru' }));
+  assert.strictEqual(env.storage.get(USER_KEY), JSON.stringify({ name: 'Анна', email: 'anna@mail.ru', phone: '' }));
   assert.ok(body.innerHTML.includes('Здравствуйте, Анна'), 'нет приветствия по имени');
   assert.strictEqual(label.attrs['aria-label'], 'Профиль: Анна', 'подпись кнопки бара без имени');
   assert.ok(lastToast(env).includes('Аккаунт создан'), 'нет уведомления о регистрации');
+});
+
+test('профиль: регистрация сохраняет телефон для формы заказа', () => {
+  // Телефон из регистрации нужен, чтобы подставлять его в форму оформления
+  // заказа (решение человека 2026-12-23)
+  const { env } = createProfileEnv();
+  const name = fieldInput('Анна');
+  const email = fieldInput('anna@mail.ru');
+  const phone = fieldInput('+7 900 000-00-00');
+  const password = fieldInput('secret1');
+  const agree = fieldInput('', '.check', true);
+
+  env.submit(profileForm('register', { name, email, phone, password, agree }));
+
+  assert.strictEqual(env.storage.get(USER_KEY),
+    JSON.stringify({ name: 'Анна', email: 'anna@mail.ru', phone: '+7 900 000-00-00' }),
+    'телефон не сохранился в профиле');
+});
+
+test('профиль: вход с прежней почтой сохраняет телефон', () => {
+  // При входе телефон не спрашиваем — берём тот, что был сохранён при регистрации
+  const { env } = createProfileEnv({
+    [USER_KEY]: JSON.stringify({ name: 'Анна', email: 'anna@mail.ru', phone: '+7 900 000-00-00' }),
+  });
+  const email = fieldInput('anna@mail.ru');
+  const password = fieldInput('secret1');
+
+  env.submit(profileForm('login', { email, password }));
+
+  assert.strictEqual(env.storage.get(USER_KEY),
+    JSON.stringify({ name: 'Анна', email: 'anna@mail.ru', phone: '+7 900 000-00-00' }),
+    'телефон потерялся при входе');
 });
 
 test('профиль: регистрация без согласия не создаёт аккаунт', () => {
@@ -201,19 +233,19 @@ test('профиль: регистрация без согласия не соз
 
 test('профиль: вход с прежней почтой сохраняет имя', () => {
   const { env } = createProfileEnv({
-    [USER_KEY]: JSON.stringify({ name: 'Анна', email: 'anna@mail.ru' }),
+    [USER_KEY]: JSON.stringify({ name: 'Анна', email: 'anna@mail.ru', phone: '' }),
   });
   const email = fieldInput('anna@mail.ru');
   const password = fieldInput('secret1');
 
   env.submit(profileForm('login', { email, password }));
 
-  assert.strictEqual(env.storage.get(USER_KEY), JSON.stringify({ name: 'Анна', email: 'anna@mail.ru' }));
+  assert.strictEqual(env.storage.get(USER_KEY), JSON.stringify({ name: 'Анна', email: 'anna@mail.ru', phone: '' }));
 });
 
 test('профиль: выход стирает запись и возвращает форму входа', () => {
   const { env, body, label } = createProfileEnv({
-    [USER_KEY]: JSON.stringify({ name: 'Анна', email: 'anna@mail.ru' }),
+    [USER_KEY]: JSON.stringify({ name: 'Анна', email: 'anna@mail.ru', phone: '' }),
   });
 
   // Профиль уже открыт: при загрузке страницы видно приветствие
@@ -250,7 +282,7 @@ test('профиль: без шторки на странице ничего н�
 
   env.submit(profileForm('login', { email, password }));
 
-  assert.strictEqual(env.storage.get(USER_KEY), JSON.stringify({ name: '', email: 'reader@example.ru' }));
+  assert.strictEqual(env.storage.get(USER_KEY), JSON.stringify({ name: '', email: 'reader@example.ru', phone: '' }));
 });
 
 test('профиль: ответ каталога не стирает введённое в форму', async () => {

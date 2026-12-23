@@ -164,6 +164,37 @@ test('заказ: валидация полей и успешное оформл
   assert.ok(env.nodes['[data-cart-body]'][0].innerHTML.includes('ГК-5500'), 'номер заказа не показан');
 });
 
+test('заказ: вошедшему контакты подставляются из профиля', () => {
+  // Автозаполнение формы заказа данными регистрации/входа (решение человека 2026-12-23)
+  const USER_KEY = 'gory-knig:user:v1';
+  const env = createShopEnv({}, {
+    [CART_KEY]: JSON.stringify(['onegin']),
+    [USER_KEY]: JSON.stringify({ name: 'Анна', email: 'anna@mail.ru', phone: '+7 900 000-00-00' }),
+  });
+
+  env.click(clickTarget('[data-checkout]'));
+  const html = env.nodes['[data-cart-body]'][0].innerHTML;
+
+  assert.ok(html.includes('name="name"') && html.includes('value="Анна"'), 'имя не подставлено');
+  assert.ok(html.includes('name="phone"') && html.includes('value="+7 900 000-00-00"'), 'телефон не подставлен');
+  assert.ok(html.includes('name="email"') && html.includes('value="anna@mail.ru"'), 'email не подставлен');
+});
+
+test('заказ: гостю поля пустые', () => {
+  // Без входа в профиль подставлять нечего
+  const env = createShopEnv({}, { [CART_KEY]: JSON.stringify(['onegin']) });
+
+  env.click(clickTarget('[data-checkout]'));
+  const html = env.nodes['[data-cart-body]'][0].innerHTML;
+
+  assert.ok(html.includes('name="name" type="text" autocomplete="name" placeholder="Анна Петрова" value=""'),
+    'у гостя в поле имени что-то подставилось');
+  assert.ok(html.includes('name="phone" type="tel" autocomplete="tel" placeholder="+7 900 000-00-00" value=""'),
+    'у гостя в поле телефона что-то подставилось');
+  assert.ok(html.includes('name="email" type="email" autocomplete="email" placeholder="anna@mail.ru" value=""'),
+    'у гостя в поле email что-то подставилось');
+});
+
 test('подписка: пустой email и успешная отправка', () => {
   const env = createShopEnv();
   const emailInput = makeElement({ value: '' });
