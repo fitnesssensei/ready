@@ -182,6 +182,24 @@ test('якоря: у секций есть scroll-margin-top под закреп
   assert.ok(rule(mobile) >= 118, 'mobile.css: отступ меньше высоты шапки');
 });
 
+test('секция «О магазине»: реквизиты ИП видны по кнопке «О магазине» в подвале', () => {
+  // Ссылка «О магазине» в подвале ведёт якорем на #about — реквизиты
+  // продавца должны быть в этой же секции (решение человека 2026-12-23)
+  const index = pageHtml('index.html');
+  const about = (index.match(/<section[^>]*id="about"[\s\S]*?<\/section>/) || [''])[0];
+  assert.ok(about, 'в собранной странице нет секции #about');
+  assert.ok(index.includes('<a href="#about">О магазине</a>'), 'в подвале нет ссылки «О магазине» на #about');
+  assert.ok(about.includes('Ряхов Семён Геннадьевич'), 'в секции «О магазине» нет ФИО ИП');
+  assert.ok(about.includes('2318 4708 3030'), 'в секции «О магазине» нет ИНН');
+  assert.ok(about.includes('325237500354620'), 'в секции «О магазине» нет ОГРНИП');
+  // Разметка реквизитов — список «подпись → значение»
+  assert.match(about, /<dl class="about__requisites"/, 'реквизиты не оформлены списком .about__requisites');
+
+  // Стили реквизитов лежат в mobile.css рядом с текстом секции
+  const mobile = fs.readFileSync(path.join(ROOT, 'assets/css/mobile.css'), 'utf8');
+  assert.match(mobile, /\.about__requisites\s*\{[^}]*display:\s*grid/, 'нет стилей .about__requisites');
+});
+
 test('витрина: нижнее меню оживлено', () => {
   const mobile = pageHtml('index.html');
 
