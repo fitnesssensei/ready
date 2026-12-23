@@ -128,9 +128,10 @@ class BookPageTests(TestCase):
         self.assertIn('&lt;script&gt;alert(1)&lt;/script&gt;', html)
         self.assertNotIn('<script>alert(1)</script>', html)
         # Блок микроразметки не закрывается раньше времени текстом из данных:
-        # закрывающий тег </script> в HTML ровно один — свой, у ld+json
-        # (внутри JSON он записан как <\/script> и парсеру HTML не виден)
-        self.assertEqual(html.count('</script'), 1)
+        # закрывающих тегов </script> в HTML ровно два — ld+json и счётчик
+        # Метрики (внутри JSON он записан как <\/script> и парсеру HTML не
+        # виден). Если экранирование сломается — счётчик вырастет
+        self.assertEqual(html.count('</script'), 2)
         # А сам JSON при этом хранит исходные строки
         self.assertEqual(json_ld_of(response)['name'], '<script>alert(1)</script>')
 
@@ -142,7 +143,10 @@ class BookPageTests(TestCase):
         self.assertEqual(response.status_code, 200)
         html = response.content.decode('utf-8')
         self.assertIn('Нет фото', html)
-        self.assertNotIn('<img', html)
+        # Фото книги нет: единственный <img> на странице — пиксель Метрики
+        # в noscript, поэтому проверяем именно картинку книги
+        self.assertNotIn('<img class="book__photo"', html)
+        self.assertNotIn('class="book__thumbs"', html)
         self.assertNotIn('property="og:image"', html)
         self.assertNotIn('<h2>Описание</h2>', html)
         # Пустое описание не оставляет тег пустым: собираем из характеристик
@@ -171,6 +175,30 @@ class BookPageTests(TestCase):
         self.assertTrue(text.endswith('…'), 'длинное описание не обрезано')
         # В самом тексте страницы описание остаётся целиком
         self.assertIn('Очень длинное описание книги.', html)
+
+    def test_book_page_has_metrika_counter(self):
+        """На странице книги стоит счётчик Метрики 115340712 — тот же, что на витрине.
+
+        Скрипт — до ``</head>``, noscript-пиксель — после ``<body>``; id один
+        на весь сайт, дубль скрипта ломает учёт визитов.
+        """
+        book = make_book()
+
+        response = self.client.get(f'/book/{book.pk}/')
+
+        self.assertEqual(response.status_code, 200)
+        html = response.content.decode('utf-8')
+        # Скрипт счётчика подключён в head и инициализирует нужный id
+        tag_pos = html.find('metrika/tag.js?id=115340712')
+        self.assertNotEqual(tag_pos, -1, 'нет скрипта Метрики')
+        self.assertLess(tag_pos, html.find('</head>'), 'скрипт Метрики не в head')
+        self.assertIn("ym(115340712, 'init'", html)
+        # Пиксель для браузеров без JS — в начале body
+        pixel_pos = html.find('mc.yandex.ru/watch/115340712')
+        self.assertNotEqual(pixel_pos, -1, 'нет noscript-пикселя Метрики')
+        self.assertGreater(pixel_pos, html.find('<body>'), 'пиксель Метрики не в body')
+        # Счётчик ровно один
+        self.assertEqual(html.count('metrika/tag.js?id=115340712'), 1)
 
 
 class SitemapBooksTests(TestCase):

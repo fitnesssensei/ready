@@ -813,3 +813,27 @@ test('адаптивность: от 960px одна и та же страниц�
   assert.match(wide, /\.modal\s*\{[^}]*align-items:\s*center/, 'модальное окно осталось прижатым к низу');
 });
 
+test('счётчик Метрики: id 115340712 в head и noscript после <body>', () => {
+  const html = pageHtml('index.html');
+  const headEnd = html.indexOf('</head>');
+  assert.ok(headEnd !== -1, 'нет </head>');
+
+  // Скрипт счётчика и init — до </head>, чтобы Метрика стартовала сразу
+  const tagPos = html.indexOf('metrika/tag.js?id=115340712');
+  assert.ok(tagPos !== -1, 'нет скрипта Метрики');
+  assert.ok(tagPos < headEnd, 'скрипт Метрики не в head');
+  assert.match(html, /ym\(115340712, 'init'/, 'нет init счётчика');
+
+  // Пиксель noscript — в начале body, для браузеров без JS
+  const bodyStart = html.indexOf('<body>');
+  const pixelPos = html.indexOf('mc.yandex.ru/watch/115340712');
+  assert.ok(pixelPos !== -1, 'нет noscript-пикселя Метрики');
+  assert.ok(pixelPos > bodyStart, 'noscript-пиксель не в body');
+
+  // Счётчик ровно один: дубль скрипта ломает учёт визитов
+  assert.strictEqual(
+    html.split('metrika/tag.js?id=115340712').length - 1, 1,
+    'счётчик Метрики продублирован'
+  );
+});
+
