@@ -1083,12 +1083,13 @@ section[id], footer[id] { scroll-margin-top: 132px; }
 
 .about { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding-block: 30px; border-top: 1px solid var(--line); }
 .about__text { display: grid; gap: 10px; font-size: 14px; color: var(--ink-soft); }
-/* Реквизиты продавца в секции «О магазине»: приглушённый мелкий текст,
-   подпись слева фиксированной ширины, значение — справа */
-.about__requisites { display: grid; gap: 4px; margin: 4px 0 0; font-size: 12.5px; color: var(--muted); }
-.about__requisites > div { display: flex; gap: 8px; }
-.about__requisites dt { flex: none; min-width: 58px; }
-.about__requisites dd { margin: 0; color: var(--ink-soft); }
+/* Реквизиты продавца прямо в подвале (решение человека 2026-12-23):
+   приглушённый мелкий текст, подпись слева фиксированной ширины,
+   значение — справа */
+.footer__requisites { display: grid; gap: 4px; margin: 0; font-size: 12.5px; color: var(--muted); }
+.footer__requisites > div { display: flex; gap: 8px; }
+.footer__requisites dt { flex: none; min-width: 58px; }
+.footer__requisites dd { margin: 0; color: var(--ink-soft); }
 
 .subscribe { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding-block: 26px; border-top: 1px solid var(--line); }
 .subscribe__text { display: grid; gap: 5px; }
@@ -1509,6 +1510,8 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
   .footer { grid-template-columns: minmax(0, 1fr) auto; gap: 12px 32px; padding-block: 32px 28px; }
   .footer__links { justify-content: flex-end; }
   .footer__note { grid-column: 1 / -1; }
+  /* Реквизиты в подвале на всю ширину, под примечаниями */
+  .footer__requisites { grid-column: 1 / -1; }
 }
 
 
@@ -1592,13 +1595,6 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
     <div class="about__text">
       <p>Покупаем и продаём книги с историей: прижизненные тиражи, академические серии, детские книги довоенной печати.</p>
       <p>Каждый экземпляр в единственном числе. Состояние описываем вручную и отвечаем на вопросы до покупки.</p>
-      <!-- Реквизиты продавца: показываются в этой же секции при нажатии
-           «О магазине» в подвале (якорь #about) -->
-      <dl class="about__requisites" aria-label="Реквизиты продавца">
-        <div><dt>ИП</dt><dd>Ряхов Семён Геннадьевич</dd></div>
-        <div><dt>ИНН</dt><dd>2318 4708 3030</dd></div>
-        <div><dt>ОГРНИП</dt><dd>325237500354620</dd></div>
-      </dl>
     </div>
   </section>
 
@@ -1626,6 +1622,12 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
     <a href="tel:+78621234567">+7 862 123-45-67</a>
   </nav>
   <p class="footer__note">Сочи, Дагомыс · Пн–Сб, 11:00–21:00</p>
+  <!-- Реквизиты продавца прямо в подвале (решение человека 2026-12-23) -->
+  <dl class="footer__requisites" aria-label="Реквизиты продавца">
+    <div><dt>ИП</dt><dd>Ряхов Семён Геннадьевич</dd></div>
+    <div><dt>ИНН</dt><dd>2318 4708 3030</dd></div>
+    <div><dt>ОГРНИП</dt><dd>325237500354620</dd></div>
+  </dl>
   <p class="footer__note">© <span data-year>2026</span> ГОРЫ-КНИГ · демонстрационный проект</p>
 </footer>
 

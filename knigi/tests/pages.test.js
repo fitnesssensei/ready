@@ -182,22 +182,25 @@ test('якоря: у секций есть scroll-margin-top под закреп
   assert.ok(rule(mobile) >= 118, 'mobile.css: отступ меньше высоты шапки');
 });
 
-test('секция «О магазине»: реквизиты ИП видны по кнопке «О магазине» в подвале', () => {
-  // Ссылка «О магазине» в подвале ведёт якорем на #about — реквизиты
-  // продавца должны быть в этой же секции (решение человека 2026-12-23)
+test('подвал: реквизиты ИП прямо в подвале', () => {
+  // Реквизиты продавца показываются прямо в подвале сайта, а не в секции
+  // «О магазине» (решение человека 2026-12-23)
   const index = pageHtml('index.html');
-  const about = (index.match(/<section[^>]*id="about"[\s\S]*?<\/section>/) || [''])[0];
-  assert.ok(about, 'в собранной странице нет секции #about');
-  assert.ok(index.includes('<a href="#about">О магазине</a>'), 'в подвале нет ссылки «О магазине» на #about');
-  assert.ok(about.includes('Ряхов Семён Геннадьевич'), 'в секции «О магазине» нет ФИО ИП');
-  assert.ok(about.includes('2318 4708 3030'), 'в секции «О магазине» нет ИНН');
-  assert.ok(about.includes('325237500354620'), 'в секции «О магазине» нет ОГРНИП');
+  const footer = (index.match(/<footer[\s\S]*?<\/footer>/) || [''])[0];
+  assert.ok(footer, 'в собранной странице нет подвала');
+  assert.ok(footer.includes('<a href="#about">О магазине</a>'), 'в подвале нет ссылки «О магазине» на #about');
+  assert.ok(footer.includes('Ряхов Семён Геннадьевич'), 'в подвале нет ФИО ИП');
+  assert.ok(footer.includes('2318 4708 3030'), 'в подвале нет ИНН');
+  assert.ok(footer.includes('325237500354620'), 'в подвале нет ОГРНИП');
   // Разметка реквизитов — список «подпись → значение»
-  assert.match(about, /<dl class="about__requisites"/, 'реквизиты не оформлены списком .about__requisites');
+  assert.match(footer, /<dl class="footer__requisites"/, 'реквизиты не оформлены списком .footer__requisites');
+  // В секции «О магазине» реквизитов быть не должно — только в подвале
+  const about = (index.match(/<section[^>]*id="about"[\s\S]*?<\/section>/) || [''])[0];
+  assert.ok(about && !about.includes('ОГРНИП'), 'реквизиты остались в секции «О магазине»');
 
-  // Стили реквизитов лежат в mobile.css рядом с текстом секции
+  // Стили реквизитов лежат в mobile.css рядом с подвалом
   const mobile = fs.readFileSync(path.join(ROOT, 'assets/css/mobile.css'), 'utf8');
-  assert.match(mobile, /\.about__requisites\s*\{[^}]*display:\s*grid/, 'нет стилей .about__requisites');
+  assert.match(mobile, /\.footer__requisites\s*\{[^}]*display:\s*grid/, 'нет стилей .footer__requisites');
 });
 
 test('витрина: нижнее меню оживлено', () => {
