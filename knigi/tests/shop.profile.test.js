@@ -144,6 +144,32 @@ test('профиль: вход запоминает почту и показыв
   assert.ok(lastToast(env).includes('Вы вошли как'), 'нет уведомления о входе');
 });
 
+test('профиль: вошедшему — меню из четырёх пунктов в заданном порядке', () => {
+  // Решение человека 2026-12-23: в шторке «Профиль» у вошедшего должны быть
+  // ровно четыре пункта: Перейти в каталог, Избранные, Корзина, Выход.
+  const { body } = createProfileEnv({
+    [USER_KEY]: JSON.stringify({ name: 'Анна', email: 'anna@mail.ru' }),
+  });
+
+  // Достаём пары «атрибут кнопки → подпись» в том порядке, в каком они в разметке
+  const buttons = Array.from(
+    body.innerHTML.matchAll(/<button[^>]*?(data-goto-catalog|data-open-panel="favorites"|data-open-panel="cart"|data-profile-logout)[^>]*>([^<]*)<\/button>/g),
+    (m) => ({ attr: m[1], label: m[2].trim() })
+  );
+
+  assert.deepStrictEqual(buttons, [
+    { attr: 'data-goto-catalog', label: 'Перейти в каталог' },
+    { attr: 'data-open-panel="favorites"', label: 'Избранные' },
+    { attr: 'data-open-panel="cart"', label: 'Корзина' },
+    { attr: 'data-profile-logout', label: 'Выход' },
+  ], 'меню профиля не из четырёх пунктов в нужном порядке');
+
+  // Гостю форма входа — меню из четырёх пунктов ему не показываем
+  const guest = createProfileEnv();
+  assert.ok(!guest.body.innerHTML.includes('data-profile-logout'), 'гостю показан «Выход»');
+  assert.ok(!guest.body.innerHTML.includes('data-goto-catalog'), 'гостю показан пункт каталога');
+});
+
 test('профиль: регистрация запоминает имя и почту', () => {
   const { env, body, label } = createProfileEnv();
   const name = fieldInput('Анна');

@@ -3345,6 +3345,12 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
       (state.profileTab === 'register' ? profileRegisterMarkup() : profileLoginMarkup());
   }
 
+  // Меню вошедшего пользователя: четыре пункта в порядке, заданном человеком
+  // (2026-12-23): каталог, избранные, корзина, выход. Кнопки переиспользуют те
+  // же обработчики, что и остальной сайт: data-goto-catalog закрывает шторки и
+  // скроллит к каталогу, data-open-panel="favorites"/"cart" открывают свои
+  // панели (openPanel сам закрывает профиль), data-profile-logout стирает
+  // запись и возвращает форму входа.
   function profileWelcomeMarkup(user) {
     var hello = user.name ? 'Здравствуйте, ' + esc(user.name) : 'Здравствуйте';
     return '<div class="profile-done">' +
@@ -3352,8 +3358,14 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
         '<p class="profile-done__hello">' + hello + '</p>' +
         '<p class="small">Вы вошли как ' + esc(user.email) + '. Избранное и корзина хранятся ' +
           'в этом браузере и никуда не отправляются.</p>' +
+        // 1. Каталог
         '<button class="btn btn--primary btn--block" type="button" data-goto-catalog>Перейти в каталог</button>' +
-        '<button class="btn btn--ghost btn--block" type="button" data-profile-logout>Выйти</button>' +
+        // 2. Избранные — открывает шторку избранного вместо профиля
+        '<button class="btn btn--ghost btn--block" type="button" data-open-panel="favorites">Избранные</button>' +
+        // 3. Корзина — открывает шторку корзины вместо профиля
+        '<button class="btn btn--ghost btn--block" type="button" data-open-panel="cart">Корзина</button>' +
+        // 4. Выход — стирает запись пользователя и возвращает форму входа
+        '<button class="btn btn--ghost btn--block" type="button" data-profile-logout>Выход</button>' +
       '</div>';
   }
 
