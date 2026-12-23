@@ -182,32 +182,35 @@ test('якоря: у секций есть scroll-margin-top под закреп
   assert.ok(rule(mobile) >= 118, 'mobile.css: отступ меньше высоты шапки');
 });
 
-test('подвал: реквизиты ИП закреплены под кнопкой «О магазине»', () => {
-  // Реквизиты продавца показываются всегда, сразу под строкой ссылок подвала
-  // с кнопкой «О магазине» (решение человека 2026-12-23)
+test('подвал: реквизиты ИП слева в подвале, ссылки «О магазине» в подвале нет', () => {
+  // Реквизиты продавца — в подвале слева, видны всегда; кнопку «О магазине»
+  // из подвала убрали (решение человека 2026-12-23)
   const index = pageHtml('index.html');
   const footer = (index.match(/<footer[\s\S]*?<\/footer>/) || [''])[0];
   assert.ok(footer, 'в собранной странице нет подвала');
-  assert.ok(footer.includes('<a href="#about">О магазине</a>'), 'в подвале нет ссылки «О магазине» на #about');
+  assert.ok(!footer.includes('О магазине'), 'в подвале осталась ссылка «О магазине»');
+  assert.ok(!footer.includes('#about'), 'в подвале остался якорь #about');
+  assert.ok(footer.includes('<a href="#catalog">Каталог</a>'), 'в подвале пропала ссылка «Каталог»');
+  assert.ok(footer.includes('<a href="#subscribe">Подписка</a>'), 'в подвале пропала ссылка «Подписка»');
   assert.ok(footer.includes('Ряхов Семён Геннадьевич'), 'в подвале нет ФИО ИП');
   assert.ok(footer.includes('2318 4708 3030'), 'в подвале нет ИНН');
   assert.ok(footer.includes('325237500354620'), 'в подвале нет ОГРНИП');
   // Разметка реквизитов — список «подпись → значение»
   assert.match(footer, /<dl class="footer__requisites"/, 'реквизиты не оформлены списком .footer__requisites');
-  // Порядок: список реквизитов идёт сразу после навигации с «О магазине»,
-  // то есть закреплён под кнопкой и виден без нажатий
-  const navEnd = footer.indexOf('</nav>');
+  // Порядок: строки «Сочи, Дагомыс» → реквизиты → копирайт
+  const note = footer.indexOf('Дагомыс');
   const dlStart = footer.indexOf('<dl class="footer__requisites"');
-  assert.ok(navEnd > -1 && dlStart > navEnd, 'реквизиты не сразу под ссылкой «О магазине»');
-  assert.ok(!footer.slice(0, dlStart).includes('footer__note'),
-    'между ссылкой «О магазине» и реквизитами не должно быть других строк');
+  const copy = footer.indexOf('data-year');
+  assert.ok(note > -1 && dlStart > note && copy > dlStart, 'реквизиты стоят не между «Сочи, Дагомыс» и копирайтом');
   // В секции «О магазине» реквизитов быть не должно — только в подвале
   const about = (index.match(/<section[^>]*id="about"[\s\S]*?<\/section>/) || [''])[0];
   assert.ok(about && !about.includes('ОГРНИП'), 'реквизиты остались в секции «О магазине»');
 
-  // Стили реквизитов лежат в mobile.css рядом с подвалом
+  // Стили реквизитов лежат в mobile.css рядом с подвалом; на десктопе — на всю ширину
   const mobile = fs.readFileSync(path.join(ROOT, 'assets/css/mobile.css'), 'utf8');
   assert.match(mobile, /\.footer__requisites\s*\{[^}]*display:\s*grid/, 'нет стилей .footer__requisites');
+  assert.match(mobile, /\.footer__requisites\s*\{\s*grid-column:\s*1\s*\/\s*-1;\s*\}/,
+    'реквизиты на десктопе не на всю ширину подвала');
 });
 
 test('витрина: нижнее меню оживлено', () => {

@@ -565,7 +565,7 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
   .footer { grid-template-columns: minmax(0, 1fr) auto; gap: 12px 32px; padding-block: 32px 28px; }
   .footer__links { justify-content: flex-end; }
   .footer__note { grid-column: 1 / -1; }
-  /* Реквизиты в подвале на десктопе — во второй колонке прямо под ссылками */
-  .footer__requisites { grid-column: 2; grid-row: 2; justify-self: start; }
+  /* Реквизиты в подвале на всю ширину, слева, под примечаниями */
+  .footer__requisites { grid-column: 1 / -1; }
 }
 
