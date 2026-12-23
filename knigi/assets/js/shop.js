@@ -40,6 +40,9 @@
     // hints: 'gory-knig:hints:v1',
     // Кто вошёл в профиль: имя и email. Пароль не храним никогда
     user: 'gory-knig:user:v1',
+    // Запомненные имя и телефон по почте: переживают выход из профиля,
+    // чтобы при следующем входе контакты подставлялись (2026-12-23)
+    contacts: 'gory-knig:contacts:v1',
     // Флаг «плашку про куки уже закрыли»: показываем её один раз
     cookies: 'gory-knig:cookies:v1'
   };
@@ -133,6 +136,43 @@
       };
     } catch (error) {
       return null;
+    }
+  }
+
+  // Контакты, запомненные по почте: { 'anna@mail.ru': { name, phone } }.
+  // Хранятся отдельно от профиля, чтобы выход из профиля не стирал телефон
+  // и имя — один раз ввёл, дальше подставляются всегда (2026-12-23).
+  function readContacts() {
+    try {
+      var raw = window.localStorage.getItem(STORAGE.contacts);
+      var value = raw ? JSON.parse(raw) : null;
+      return value && typeof value === 'object' ? value : {};
+    } catch (error) {
+      return {};
+    }
+  }
+
+  // Сохранённые контакты для почты (пустые строки, если ничего нет)
+  function savedContact(email) {
+    var item = readContacts()[String(email || '').trim().toLowerCase()];
+    if (!item || typeof item !== 'object') return { name: '', phone: '' };
+    return { name: String(item.name || ''), phone: String(item.phone || '') };
+  }
+
+  // Запоминает имя и телефон для почты; пустые значения не затирают прежние
+  function rememberContact(email, name, phone) {
+    var key = String(email || '').trim().toLowerCase();
+    if (!key) return;
+    var all = readContacts();
+    var prev = all[key] && typeof all[key] === 'object' ? all[key] : {};
+    all[key] = {
+      name: String(name || prev.name || ''),
+      phone: String(phone || prev.phone || '')
+    };
+    try {
+      window.localStorage.setItem(STORAGE.contacts, JSON.stringify(all));
+    } catch (error) {
+      /* приватный режим — просто не сохраняем */
     }
   }
 
@@ -1246,11 +1286,16 @@
     var nameValue = name && name.value ? name.value.trim() : '';
     var phoneField = fields.phone;
     var phoneValue = phoneField && phoneField.value ? phoneField.value.trim() : '';
+    // Если в форме имя/телефон не заполнены — берём из прежней записи
+    // (та же почта) или из запомненных контактов по почте (2026-12-23)
+    var contact = savedContact(email.value.trim());
     state.user = {
-      name: nameValue || (sameEmail ? previous.name : ''),
+      name: nameValue || (sameEmail ? previous.name : '') || contact.name,
       email: email.value.trim(),
-      phone: phoneValue || (sameEmail ? (previous.phone || '') : '')
+      phone: phoneValue || (sameEmail ? (previous.phone || '') : '') || contact.phone
     };
+    // Запоминаем контакты по почте отдельно от профиля — выход их не сотрёт
+    rememberContact(state.user.email, state.user.name, state.user.phone);
 
     saveUser(state.user);
     renderProfile();
@@ -1260,6 +1305,9 @@
   }
 
   function logoutProfile() {
+    // Перед выходом сохраняем контакты по почте: при следующем входе
+    // имя и телефон подставятся без повторного ввода (2026-12-23)
+    if (state.user) rememberContact(state.user.email, state.user.name, state.user.phone);
     state.user = null;
     state.profileTab = 'login';
     saveUser(null);
@@ -2040,6 +2088,7 @@
         next.phone === state.user.phone) return;
     state.user = next;
     saveUser(state.user);
+    rememberContact(next.email, next.name, next.phone);
     renderProfile();
   }
 

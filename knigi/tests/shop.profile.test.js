@@ -214,6 +214,51 @@ test('профиль: вход сохраняет имя и телефон из 
     'имя и телефон при входе не сохранились');
 });
 
+test('профиль: телефон переживает выход и подставляется при новом входе', () => {
+  // Сценарий жалобы: вошёл с телефоном → вышел → вошёл без телефона.
+  // Телефон должен остаться и подставиться в профиль и заказ (2026-12-23)
+  const { env, body } = createProfileEnv({
+    [USER_KEY]: JSON.stringify({ name: 'Анна', email: 'anna@mail.ru', phone: '+7 900 000-00-00' }),
+  });
+
+  // Выходим из профиля
+  env.click(clickTarget('[data-profile-logout]'));
+  assert.ok(body.innerHTML.includes('data-profile-form="login"'), 'после выхода нет формы входа');
+
+  // Входим снова, заполнив только почту и пароль
+  const email = fieldInput('anna@mail.ru');
+  const password = fieldInput('secret1');
+  env.submit(profileForm('login', { email, password }));
+
+  assert.strictEqual(env.storage.get(USER_KEY),
+    JSON.stringify({ name: 'Анна', email: 'anna@mail.ru', phone: '+7 900 000-00-00' }),
+    'телефон не подставился при входе без телефона');
+});
+
+test('профиль: контакты, введённые при входе, подставляются в следующий вход', () => {
+  // Один раз ввёл имя и телефон при входе — дальше они подставляются сами,
+  // даже после выхода из профиля (2026-12-23)
+  const { env } = createProfileEnv();
+
+  const email = fieldInput('reader@example.ru');
+  const password = fieldInput('secret1');
+  const name = fieldInput('Анна');
+  const phone = fieldInput('+7 900 000-00-00');
+  env.submit(profileForm('login', { email, password, name, phone }));
+
+  // Выходим
+  env.click(clickTarget('[data-profile-logout]'));
+
+  // Входим повторно без имени и телефона
+  const email2 = fieldInput('reader@example.ru');
+  const password2 = fieldInput('secret1');
+  env.submit(profileForm('login', { email: email2, password: password2 }));
+
+  assert.strictEqual(env.storage.get(USER_KEY),
+    JSON.stringify({ name: 'Анна', email: 'reader@example.ru', phone: '+7 900 000-00-00' }),
+    'имя и телефон не подставились при повторном входе');
+});
+
 test('профиль: регистрация сохраняет телефон для формы заказа', () => {
   // Телефон из регистрации нужен, чтобы подставлять его в форму оформления
   // заказа (решение человека 2026-12-23)
