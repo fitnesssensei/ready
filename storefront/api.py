@@ -35,7 +35,7 @@ from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.db import transaction
-from django.db.models import Count, Max, Q
+from django.db.models import Count, Max, Q, Sum
 from django.db.models.functions import Trim
 from django.http import JsonResponse
 from django.utils.cache import get_conditional_response, patch_cache_control
@@ -94,13 +94,29 @@ def error(code, detail, status=400):
     return JsonResponse({'error': code, 'detail': detail}, status=status)
 
 
-def visible_books():
-    """Книги, которые можно показывать: опубликованы, есть цена и остаток."""
+def catalog_books():
+    """Книги каталога витрины: опубликованы и с ценой.
+
+    Остаток не проверяем: проданная книга (``stock=0``) не исчезает с
+    витрины, а показывается с плашкой «Продано» вместо кнопки «Купить»
+    (решение человека 2026-12-23). Заказать её всё равно нельзя —
+    ``_parse_items`` берёт только книги с ``stock__gt=0``.
+    """
     return (
         Book.objects
-        .filter(is_published=True, stock__gt=0, price__gt=0)
+        .filter(is_published=True, price__gt=0)
         .select_related('category')
     )
+
+
+def visible_books():
+    """Книги, которые можно заказать: опубликованы, есть цена и остаток.
+
+    Каталог, справочники, страница книги и sitemap берут ``catalog_books()``
+    (проданные видны), а этот набор — там, где нужна именно доступность
+    к покупке.
+    """
+    return catalog_books().filter(stock__gt=0)
 
 
 def _int_param(request, name, default, minimum=None, maximum=None):
@@ -169,13 +185,18 @@ def _catalog_fingerprint():
     if cached is not None:
         return cached
 
+    # Состав тот же, что у catalog_books(): проданные книги в каталоге есть,
+    # поэтому и в отпечаток входят. Сумма остатков нужна для массового
+    # списания (queryset.update(stock=0)): оно не двигает auto_now, а COUNT
+    # из-за проданных книг больше не меняется — без суммы витрина отдавала бы
+    # старый stock из кэша до самого TTL
     row = (
         Book.objects
-        .filter(is_published=True, stock__gt=0, price__gt=0)
-        .aggregate(updated=Max('updated_at'), total=Count('id'))
+        .filter(is_published=True, price__gt=0)
+        .aggregate(updated=Max('updated_at'), total=Count('id'), stock=Sum('stock'))
     )
     stamp = row['updated'].isoformat() if row['updated'] else 'empty'
-    fingerprint = str(row['total']) + ':' + stamp
+    fingerprint = '%s:%s:%s' % (row['total'], stamp, row['stock'] or 0)
     _cache_set(constants.CATALOG_FINGERPRINT_CACHE_KEY, fingerprint, FINGERPRINT_TTL)
     return fingerprint
 
@@ -251,7 +272,9 @@ def books(request):
 
 def _catalog_payload(request):
     """Собирает ответ каталога: фильтры, сортировка, пагинация."""
-    queryset = visible_books()
+    # Проданные книги тоже отдаём (stock=0) — витрина рисует у них плашку
+    # «Продано», поэтому каталог берёт catalog_books(), а не visible_books()
+    queryset = catalog_books()
 
     genre = (request.GET.get('category') or request.GET.get('genre') or '').strip()
     if genre and genre != 'all':
@@ -321,11 +344,14 @@ def book_detail(request, pk):
     )
     if response is None:
         return error('not_found', 'Книга не найдена или снята с витрины.', status=404)
+
     return response
 
 
 def _book_payload(pk):
-    book = visible_books().only(*CARD_FIELDS).filter(pk=pk).first()
+    # Проданная книга тоже находится (stock=0 в JSON): карточка покажет
+    # «Продано» вместо кнопки «Купить»
+    book = catalog_books().only(*CARD_FIELDS).filter(pk=pk).first()
     return book_to_dict(book, detailed=True) if book is not None else None
 
 
@@ -343,8 +369,10 @@ def categories(request):
 
 
 def _categories_payload():
+    # Справочник считает те же книги, что и каталог: иначе счётчик у чипа
+    # расходился бы с выдачей (проданные в каталоге есть — входят и сюда)
     rows = (
-        visible_books()
+        catalog_books()
         .values('genre')
         .annotate(count=Count('id'))
         .order_by('-count', 'genre')
@@ -373,7 +401,7 @@ def _authors_payload():
     # Отдаём весь список: меню показывает топ-30, а строка поиска
     # в разделе «Авторы» ищет по всем авторам витрины (на проде ~660 имён)
     rows = (
-        visible_books()
+        catalog_books()
         .exclude(author='')
         .values('author')
         .annotate(count=Count('id'))
@@ -409,7 +437,7 @@ def conditions(request):
 
 def _conditions_payload():
     rows = (
-        visible_books()
+        catalog_books()
         .values('condition')
         .annotate(count=Count('id'))
         .order_by('-count', 'condition')
@@ -454,13 +482,15 @@ def _parse_items(payload):
     if len(wanted) > 50:
         return None, error('too_many_items', 'Слишком много позиций в заказе.')
 
-    # select_for_update нельзя вешать на select_related из visible_books()
-    # (FOR UPDATE не применяется к nullable стороне OUTER JOIN) — берём только Book.
+    # Заказать можно только книгу в наличии: visible_books() фильтрует
+    # is_published + stock > 0 + price > 0 (проданная с витрины не исчезла,
+    # но заказ с ней отклоняется — book_unavailable).
+    # select_for_update нельзя вешать на select_related из catalog_books()
+    # (FOR UPDATE не применяется к nullable стороне OUTER JOIN) — снимаем join.
     books_map = {
         book.pk: book
-        for book in Book.objects.select_for_update().filter(
-            pk__in=wanted.keys(), is_published=True, stock__gt=0, price__gt=0,
-        )
+        for book in visible_books().select_related(None).select_for_update()
+        .filter(pk__in=wanted.keys())
     }
     missing = [book_id for book_id in wanted if book_id not in books_map]
     if missing:

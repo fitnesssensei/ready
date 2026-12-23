@@ -13,7 +13,7 @@ const path = require('path');
 const vm = require('vm');
 
 const API_JS = path.join(__dirname, '..', 'assets', 'js', 'api.js');
-const PREFIX = 'gory-knig:cache:v1:';
+const PREFIX = 'gory-knig:cache:v2:';
 
 // Простое хранилище с тем же набором методов, что у localStorage
 function createStorage(initial = {}) {

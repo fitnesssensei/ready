@@ -16,8 +16,9 @@
 - размеры (`length`/`width`/`height`, мм), `weight` (г) и `price` — числами из
   файла; `illustrator`/`translator` — строками, пустое значение → None.
 - книги из Ozon сразу публикуются на витрине: `is_published=True` (витрина
-  `/api/books/` показывает только `is_published=True`, `stock>0`, `price>0`;
-  со флагом по умолчанию False книги лежали бы в админке невидимыми).
+  `/api/books/` показывает книги с `is_published=True` и `price>0`; проданные
+  `stock=0` остаются в каталоге с плашкой «Продано»; со флагом по умолчанию
+  False книги лежали бы в админке невидимыми).
 
 Тесты: `admin_panel/tests_import_ozon_books.py`.
 """

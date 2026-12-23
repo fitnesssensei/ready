@@ -14,6 +14,8 @@
   --lilac: #B69BD9;
   /* Ошибка в поле формы: рамка и подпись. Используется в заказе и профиле */
   --danger: #B3261E;
+  /* Плашка «Продано» у проданной книги: алый цвет (решение человека 2026-12-23) */
+  --alarm: #D7263D;
   --radius: 3px;
   --shell: 1140px;
   --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
@@ -407,6 +409,33 @@ select { border-radius: var(--radius); }
 .add-btn svg { width: 14px; height: 14px; }
 .add-btn:hover { border-color: var(--ink); color: var(--ink); }
 .add-btn.is-added { border-color: var(--violet); color: var(--violet); }
+
+/* Плашка «Продано» вместо кнопки «Купить» у проданной книги (stock=0):
+   алый «билет» с треугольными вырезами — «ласточкин хвост» — посередине
+   левого и правого края. Вырезы рисует clip-path, поэтому фон под плашкой
+   не нужен: в прорези просвечивает фон карточки */
+.sold-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 16px;
+  background: var(--alarm);
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  clip-path: polygon(
+    0 0, 100% 0,
+    100% 32%, calc(100% - 8px) 50%, 100% 68%,
+    100% 100%, 0 100%,
+    0 68%, 8px 50%, 0 32%
+  );
+}
+
+/* В карточке книги (модалка) плашка крупнее — на месте кнопки .btn */
+.book-detail__buy .sold-badge { padding: 11px 22px; font-size: 13px; }
 
 /* ---------- Заглушки каталога на время загрузки ---------- */
 

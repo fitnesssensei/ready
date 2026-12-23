@@ -110,6 +110,17 @@ test('api: карточка книги приводится к формату в
   assert.strictEqual(book.oldPrice, 0);
   assert.strictEqual(book.rare, true);
   assert.strictEqual(book.cover.pattern, 'sun');
+  assert.strictEqual(book.stock, 1, 'остаток должен доходить до витрины');
+});
+
+test('api: stock 0 доходит до витрины, отсутствие поля — не «продано»', () => {
+  // По stock === 0 витрина рисует плашку «Продано» вместо кнопки «Купить»
+  const { api } = loadApi();
+
+  assert.strictEqual(api.mapBook({ id: 1, stock: 0 }).stock, 0, 'проданная книга: stock должен быть 0');
+  assert.strictEqual(api.mapBook({ id: 1, stock: '0' }).stock, 0, 'stock строкой тоже 0');
+  assert.strictEqual(api.mapBook({ id: 1 }).stock, 1, 'без поля stock книга считается в наличии');
+  assert.strictEqual(api.mapBook({ id: 1, stock: null }).stock, 1, 'null — не «продано»');
 });
 
 test('api: mapBook пробрасывает превью thumbs и отбрасывает мусор', () => {

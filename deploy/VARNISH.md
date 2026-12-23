@@ -21,8 +21,8 @@
 | Слой | Где | Что делает |
 |---|---|---|
 | 1. HTTP | `storefront/views.py:31-62`, `middleware.py:15-24` | страница витрины: `ETag` (mtime+размер), `Last-Modified`, 304; gzip только для витрины и `/api/` |
-| 2. API | `storefront/api.py:150-230` | готовые ответы `/api/books/`, `/api/books/<pk>/`, `/api/categories/`, `/api/authors/`, `/api/conditions/` в `LocMemCache`; ключ содержит отпечаток каталога (число видимых книг + `max(updated_at)`); сам отпечаток кэшируется 30 с (`STOREFRONT_FINGERPRINT_TTL`), `Book.save()/delete()` сбрасывают его в своём воркере (остальные воркеры — по TTL 30 с); TTL 300 с (книги и справочники); `ETag` + `no-cache`. Быстроту запросов к видимым книгам даёт частичный индекс `book_visible_idx` (миграция `0101`, `ANALYZE` — `0102`): без него был seq-scan 727 тыс. строк и 3–10 с на холодный ответ |
-| 3. Браузер | `knigi/assets/js/api.js:79-127` | `localStorage` `gory-knig:cache:v1:*`, TTL 10 мин, ≤300 КБ |
+| 2. API | `storefront/api.py:150-230` | готовые ответы `/api/books/`, `/api/books/<pk>/`, `/api/categories/`, `/api/authors/`, `/api/conditions/` в `LocMemCache`; ключ содержит отпечаток каталога (число книг каталога + сумма остатков + `max(updated_at)` — сумма нужна, чтобы массовое `update(stock=0)` меняло ключ); сам отпечаток кэшируется 30 с (`STOREFRONT_FINGERPRINT_TTL`), `Book.save()/delete()` сбрасывают его в своём воркере (остальные воркеры — по TTL 30 с); TTL 300 с (книги и справочники); `ETag` + `no-cache`. Быстроту запросов «в наличии» (заказы, `visible_books()`) даёт частичный индекс `book_visible_idx` (миграция `0101`, `ANALYZE` — `0102`): без него был seq-scan 727 тыс. строк и 3–10 с на холодный ответ; каталог витрины с 2026-12-23 включает и проданные (`stock=0`) |
+| 3. Браузер | `knigi/assets/js/api.js:79-127` | `localStorage` `gory-knig:cache:v2:*`, TTL 10 мин, ≤300 КБ |
 
 Varnish встаёт перед Django и кэширует то же, что слой 2, но без запуска Python.
 `LocMemCache` в Django остаётся: Varnish — не замена, а прослойка.

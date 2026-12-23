@@ -81,7 +81,9 @@
      но экран может врать, поэтому shop.js обновляет каталог перед оформлением
      заказа и сбрасывает кэш после него. */
 
-  var CACHE_VERSION = 'v1';
+  // v2 (2026-12-23): в карточку добавлен stock — старые записи кэша без него
+  // показывали бы проданные книги «в наличии» до истечения TTL
+  var CACHE_VERSION = 'v2';
   var CACHE_PREFIX = 'gory-knig:cache:' + CACHE_VERSION + ':';
   var CACHE_TTL = 10 * 60 * 1000;      // 10 минут: старше — не показываем вовсе
   var CACHE_MAX_CHARS = 300 * 1024;    // localStorage не резиновый (5 МБ)
@@ -181,6 +183,10 @@
       tag: row.tag || '',
       price: numberOrZero(row.price),
       oldPrice: numberOrZero(row.old_price),
+      // Остаток: 0 — книга продана, витрина рисует плашку «Продано» вместо
+      // кнопки «Купить». Поля нет (старый кэш ответа) — считаем, что в наличии,
+      // чтобы не пометить «Продано» весь каталог
+      stock: row.stock === undefined || row.stock === null ? 1 : numberOrZero(row.stock),
       popularity: numberOrZero(row.popularity),
       desc: row.desc || '',
       photo: row.photo_url || '',

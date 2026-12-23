@@ -874,7 +874,12 @@ class BaseBookAdmin(admin.ModelAdmin):
 
     @admin.action(description="Показать на витрине «Горы книг»")
     def publish_selected(self, request, queryset):
-        """Ставит флаг is_published: книга попадает в каталог /api/books/."""
+        """Ставит флаг is_published: книга попадает в каталог /api/books/.
+
+        Остаток не проверяем осознанно: проданные книги (stock=0) тоже
+        попадают в каталог, но витрина показывает у них плашку «Продано»
+        вместо кнопки «Купить» (решение человека 2026-12-23).
+        """
         updated = queryset.update(is_published=True)
         self.message_user(request, f'На витрину добавлено книг: {updated}')
 

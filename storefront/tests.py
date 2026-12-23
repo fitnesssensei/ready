@@ -17,6 +17,7 @@ from unittest import mock
 
 from django.conf import settings
 from django.core.cache import cache
+from django.db.models import Q
 from django.test import Client, TestCase, override_settings
 
 from admin_panel import constants
@@ -48,19 +49,50 @@ class CatalogApiTests(TestCase):
     def setUp(self):
         cache.clear()
 
-    def test_books_returns_published_only(self):
+    def test_books_include_published_and_sold_out(self):
+        """Проданная книга (stock=0) остаётся в каталоге с остатком 0.
+
+        Витрина рисует у неё плашку «Продано» вместо кнопки «Купить»
+        (решение человека 2026-12-23), поэтому из /api/books/ она не пропадает.
+        """
         visible = make_book()
+        sold_out = make_book(title='Нет в наличии', stock=0)
         make_book(title='Черновик', is_published=False)
         make_book(title='Без цены', price=None)
-        make_book(title='Нет в наличии', stock=0)
 
         response = self.client.get('/api/books/')
         self.assertEqual(response.status_code, 200)
 
         data = response.json()
-        self.assertEqual(data['count'], 1)
-        self.assertEqual(data['results'][0]['id'], visible.pk)
-        self.assertEqual(data['results'][0]['title'], 'Евгений Онегин')
+        self.assertEqual(data['count'], 2)
+        by_id = {row['id']: row for row in data['results']}
+        self.assertEqual(by_id[visible.pk]['title'], 'Евгений Онегин')
+        self.assertEqual(by_id[visible.pk]['stock'], 1)
+        # Проданная книга тоже в выдаче, остаток 0 — по нему фронт и решает
+        self.assertEqual(by_id[sold_out.pk]['stock'], 0)
+        titles = [row['title'] for row in data['results']]
+        self.assertNotIn('Черновик', titles)
+        self.assertNotIn('Без цены', titles)
+
+    def test_sold_out_book_is_in_detail_and_references(self):
+        """Проданная книга видна в карточке и в справочниках витрины."""
+        sold = make_book(
+            title='Проданный том', author='Иван Бунин', genre='classic',
+            condition='excellent', stock=0,
+        )
+
+        detail = self.client.get('/api/books/' + str(sold.pk) + '/')
+        self.assertEqual(detail.status_code, 200)
+        self.assertEqual(detail.json()['stock'], 0)
+
+        categories = self.client.get('/api/categories/').json()
+        self.assertEqual({row['code']: row['count'] for row in categories}, {'classic': 1})
+
+        authors = self.client.get('/api/authors/').json()
+        self.assertEqual([row['code'] for row in authors], ['Иван Бунин'])
+
+        conditions = self.client.get('/api/conditions/').json()
+        self.assertEqual({row['code']: row['count'] for row in conditions}, {'excellent': 1})
 
     def test_title_without_author_suffix(self):
         """Ozon-выгрузка склеивает «Название | Автор»: витрина показывает только название."""
@@ -335,6 +367,19 @@ class CatalogApiTests(TestCase):
 
 
 
+class CatalogIndexTests(TestCase):
+    """Частичный индекс витрины (book_visible_idx) должен совпадать с каталогом."""
+
+    def test_index_matches_catalog_filter(self):
+        # Миграция 0103: условие индекса = catalog_books() (без фильтра
+        # остатка — проданные книги тоже в каталоге), в INCLUDE — updated_at
+        # и stock: их читает отпечаток каталога (COUNT + MAX + SUM)
+        index = next(item for item in Book._meta.indexes if item.name == 'book_visible_idx')
+        self.assertEqual(index.condition, Q(is_published=True, price__gt=0))
+        # include Django хранит кортежем (порядок колонок важен для INCLUDE)
+        self.assertEqual(tuple(index.include), ('updated_at', 'stock'))
+
+
 class CatalogCacheTests(TestCase):
     """Слой 2: готовые ответы каталога в django.core.cache + ETag/304.
 
@@ -442,8 +487,27 @@ class CatalogCacheTests(TestCase):
             content_type='application/json',
         )
 
-        self.assertEqual(self.client.get('/api/books/').json()['count'], 0,
-                         'книга с нулевым остатком осталась в кэше каталога')
+        # Заказ списал остаток до нуля: книга не исчезает из каталога,
+        # но кэш обязан отдать свежий stock=0 (плашка «Продано» на витрине)
+        after = self.client.get('/api/books/').json()
+        self.assertEqual(after['count'], 1, 'проданная книга пропала из каталога')
+        self.assertEqual(after['results'][0]['stock'], 0,
+                         'книга с нулевым остатком осталась в кэше со старым stock')
+
+    def test_bulk_stock_update_changes_fingerprint(self):
+        """queryset.update(stock=0) не двигает updated_at — отпечаток ловит сумма остатков."""
+        book = make_book(stock=1)
+        self.assertEqual(self.client.get('/api/books/').json()['results'][0]['stock'], 1)
+
+        # Массовое списание остатка мимо Book.save(): COUNT из-за проданных книг
+        # не меняется, поэтому отпечаток обязан измениться из-за суммы остатков
+        Book.objects.filter(pk=book.pk).update(stock=0)
+        # Сам отпечаток кэшируется на 30 с — сбрасываем, как это делает save()
+        cache.delete(constants.CATALOG_FINGERPRINT_CACHE_KEY)
+
+        after = self.client.get('/api/books/').json()
+        self.assertEqual(after['results'][0]['stock'], 0,
+                         'массовое списание остатка не сбросило кэш каталога')
 
     def test_filters_do_not_share_cache(self):
         make_book(title='Поэма', genre='poetry')
@@ -477,6 +541,19 @@ class CatalogCacheTests(TestCase):
 
         self.assertEqual(repeat.status_code, 304)
         self.assertEqual(repeat.content, b'', 'у 304 не должно быть тела')
+
+    def test_stock_to_zero_keeps_book_in_catalog(self):
+        """Остаток 1 → 0: книга не исчезает из каталога, а отдаётся со stock 0."""
+        book = make_book()
+        before = self.client.get('/api/books/').json()
+        self.assertEqual(before['results'][0]['stock'], 1)
+
+        book.stock = 0
+        book.save(update_fields=['stock', 'updated_at'])
+
+        after = self.client.get('/api/books/').json()
+        self.assertEqual(after['count'], 1, 'проданная книга пропала из каталога')
+        self.assertEqual(after['results'][0]['stock'], 0, 'кэш не увидел новый остаток')
 
     def test_etag_changes_after_edit(self):
         book = make_book()
@@ -619,9 +696,11 @@ class OrderApiTests(TestCase):
 
         self.book.refresh_from_db()
         self.assertEqual(self.book.stock, 0)
-        # книга с нулевым остатком пропадает из каталога
-        ids = [row['id'] for row in self.client.get('/api/books/').json()['results']]
-        self.assertNotIn(self.book.pk, ids)
+        # Книга с нулевым остатком остаётся в каталоге с stock=0:
+        # витрина показывает у неё плашку «Продано» вместо кнопки «Купить»
+        rows = {row['id']: row for row in self.client.get('/api/books/').json()['results']}
+        self.assertIn(self.book.pk, rows)
+        self.assertEqual(rows[self.book.pk]['stock'], 0)
 
     def test_empty_cart_is_rejected(self):
         response = self.post_json('/api/orders/', {
@@ -645,6 +724,16 @@ class OrderApiTests(TestCase):
         })
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.json()['error'], 'book_unavailable')
+
+    def test_sold_out_book_cannot_be_ordered(self):
+        """Проданная книга на витрине есть, но заказ с ней сервер отклоняет."""
+        sold = make_book(title='Проданная', stock=0)
+        response = self.post_json('/api/orders/', {
+            'name': 'Анна', 'phone': '+79000000000', 'items': [{'id': sold.pk, 'qty': 1}],
+        })
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()['error'], 'book_unavailable')
+        self.assertFalse(Order.objects.exists())
 
     def test_not_enough_stock_rejected(self):
         response = self.post_json('/api/orders/', {

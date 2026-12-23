@@ -17,7 +17,8 @@
   {# json_ld собирается во вьюхе book_page: <, >, & внутри уже экранированы #}
   <script type="application/ld+json">{{ json_ld|safe }}</script>
   <style>
-    :root { --ink: #1f1a24; --muted: #6b6472; --line: #e3dee8; --bg: #faf8fc; --accent: #3b2f55; }
+    /* --alarm — алый цвет плашки «Продано» (решение человека 2026-12-23) */
+    :root { --ink: #1f1a24; --muted: #6b6472; --line: #e3dee8; --bg: #faf8fc; --accent: #3b2f55; --alarm: #D7263D; }
     * { box-sizing: border-box; }
     body { margin: 0; font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: var(--ink); background: var(--bg); line-height: 1.5; }
     a { color: var(--accent); }
@@ -33,6 +34,25 @@
     .book__price { margin: 0 0 6px; font-size: 24px; font-weight: 700; }
     .book__price-old { margin-left: 10px; font-size: 16px; font-weight: 400; color: var(--muted); text-decoration: line-through; }
     .book__stock { margin: 0 0 18px; color: #2e7d32; }
+    .sold-note { margin: 0 0 12px; color: var(--muted); }
+    /* Плашка «Продано»: алый цвет и форма билета — треугольные вырезы
+       («ласточкин хвост») посередине левого и правого края */
+    .sold-badge {
+      display: inline-block;
+      padding: 12px 26px;
+      background: var(--alarm);
+      color: #fff;
+      font-weight: 700;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+      white-space: nowrap;
+      clip-path: polygon(
+        0 0, 100% 0,
+        100% 32%, calc(100% - 10px) 50%, 100% 68%,
+        100% 100%, 0 100%,
+        0 68%, 10px 50%, 0 32%
+      );
+    }
     .btn { display: inline-block; padding: 12px 22px; border-radius: 10px; background: var(--accent); color: #fff; text-decoration: none; font-weight: 600; }
     .book__specs { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px 20px; margin: 22px 0 0; }
     .book__specs dt { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
@@ -88,9 +108,15 @@
         <span class="book__price-now">{{ price_text }}</span>
         {% if old_price_text %}<span class="book__price-old">{{ old_price_text }}</span>{% endif %}
       </p>
-      <p class="book__stock">В наличии: {{ card.stock }} шт.</p>
-      {# Кнопка ведёт на витрину: ?book=<id> открывает карточку книги в модалке #}
-      <a class="btn" href="/?book={{ card.id }}">Купить в каталоге</a>
+      {% if card.stock %}
+        <p class="book__stock">В наличии: {{ card.stock }} шт.</p>
+        {# Кнопка ведёт на витрину: ?book=<id> открывает карточку книги в модалке #}
+        <a class="btn" href="/?book={{ card.id }}">Купить в каталоге</a>
+      {% else %}
+        {# Проданная книга остаётся на витрине: вместо кнопки — плашка «Продано» #}
+        <p class="sold-note">Экземпляр продан — этой книги больше нет в продаже.</p>
+        <span class="sold-badge">Продано</span>
+      {% endif %}
       <dl class="book__specs">
         {% if card.publisher %}<div><dt>Издательство</dt><dd>{{ card.publisher }}</dd></div>{% endif %}
         {% if card.year %}<div><dt>Год издания</dt><dd>{{ card.year }}</dd></div>{% endif %}

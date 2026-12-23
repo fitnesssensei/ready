@@ -6,10 +6,12 @@
 
 * видимая книга отдаёт 200 и полный набор SEO-тегов (title, description,
   canonical, OG, JSON-LD Book/Offer);
-* книга не на витрине (скрыта, без цены, без остатка, несуществующая) — 404,
+* проданная книга (`stock=0`) остаётся на витрине: 200, плашка «Продано»
+  вместо кнопки и `SoldOut` в JSON-LD (решение человека 2026-12-23);
+* книга не на витрине (скрыта, без цены, несуществующая) — 404,
   как и `/api/books/<id>/`;
 * название и описание экранируются и не ломают HTML и JSON-LD;
-* в sitemap попадают только видимые книги и у них есть `<lastmod>`.
+* в sitemap попадают все книги каталога (и проданные) с `<lastmod>`.
 
 Запуск:
     venv/bin/python manage.py test storefront.tests_book_page
@@ -105,14 +107,48 @@ class BookPageTests(TestCase):
 
         self.assertEqual(response.status_code, 405)
 
-    def test_hidden_or_unavailable_book_is_404(self):
+    def test_hidden_or_no_price_book_is_404(self):
         hidden = make_book(title='Черновик', is_published=False)
         no_price = make_book(title='Без цены', price=None)
-        sold_out = make_book(title='Распродано', stock=0)
 
-        for pk in (hidden.pk, no_price.pk, sold_out.pk, 999999):
+        for pk in (hidden.pk, no_price.pk, 999999):
             response = self.client.get(f'/book/{pk}/')
             self.assertEqual(response.status_code, 404, f'/book/{pk}/ должен отдавать 404')
+
+    def test_sold_out_book_page_shows_sold_badge(self):
+        """Проданная книга отдаёт 200: плашка «Продано» вместо кнопки, SoldOut в JSON-LD."""
+        book = make_book(title='Проданный том', stock=0)
+
+        response = self.client.get(f'/book/{book.pk}/')
+
+        self.assertEqual(response.status_code, 200)
+        html = response.content.decode('utf-8')
+        # Вместо кнопки «Купить» и строки наличия — алый «билет» «Продано»
+        self.assertIn('<span class="sold-badge">Продано</span>', html)
+        self.assertNotIn('Купить в каталоге', html)
+        self.assertNotIn('В наличии:', html)
+        self.assertNotIn(f'href="/?book={book.pk}"', html)
+        # Плашка описана в стилях страницы: алый цвет и вырезы с двух сторон
+        self.assertIn('--alarm: #D7263D', html)
+        self.assertIn('clip-path: polygon(', html)
+
+        data = json_ld_of(response)
+        self.assertEqual(data['offers']['availability'], 'https://schema.org/SoldOut')
+
+    def test_in_stock_book_page_keeps_buy_link(self):
+        """Книга в наличии — как раньше: «В наличии» и ссылка «Купить в каталоге»."""
+        book = make_book()
+
+        response = self.client.get(f'/book/{book.pk}/')
+
+        html = response.content.decode('utf-8')
+        self.assertIn('В наличии: 1 шт.', html)
+        self.assertIn('Купить в каталоге', html)
+        self.assertNotIn('class="sold-badge"', html)
+        self.assertEqual(
+            json_ld_of(response)['offers']['availability'],
+            'https://schema.org/InStock',
+        )
 
     def test_html_is_escaped_and_json_ld_is_safe(self):
         book = make_book(
@@ -202,12 +238,13 @@ class BookPageTests(TestCase):
 
 
 class SitemapBooksTests(TestCase):
-    """`/sitemap.xml`: все видимые книги с датой обновления, скрытых нет."""
+    """`/sitemap.xml`: все книги каталога с датой обновления, скрытых нет."""
 
-    def test_sitemap_lists_visible_books_with_lastmod(self):
+    def test_sitemap_lists_catalog_books_with_lastmod(self):
         visible = make_book(title='Видимая')
-        hidden = make_book(title='Черновик', is_published=False)
         sold_out = make_book(title='Распродано', stock=0)
+        hidden = make_book(title='Черновик', is_published=False)
+        no_price = make_book(title='Без цены', price=None)
 
         response = self.client.get('/sitemap.xml')
 
@@ -216,10 +253,12 @@ class SitemapBooksTests(TestCase):
         # Главная витрина остаётся в карте
         self.assertIn('<loc>http://testserver/</loc>', xml)
         self.assertIn(f'<loc>http://testserver/book/{visible.pk}/</loc>', xml)
+        # Проданная книга со страницей «Продано» тоже в карте
+        self.assertIn(f'<loc>http://testserver/book/{sold_out.pk}/</loc>', xml)
         self.assertIn('<lastmod>', xml)
-        # Скрытые и распроданные книги в карту не попадают
+        # Скрытые и без цены — не в карте
         self.assertNotIn(f'/book/{hidden.pk}/', xml)
-        self.assertNotIn(f'/book/{sold_out.pk}/', xml)
+        self.assertNotIn(f'/book/{no_price.pk}/', xml)
 
     def test_sitemap_lastmod_is_book_update_date(self):
         book = make_book()

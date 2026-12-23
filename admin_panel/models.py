@@ -222,9 +222,11 @@ class Book(models.Model):
     # ✅ FIX: default должен быть кодом из choices ('0'), а не отображаемым текстом ('Без НДС')
     vat_rate = models.CharField(max_length=2, choices=VAT_RATES, verbose_name="Ставка НДС", default=constants.DEFAULT_VAT_RATE)
     stock = models.PositiveIntegerField(verbose_name="Остаток на складе", default=1)
-    # Флаг «на витрине»: в каталог «Гор книг» (/api/books/) попадают только
-    # книги с is_published=True, stock > 0 и заполненной ценой. По умолчанию
-    # False — 726 тыс. служебных лотов не должны светиться на витрине.
+    # Флаг «на витрине»: в каталог «Гор книг» (/api/books/) попадают книги
+    # с is_published=True и заполненной ценой. Проданные книги (stock=0)
+    # тоже остаются в каталоге — витрина рисует у них плашку «Продано»
+    # вместо кнопки «Купить». По умолчанию False — 726 тыс. служебных лотов
+    # не должны светиться на витрине.
     is_published = models.BooleanField(
         default=False,
         db_index=True,
@@ -314,16 +316,19 @@ class Book(models.Model):
         # Поиск «кто ещё ссылается на это фото» в админке (Book.photos — JSONB):
         # без индекса `photos @> '["url"]'` идёт seq-scan по всей таблице книг.
         GinIndex(fields=['photos'], name='book_photos_gin', opclasses=['jsonb_path_ops']),
-        # Витрина «Горы книг»: visible_books() всегда фильтрует ровно по этим
-        # трём условиям, а таких книг на проде ~834 из 727 тыс. Частичный
-        # индекс по ним (id + updated_at в INCLUDE) покрывает COUNT/MAX(updated_at)
-        # отпечатка каталога и выборку 24 книг. Без него планировщик шёл
-        # seq-scan по всей таблице 1 ГБ: /api/books/ отвечал 3–10 с.
+        # Каталог витрины «Горы книг» (catalog_books: is_published + price>0,
+        # включая проданные stock=0): таких книг на проде ~834 из 727 тыс.
+        # Частичный индекс по ним (id + updated_at, stock в INCLUDE) покрывает
+        # COUNT/MAX/SUM отпечатка каталога и выборку страницы каталога;
+        # заказы (visible_books) по нему же добирают stock > 0. Без индекса
+        # планировщик шёл seq-scan по таблице 1 ГБ: /api/books/ отвечал 3–10 с.
+        # Условие расширено миграцией 0103 (раньше было stock > 0): проданные
+        # книги теперь остаются в каталоге, и старый предикат не подходил.
         models.Index(
             fields=['id'],
-            include=['updated_at'],
+            include=['updated_at', 'stock'],
             name='book_visible_idx',
-            condition=models.Q(is_published=True, stock__gt=0, price__gt=0),
+            condition=models.Q(is_published=True, price__gt=0),
         ),
         ]
         # ... остальной код (constraints закомментированы и т.д.)

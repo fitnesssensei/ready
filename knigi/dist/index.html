@@ -80,6 +80,8 @@
   --lilac: #B69BD9;
   /* Ошибка в поле формы: рамка и подпись. Используется в заказе и профиле */
   --danger: #B3261E;
+  /* Плашка «Продано» у проданной книги: алый цвет (решение человека 2026-12-23) */
+  --alarm: #D7263D;
   --radius: 3px;
   --shell: 1140px;
   --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
@@ -473,6 +475,33 @@ select { border-radius: var(--radius); }
 .add-btn svg { width: 14px; height: 14px; }
 .add-btn:hover { border-color: var(--ink); color: var(--ink); }
 .add-btn.is-added { border-color: var(--violet); color: var(--violet); }
+
+/* Плашка «Продано» вместо кнопки «Купить» у проданной книги (stock=0):
+   алый «билет» с треугольными вырезами — «ласточкин хвост» — посередине
+   левого и правого края. Вырезы рисует clip-path, поэтому фон под плашкой
+   не нужен: в прорези просвечивает фон карточки */
+.sold-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 16px;
+  background: var(--alarm);
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  clip-path: polygon(
+    0 0, 100% 0,
+    100% 32%, calc(100% - 8px) 50%, 100% 68%,
+    100% 100%, 0 100%,
+    0 68%, 8px 50%, 0 32%
+  );
+}
+
+/* В карточке книги (модалка) плашка крупнее — на месте кнопки .btn */
+.book-detail__buy .sold-badge { padding: 11px 22px; font-size: 13px; }
 
 /* ---------- Заглушки каталога на время загрузки ---------- */
 
@@ -1042,6 +1071,9 @@ section[id], footer[id] { scroll-margin-top: 132px; }
 .price { font-size: 1.28rem; }
 .add-btn { order: 4; margin-top: auto; width: 100%; justify-content: center; padding: 9px 8px; font-size: 12px; }
 .add-btn svg { width: 13px; height: 13px; }
+/* Плашка «Продано» в мобильной карточке — на месте кнопки «Купить»:
+   во всю ширину и прижата к низу (order 4, как у .add-btn) */
+.sold-badge { order: 4; margin-top: auto; width: 100%; padding: 10px 12px; }
 
 /* ---------- О магазине и подписка ---------- */
 
@@ -1892,7 +1924,9 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
      но экран может врать, поэтому shop.js обновляет каталог перед оформлением
      заказа и сбрасывает кэш после него. */
 
-  var CACHE_VERSION = 'v1';
+  // v2 (2026-12-23): в карточку добавлен stock — старые записи кэша без него
+  // показывали бы проданные книги «в наличии» до истечения TTL
+  var CACHE_VERSION = 'v2';
   var CACHE_PREFIX = 'gory-knig:cache:' + CACHE_VERSION + ':';
   var CACHE_TTL = 10 * 60 * 1000;      // 10 минут: старше — не показываем вовсе
   var CACHE_MAX_CHARS = 300 * 1024;    // localStorage не резиновый (5 МБ)
@@ -1992,6 +2026,10 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
       tag: row.tag || '',
       price: numberOrZero(row.price),
       oldPrice: numberOrZero(row.old_price),
+      // Остаток: 0 — книга продана, витрина рисует плашку «Продано» вместо
+      // кнопки «Купить». Поля нет (старый кэш ответа) — считаем, что в наличии,
+      // чтобы не пометить «Продано» весь каталог
+      stock: row.stock === undefined || row.stock === null ? 1 : numberOrZero(row.stock),
       popularity: numberOrZero(row.popularity),
       desc: row.desc || '',
       photo: row.photo_url || '',
@@ -2335,6 +2373,20 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
     return added ? 'В корзине' : 'Купить';
   }
 
+  // Проданная книга: остаток 0 (сервер отдаёт поле stock). Если поля нет
+  // (фикстура или старый кэш ответа) — считаем, что книга в наличии,
+  // иначе «Продано» встало бы на весь каталог
+  function isSold(book) {
+    return Boolean(book) && book.stock !== undefined && book.stock !== null &&
+      Number(book.stock) <= 0;
+  }
+
+  // Плашка «Продано» вместо кнопки «Купить»: алый «билет» с вырезами
+  // («ласточкин хвост») с двух сторон — форма и цвет заданы в CSS (.sold-badge)
+  function soldMarkup() {
+    return '<span class="sold-badge">Продано</span>';
+  }
+
   function money(value) {
     return Number(value).toLocaleString('ru-RU').replace(/\u00A0/g, ' ') + ' ₽';
   }
@@ -2578,6 +2630,9 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
       dataSource = 'api';
       catalogMeta = { count: result.count, page: result.page, pages: result.pages };
       setBooks(mode === 'more' ? books.concat(result.books) : result.books);
+      // Свежий каталог мог показать, что книги из корзины распродали —
+      // вычищаем их из localStorage до отрисовки счётчиков и корзины
+      pruneSoldFromCart();
       renderAll();
       // Прямая ссылка ?book=<id> со страницы книги: карточку открываем после
       // первого ответа каталога — до него byId ещё пуст
@@ -2974,6 +3029,7 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
   function cardMarkup(book) {
     var fav = isFav(book.id);
     var added = inCart(book.id);
+    var sold = isSold(book);
     return '' +
       '<article class="book-card" data-card="' + esc(book.id) + '">' +
         '<div class="book-card__media">' +
@@ -2994,11 +3050,14 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
               '<span class="price">' + money(book.price) + '</span>' +
               (book.oldPrice ? '<span class="price--old">' + money(book.oldPrice) + '</span>' : '') +
             '</p>' +
-            '<button class="add-btn' + (added ? ' is-added' : '') + '" type="button" ' +
-              'data-add="' + esc(book.id) + '" aria-label="' +
-              (added ? 'Убрать из корзины: ' : 'Добавить в корзину: ') + esc(book.title) + '">' +
-              icons.bag + '<span class="add-btn__text">' + buyLabel(added) + '</span>' +
-            '</button>' +
+            (sold
+              // Проданная книга: вместо кнопки «Купить» — плашка «Продано»
+              ? soldMarkup()
+              : '<button class="add-btn' + (added ? ' is-added' : '') + '" type="button" ' +
+                  'data-add="' + esc(book.id) + '" aria-label="' +
+                  (added ? 'Убрать из корзины: ' : 'Добавить в корзину: ') + esc(book.title) + '">' +
+                  icons.bag + '<span class="add-btn__text">' + buyLabel(added) + '</span>' +
+                '</button>') +
           '</div>' +
         '</div>' +
       '</article>';
@@ -3006,7 +3065,27 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
   /* ---------- Корзина и избранное ---------- */
 
   function cartList() {
-    return state.cart.map(function (id) { return byId[id]; }).filter(Boolean);
+    // Проданные книги в корзину не попадают: если книгу распродали, пока она
+    // лежала в корзине (или она осталась в localStorage), она выпадает из
+    // корзины, счётчика и заказа — сервер такой заказ всё равно отклонит
+    // (book_unavailable)
+    return state.cart
+      .map(function (id) { return byId[id]; })
+      .filter(function (book) { return Boolean(book) && !isSold(book); });
+  }
+
+  // Проданные книги выкидываем и из самого state.cart (с записью в
+  // localStorage): счётчик, панель и заказ их и так игнорируют, но в памяти
+  // они висели бы и молча всплыли в корзине, если книгу снова вернут в наличие
+  function pruneSoldFromCart() {
+    var kept = state.cart.filter(function (id) { return !isSold(byId[id]); });
+    if (kept.length === state.cart.length) return;
+    state.cart = kept;
+    saveJSON(STORAGE.cart, state.cart);
+    if (!state.cart.length) {
+      state.checkout = false;
+      state.order = null;
+    }
   }
 
   function favoritesList() {
@@ -3071,6 +3150,7 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
 
   function favItemMarkup(book) {
     var added = inCart(book.id);
+    var sold = isSold(book);
     return '<article class="cart-item">' +
         '<div class="cart-item__cover">' + coverMarkup(book) + '</div>' +
         '<div>' +
@@ -3079,11 +3159,14 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
           '<p class="cart-item__meta">' + esc(book.year) + ' · ' + esc(book.condition) + '</p>' +
           '<div class="cart-item__row">' +
             '<button class="cart-item__remove" type="button" data-remove-fav="' + esc(book.id) + '">Убрать</button>' +
-            '<button class="add-btn' + (added ? ' is-added' : '') + '" type="button" ' +
-              'data-add="' + esc(book.id) + '" aria-label="' +
-              (added ? 'Убрать из корзины: ' : 'Добавить в корзину: ') + esc(book.title) + '">' +
-              icons.bag + '<span class="add-btn__text">' + buyLabel(added) + '</span>' +
-            '</button>' +
+            (sold
+              // Избранная книга продана: вместо кнопки — плашка «Продано»
+              ? soldMarkup()
+              : '<button class="add-btn' + (added ? ' is-added' : '') + '" type="button" ' +
+                  'data-add="' + esc(book.id) + '" aria-label="' +
+                  (added ? 'Убрать из корзины: ' : 'Добавить в корзину: ') + esc(book.title) + '">' +
+                  icons.bag + '<span class="add-btn__text">' + buyLabel(added) + '</span>' +
+                '</button>') +
           '</div>' +
         '</div>' +
         '<p class="cart-item__price">' + money(book.price) + '</p>' +
@@ -3178,11 +3261,14 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
     }
 
     body.innerHTML = items.map(favItemMarkup).join('');
-    var available = items.filter(function (book) { return !inCart(book.id); }).length;
+    // Проданные книги в корзину не переносим: доступны только те, что не в
+    // корзине и ещё есть в наличии. Если доступных нет — кнопка неактивна
+    var available = items.filter(function (book) { return !inCart(book.id) && !isSold(book); }).length;
+    var hasSold = items.some(isSold);
     foot.innerHTML = '' +
       '<div class="cart-foot__action"><button class="btn btn--primary btn--block" type="button" ' +
         'data-add-all' + (available ? '' : ' disabled') + '>' +
-        (available ? 'Добавить всё в корзину' : 'Всё уже в корзине') + '</button></div>' +
+        (available ? 'Добавить всё в корзину' : (hasSold ? 'Проданные книги недоступны' : 'Всё уже в корзине')) + '</button></div>' +
       '<p class="checkout__note cart-foot__note">Каждый экземпляр существует в единственном числе — ' +
         'мы придержим его за вами на 24 часа.</p>';
   }
@@ -3425,6 +3511,7 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
   function bookDetailMarkup(book) {
     var fav = isFav(book.id);
     var added = inCart(book.id);
+    var sold = isSold(book);
     return '<div class="book-detail">' +
         '<div class="book-detail__media">' + carouselMarkup(book, { detail: true }) + '</div>' +
         '<div class="book-detail__info">' +
@@ -3447,16 +3534,21 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
             '<p class="book-detail__price">' + money(book.price) +
               (book.oldPrice ? ' <span class="price--old">' + money(book.oldPrice) + '</span>' : '') +
             '</p>' +
-            '<button class="btn btn--primary' + (added ? ' is-added' : '') + '" type="button" ' +
-              'data-add="' + esc(book.id) + '" aria-label="' +
-              (added ? 'Убрать из корзины: ' : 'Добавить в корзину: ') + esc(book.title) + '">' + icons.bag +
-              '<span data-add-label>' + buyLabel(added) + '</span></button>' +
+            (sold
+              // Проданная книга: вместо кнопки «Купить» — плашка «Продано»
+              ? soldMarkup()
+              : '<button class="btn btn--primary' + (added ? ' is-added' : '') + '" type="button" ' +
+                  'data-add="' + esc(book.id) + '" aria-label="' +
+                  (added ? 'Убрать из корзины: ' : 'Добавить в корзину: ') + esc(book.title) + '">' + icons.bag +
+                  '<span data-add-label>' + buyLabel(added) + '</span></button>') +
             '<button class="fav-btn" type="button" data-fav="' + esc(book.id) + '" ' +
               'aria-pressed="' + fav + '">' + icons.heart +
               '<span data-fav-label>' + (fav ? 'В избранном' : 'В избранное') + '</span></button>' +
           '</div>' +
           '<p class="book-detail__note">' + icons.check +
-            'Единственный экземпляр. Упаковка, доставка и страховка — за наш счёт.</p>' +
+            (sold
+              ? 'Экземпляр уже продан — он был единственным.'
+              : 'Единственный экземпляр. Упаковка, доставка и страховка — за наш счёт.') + '</p>' +
         '</div>' +
       '</div>';
   }
@@ -3932,6 +4024,11 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
   function toggleCart(id) {
     var book = byId[id];
     if (!book) return;
+    // Проданную книгу в корзину не добавляем (убрать из корзины — можно)
+    if (isSold(book) && state.cart.indexOf(id) === -1) {
+      toast('«' + book.title + '» продана — в корзину не добавить');
+      return;
+    }
     var index = state.cart.indexOf(id);
 
     if (index === -1) {
@@ -3975,13 +4072,16 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
   function addAllFavorites() {
     var added = 0;
     state.favs.forEach(function (id) {
-      if (state.cart.indexOf(id) === -1 && byId[id]) {
+      // Проданные книги из избранного в корзину не переносим
+      if (state.cart.indexOf(id) === -1 && byId[id] && !isSold(byId[id])) {
         state.cart.push(id);
         added += 1;
       }
     });
     if (!added) {
-      toast('Все книги из избранного уже в корзине');
+      // Уточняем причину: проданные книги в корзину не переносим
+      var hasSold = state.favs.some(function (id) { return byId[id] && isSold(byId[id]); });
+      toast(hasSold ? 'Проданные книги в корзину не добавить' : 'Все книги из избранного уже в корзине');
       return;
     }
     saveJSON(STORAGE.cart, state.cart);
@@ -4043,6 +4143,17 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
       return;
     }
 
+    // Пока форма была открыта, книги могли распродать: корзина опустела —
+    // честно говорим об этом, иначе заказ ушёл бы пустым и сервер ответил
+    // бы непонятным empty_cart
+    if (!cartList().length) {
+      state.checkout = false;
+      state.order = null;
+      renderCart();
+      toast('Книги из корзины уже проданы — выберите другие');
+      return;
+    }
+
     // Заказ на сервер: сумма пересчитывается по ценам в БД (/api/orders/)
     if (api && dataSource === 'api' && canOrderOnServer()) {
       sendOrderToServer(form);
@@ -4057,7 +4168,8 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
       email: email.value.trim(),
       delivery: form.elements.delivery.value,
       total: total,
-      count: state.cart.length
+      // Считаем только доступные книги: проданные в корзине не участвуют
+      count: cartList().length
     };
     state.cart = [];
     state.checkout = true;
@@ -4069,8 +4181,11 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
 
   // Все книги корзины пришли из БД (числовые id) — можно отправлять на сервер
   function canOrderOnServer() {
-    return state.cart.every(function (id) {
-      return String(Number(id)) === String(id) && Number(id) > 0;
+    // Берём cartList(), а не state.cart: проданные книги в заказ не попадают.
+    // Пустая корзина — не повод отправлять заказ (сервер ответит empty_cart)
+    var items = cartList();
+    return items.length > 0 && items.every(function (book) {
+      return String(Number(book.id)) === String(book.id) && Number(book.id) > 0;
     });
   }
 
@@ -4082,7 +4197,8 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
       email: form.elements.email.value.trim(),
       delivery: form.elements.delivery.value,
       comment: '',
-      items: state.cart.map(function (id) { return { id: Number(id), qty: 1 }; })
+      // Только доступные книги: проданные (stock=0) сервер отклонит
+      items: cartList().map(function (book) { return { id: Number(book.id), qty: 1 }; })
     };
 
     if (button) button.disabled = true;

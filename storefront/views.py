@@ -25,7 +25,7 @@ from django.utils.http import http_date
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_safe
 
-from .api import visible_books
+from .api import catalog_books
 from .serializers import book_to_dict
 
 # Одна адаптивная страница витрины вместо прежних двух версий
@@ -132,17 +132,18 @@ SITEMAP_MAX_URLS = 50000
 
 
 def sitemap_xml(request):
-    """Карта сайта: витрина `/` и по одному адресу на каждую видимую книгу.
+    """Карта сайта: витрина `/` и по одному адресу на каждую книгу каталога.
 
-    В карту попадают только книги каталога (``visible_books``: на витрине,
-    есть цена и остаток). Сняли книгу с витрины или распродали — её адрес
+    В карту попадают книги каталога (``catalog_books``: на витрине и с ценой).
+    Проданная книга (``stock=0``) остаётся в карте: её страница отдаёт 200
+    с плашкой «Продано». Сняли книгу с витрины или убрали цену — её адрес
     из карты исчезает сам, руками ничего править не нужно.
     """
     urls = [(request.build_absolute_uri('/'), '')]
     # select_related(None): категория для карты не нужна, лишний join ни к чему.
     # Срез — потолок формата sitemap; главная ссылка занимает один адрес.
     rows = (
-        visible_books().select_related(None).order_by('id')
+        catalog_books().select_related(None).order_by('id')
         .values_list('id', 'updated_at')[:SITEMAP_MAX_URLS - 1]
     )
     for book_id, updated_at in rows:
@@ -245,8 +246,9 @@ def _book_json_ld(card, canonical, photos, item_condition):
             '@type': 'Offer',
             'price': str(card['price']),
             'priceCurrency': 'RUB',
-            # Книга на витрине всегда в наличии: stock > 0 — условие видимости
-            'availability': 'https://schema.org/InStock',
+            # Проданная книга (stock=0) остаётся на витрине: для поисковика
+            # это Offer с availability SoldOut, а не пропавшая страница
+            'availability': 'https://schema.org/InStock' if card['stock'] else 'https://schema.org/SoldOut',
             'itemCondition': item_condition,
             'url': canonical,
         }
@@ -261,10 +263,11 @@ def book_page(request, pk):
     Своего файла у книги нет: страница собирается из БД на каждый запрос и
     кэшируется Varnish (см. deploy/varnish-ready.vcl). Поэтому «добавил книгу
     в админке → страница сразу есть», а правила видимости те же, что у
-    каталога (``visible_books``): сняли с витрины, нет цены или остатка —
-    404, как и у ``/api/books/<pk>/``.
+    каталога (``catalog_books``): сняли с витрины или нет цены — 404, как и
+    у ``/api/books/<pk>/``. Проданная книга (``stock=0``) отдаёт 200 с
+    плашкой «Продано» и ``SoldOut`` в JSON-LD.
     """
-    book = visible_books().filter(pk=pk).first()
+    book = catalog_books().filter(pk=pk).first()
     if book is None:
         raise Http404('Книга не найдена')
     card = book_to_dict(book, detailed=True)

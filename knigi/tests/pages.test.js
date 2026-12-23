@@ -358,6 +358,29 @@ test('каталог: карточки вертикальные на всех э
   );
 });
 
+test('плашка «Продано»: алый цвет и вырезы с двух сторон', () => {
+  const base = fs.readFileSync(path.join(ROOT, 'assets/css/base.css'), 'utf8');
+  const mobile = fs.readFileSync(path.join(ROOT, 'assets/css/mobile.css'), 'utf8');
+
+  // Алый цвет задан переменной --alarm и используется фоном плашки
+  assert.match(base, /--alarm:\s*#D7263D/, 'нет алого цвета --alarm');
+  const badge = (base.match(/\.sold-badge\s*\{[^}]*\}/) || [''])[0];
+  assert.ok(badge, 'в base.css нет правила .sold-badge');
+  assert.match(badge, /background:\s*var\(--alarm\)/, 'плашка «Продано» не алого цвета');
+  // Форма «билета»: clip-path с вырезами-«ласточкиным хвостом» с двух сторон.
+  // Размер выреза не фиксируем (может поменяться), важна форма: точка с
+  // отступом от края ровно на середине высоты слева и справа
+  assert.match(badge, /clip-path:\s*polygon\(/, 'у плашки нет формы с вырезами');
+  assert.match(badge, /calc\(100%\s*-\s*\d+(?:\.\d+)?px\)\s*50%/, 'нет выреза посередине правого края');
+  assert.match(badge, /[\s,(]\d+(?:\.\d+)?px\s+50%/, 'нет выреза посередине левого края');
+  assert.ok(badge.includes('text-transform: uppercase'), 'надпись «Продано» не капсом');
+  // В мобильной карточке плашка занимает место кнопки «Купить» — во всю ширину
+  const mobileBadge = (mobile.match(/\.sold-badge\s*\{[^}]*\}/) || [''])[0];
+  assert.match(mobileBadge, /order:\s*4/, 'плашка не встала на место кнопки (order 4)');
+  assert.match(mobileBadge, /width:\s*100%/, 'плашка не на всю ширину карточки');
+  assert.match(mobileBadge, /margin-top:\s*auto/, 'плашка не прижата к низу карточки');
+});
+
 test('мобильная: под фото цена, название, автор, затем кнопка «Купить»', () => {
   const css = fs.readFileSync(path.join(ROOT, 'assets/css/mobile.css'), 'utf8');
 

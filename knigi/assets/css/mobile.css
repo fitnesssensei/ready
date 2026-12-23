@@ -128,6 +128,9 @@ section[id], footer[id] { scroll-margin-top: 132px; }
 .price { font-size: 1.28rem; }
 .add-btn { order: 4; margin-top: auto; width: 100%; justify-content: center; padding: 9px 8px; font-size: 12px; }
 .add-btn svg { width: 13px; height: 13px; }
+/* Плашка «Продано» в мобильной карточке — на месте кнопки «Купить»:
+   во всю ширину и прижата к низу (order 4, как у .add-btn) */
+.sold-badge { order: 4; margin-top: auto; width: 100%; padding: 10px 12px; }
 
 /* ---------- О магазине и подписка ---------- */
 
