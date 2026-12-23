@@ -1510,8 +1510,8 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
   .footer { grid-template-columns: minmax(0, 1fr) auto; gap: 12px 32px; padding-block: 32px 28px; }
   .footer__links { justify-content: flex-end; }
   .footer__note { grid-column: 1 / -1; }
-  /* Реквизиты в подвале на всю ширину, под примечаниями */
-  .footer__requisites { grid-column: 1 / -1; }
+  /* Реквизиты в подвале на десктопе — во второй колонке прямо под ссылками */
+  .footer__requisites { grid-column: 2; grid-row: 2; justify-self: start; }
 }
 
 
@@ -1621,13 +1621,14 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
     <a href="#subscribe">Подписка</a>
     <a href="tel:+78621234567">+7 862 123-45-67</a>
   </nav>
-  <p class="footer__note">Сочи, Дагомыс · Пн–Сб, 11:00–21:00</p>
-  <!-- Реквизиты продавца прямо в подвале (решение человека 2026-12-23) -->
+  <!-- Реквизиты продавца закреплены прямо под кнопкой «О магазине» в подвале:
+       видны всегда, без нажатий (решение человека 2026-12-23) -->
   <dl class="footer__requisites" aria-label="Реквизиты продавца">
     <div><dt>ИП</dt><dd>Ряхов Семён Геннадьевич</dd></div>
     <div><dt>ИНН</dt><dd>2318 4708 3030</dd></div>
     <div><dt>ОГРНИП</dt><dd>325237500354620</dd></div>
   </dl>
+  <p class="footer__note">Сочи, Дагомыс · Пн–Сб, 11:00–21:00</p>
   <p class="footer__note">© <span data-year>2026</span> ГОРЫ-КНИГ · демонстрационный проект</p>
 </footer>
 
