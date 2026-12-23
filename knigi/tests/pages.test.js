@@ -381,6 +381,29 @@ test('плашка «Продано»: алый цвет и вырезы с дв
   assert.match(mobileBadge, /margin-top:\s*auto/, 'плашка не прижата к низу карточки');
 });
 
+test('кнопка-сердечко на карточке книги: 44×44 на десктопе и телефоне', () => {
+  const base = fs.readFileSync(path.join(ROOT, 'assets/css/base.css'), 'utf8');
+  const mobile = fs.readFileSync(path.join(ROOT, 'assets/css/mobile.css'), 'utf8');
+
+  // Кнопка-сердечко на обложке — удобная цель для пальца 44×44 (решение 2026-12-23)
+  const size = (css, selector) => {
+    const rule = (css.match(new RegExp('\\.' + selector + '\\s*\\{[^}]*\\}')) || [''])[0];
+    const w = (rule.match(/width:\s*(\d+)px/) || [])[1];
+    const h = (rule.match(/height:\s*(\d+)px/) || [])[1];
+    return [Number(w) || null, Number(h) || null];
+  };
+  assert.deepStrictEqual(size(base, 'book-card__fav'), [44, 44], 'кнопка-сердечко в base.css не 44×44');
+  assert.deepStrictEqual(size(mobile, 'book-card__fav'), [44, 44], 'кнопка-сердечко в mobile.css не 44×44');
+
+  // Иконка внутри — 20×20, чтобы сердечко не упиралось в края круга
+  const svgSize = (css) => {
+    const rule = (css.match(/\.book-card__fav svg\s*\{[^}]*\}/) || [''])[0];
+    return [Number((rule.match(/width:\s*(\d+)px/) || [])[1]) || null, Number((rule.match(/height:\s*(\d+)px/) || [])[1]) || null];
+  };
+  assert.deepStrictEqual(svgSize(base), [20, 20], 'иконка сердечка в base.css не 20×20');
+  assert.deepStrictEqual(svgSize(mobile), [20, 20], 'иконка сердечка в mobile.css не 20×20');
+});
+
 test('мобильная: под фото цена, название, автор, затем кнопка «Купить»', () => {
   const css = fs.readFileSync(path.join(ROOT, 'assets/css/mobile.css'), 'utf8');
 
