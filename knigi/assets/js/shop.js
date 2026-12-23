@@ -1103,16 +1103,23 @@
   }
 
   function profileLoginMarkup() {
+    // Имя и телефон при входе необязательны, но нужны, чтобы подставлять их
+    // в форму заказа (решение человека 2026-12-23): без них у вошедшего
+    // в заказе заполнялась бы только почта
     return '<form class="profile" data-profile-form="login" novalidate>' +
         '<label class="field"><span>Email</span>' +
           '<input name="email" type="email" autocomplete="email" placeholder="anna@mail.ru" required></label>' +
         '<label class="field"><span>Пароль</span>' +
           '<input name="password" type="password" autocomplete="current-password" ' +
             'placeholder="Не меньше 6 символов" required></label>' +
+        '<label class="field"><span>Как вас зовут</span>' +
+          '<input name="name" type="text" autocomplete="name" placeholder="Анна"></label>' +
+        '<label class="field"><span>Телефон</span>' +
+          '<input name="phone" type="tel" autocomplete="tel" placeholder="+7 900 000-00-00"></label>' +
         '<button class="btn btn--primary btn--block" type="submit">Войти</button>' +
         '<button class="link-btn" type="button" data-profile-forgot>Забыли пароль?</button>' +
         '<p class="profile__note">Сайт демонстрационный: пароль никуда не отправляется и не сохраняется. ' +
-          'Избранное и корзина остаются в этом браузере.</p>' +
+          'Избранное и корзина остаются в этом браузере. Имя и телефон подставим в форму заказа.</p>' +
       '</form>';
   }
 
@@ -1233,15 +1240,16 @@
     // если почта совпала. Пароль не сохраняем нигде.
     var previous = readUser();
     var sameEmail = previous && previous.email === email.value.trim();
-    // Телефон спрашиваем только при регистрации; при входе с прежней почтой
-    // берём сохранённый, чтобы он подставлялся в форму заказа (2026-12-23)
+    // Имя и телефон сохраняем в обоих режимах: при регистрации — из формы,
+    // при входе — из необязательных полей формы входа, а если их оставили
+    // пустыми и почта совпала — из прежней записи (2026-12-23)
+    var nameValue = name && name.value ? name.value.trim() : '';
     var phoneField = fields.phone;
+    var phoneValue = phoneField && phoneField.value ? phoneField.value.trim() : '';
     state.user = {
-      name: mode === 'register' ? name.value.trim() : (sameEmail ? previous.name : ''),
+      name: nameValue || (sameEmail ? previous.name : ''),
       email: email.value.trim(),
-      phone: mode === 'register'
-        ? (phoneField ? phoneField.value.trim() : '')
-        : (sameEmail ? (previous.phone || '') : '')
+      phone: phoneValue || (sameEmail ? (previous.phone || '') : '')
     };
 
     saveUser(state.user);

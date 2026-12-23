@@ -185,6 +185,35 @@ test('профиль: регистрация запоминает имя и по
   assert.ok(lastToast(env).includes('Аккаунт создан'), 'нет уведомления о регистрации');
 });
 
+test('профиль: форма входа спрашивает имя и телефон (необязательные)', () => {
+  // Без этих полей у вошедшего в заказ подставлялась бы только почта
+  // (решение человека 2026-12-23)
+  const { body } = createProfileEnv();
+  const html = body.innerHTML;
+
+  assert.ok(html.includes('data-profile-form="login"'), 'форма входа не показана');
+  assert.match(html, /<input name="name" type="text" autocomplete="name"[^>]*>/, 'в форме входа нет поля имени');
+  assert.match(html, /<input name="phone" type="tel" autocomplete="tel"[^>]*>/, 'в форме входа нет поля телефона');
+  // Поля необязательные: у них нет required
+  assert.ok(!/<input name="name"[^>]*required/.test(html), 'имя при входе стало обязательным');
+  assert.ok(!/<input name="phone"[^>]*required/.test(html), 'телефон при входе стал обязательным');
+});
+
+test('профиль: вход сохраняет имя и телефон из формы входа', () => {
+  // Вход по почте с заполненными именем и телефоном — они попадут в заказ
+  const { env } = createProfileEnv();
+  const email = fieldInput('reader@example.ru');
+  const password = fieldInput('secret1');
+  const name = fieldInput('Анна');
+  const phone = fieldInput('+7 900 000-00-00');
+
+  env.submit(profileForm('login', { email, password, name, phone }));
+
+  assert.strictEqual(env.storage.get(USER_KEY),
+    JSON.stringify({ name: 'Анна', email: 'reader@example.ru', phone: '+7 900 000-00-00' }),
+    'имя и телефон при входе не сохранились');
+});
+
 test('профиль: регистрация сохраняет телефон для формы заказа', () => {
   // Телефон из регистрации нужен, чтобы подставлять его в форму оформления
   // заказа (решение человека 2026-12-23)
