@@ -172,6 +172,70 @@ STOREFRONT_FINGERPRINT_TTL = config('STOREFRONT_FINGERPRINT_TTL', default=30, ca
 STOREFRONT_ORDER_RATE_LIMIT = config('STOREFRONT_ORDER_RATE_LIMIT', default=5, cast=int)
 
 # ──────────────────────────────────────────────
+# 5Post (FivePost): доставка в постамат/ПВЗ
+# ──────────────────────────────────────────────
+# Пока FIVEPOST_ENABLED=False, способ «5Post» скрыт на витрине, а API
+# отклоняет заказы с delivery='fivepost'. Включать после получения договора,
+# API key и проверки на тестовом контуре.
+FIVEPOST_ENABLED = config('FIVEPOST_ENABLED', default=False, cast=bool)
+# Тестовая среда 5Post: https://api-preprod-omni.x5.ru
+# Продуктивная:    https://api-omni.x5.ru (ключи для сред разные!)
+FIVEPOST_API_URL = config('FIVEPOST_API_URL', default='https://api-preprod-omni.x5.ru')
+FIVEPOST_API_KEY = config('FIVEPOST_API_KEY', default='')
+# Фиксированные значения из документа API 5Post (POST jwt-generate-claims)
+FIVEPOST_JWT_SUBJECT = config('FIVEPOST_JWT_SUBJECT', default='OpenAPI')
+FIVEPOST_JWT_AUDIENCE = config('FIVEPOST_JWT_AUDIENCE', default='A122019!')
+# partnerLocationId склада, созданного через POST /api/v1/warehouse и
+# согласованного с менеджером 5Post; идёт в заказ как senderLocation
+FIVEPOST_WAREHOUSE_LOCATION_ID = config('FIVEPOST_WAREHOUSE_LOCATION_ID', default='')
+FIVEPOST_BRAND_NAME = config('FIVEPOST_BRAND_NAME', default='Горы книг')
+FIVEPOST_UNDELIVERABLE_OPTION = config('FIVEPOST_UNDELIVERABLE_OPTION', default='RETURN')
+# Оплата: по решению человека от 24.12.2026 заказ предоплачен
+FIVEPOST_PREPAID = config('FIVEPOST_PREPAID', default=True, cast=bool)
+FIVEPOST_PAYMENT_TYPE = config('FIVEPOST_PAYMENT_TYPE', default='PREPAYMENT')
+# НДС: по решению человека от 24.12.2026 — 0% (cargoes.vat/productValues.vat)
+FIVEPOST_VAT = config('FIVEPOST_VAT', default=0, cast=int)
+# Габариты/вес по умолчанию, если у книги не заполнены поля Book:
+# вес в граммах (в API переводим в миллиграммы ×1000), размеры в мм.
+FIVEPOST_DEFAULT_WEIGHT_G = config('FIVEPOST_DEFAULT_WEIGHT_G', default=500, cast=int)
+FIVEPOST_DEFAULT_LENGTH_MM = config('FIVEPOST_DEFAULT_LENGTH_MM', default=200, cast=int)
+FIVEPOST_DEFAULT_WIDTH_MM = config('FIVEPOST_DEFAULT_WIDTH_MM', default=130, cast=int)
+FIVEPOST_DEFAULT_HEIGHT_MM = config('FIVEPOST_DEFAULT_HEIGHT_MM', default=30, cast=int)
+FIVEPOST_TIMEOUT = config('FIVEPOST_TIMEOUT', default=10, cast=int)
+FIVEPOST_RETRIES = config('FIVEPOST_RETRIES', default=1, cast=int)
+FIVEPOST_POINTS_TTL = config('FIVEPOST_POINTS_TTL', default=86400, cast=int)
+FIVEPOST_POINTS_SYNC_ENABLED = config('FIVEPOST_POINTS_SYNC_ENABLED', default=True, cast=bool)
+FIVEPOST_STATUS_SYNC_MINUTES = config('FIVEPOST_STATUS_SYNC_MINUTES', default=60, cast=int)
+# Публичный ключ и URL скрипта виджета 5Post (выдаёт аналитик 5Post).
+# Ключ виджета НЕ секретный (используется в браузере) и не равен API key.
+FIVEPOST_WIDGET_API_KEY = config('FIVEPOST_WIDGET_API_KEY', default='')
+FIVEPOST_WIDGET_SCRIPT_URL = config('FIVEPOST_WIDGET_SCRIPT_URL', default='')
+# Секретный токен для callback ORDER_STATUS (если 5Post его подключит)
+FIVEPOST_WEBHOOK_TOKEN = config('FIVEPOST_WEBHOOK_TOKEN', default='')
+
+# ──────────────────────────────────────────────
+# Почта для писем покупателю (трек/статус 5Post и подтверждение заказа)
+# ──────────────────────────────────────────────
+# В DEBUG письма печатаются в консоль; на проде по умолчанию SMTP (чтобы
+# забытая переменная не превратила отправку в молчаливую запись в лог).
+# В тестах Django сам подменяет backend на locmem.
+EMAIL_BACKEND = config(
+    'EMAIL_BACKEND',
+    default=(
+        'django.core.mail.backends.console.EmailBackend'
+        if DEBUG else 'django.core.mail.backends.smtp.EmailBackend'
+    ),
+)
+EMAIL_HOST = config('EMAIL_HOST', default='')
+EMAIL_PORT = config('EMAIL_PORT', default=587, cast=int)
+EMAIL_HOST_USER = config('EMAIL_HOST_USER', default='')
+EMAIL_HOST_PASSWORD = config('EMAIL_HOST_PASSWORD', default='')
+EMAIL_USE_TLS = config('EMAIL_USE_TLS', default=True, cast=bool)
+EMAIL_USE_SSL = config('EMAIL_USE_SSL', default=False, cast=bool)
+EMAIL_TIMEOUT = config('EMAIL_TIMEOUT', default=10, cast=int)
+DEFAULT_FROM_EMAIL = config('DEFAULT_FROM_EMAIL', default='noreply@goraknig.ru')
+
+# ──────────────────────────────────────────────
 # Ozon (закомментировано — интеграция с Ozon Seller API отключена)
 # ──────────────────────────────────────────────
 # OZON_SHOP_ID = config('OZON_SHOP_ID', default='')

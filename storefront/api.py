@@ -29,6 +29,7 @@ import hashlib
 import json
 import logging
 import re
+import uuid
 
 from django.conf import settings
 from django.core.cache import cache
@@ -42,7 +43,7 @@ from django.utils.cache import get_conditional_response, patch_cache_control
 from django.views.decorators.http import require_GET, require_POST
 
 from admin_panel import constants
-from admin_panel.models import Book, Order, OrderItem, Subscription
+from admin_panel.models import Book, FivePostPoint, Order, OrderItem, Subscription
 
 from .serializers import CONDITION_LABELS, GENRE_LABELS, book_to_dict
 
@@ -540,6 +541,26 @@ def create_order(request):
         return error('phone_required', 'Укажите телефон.')
     if delivery not in dict(constants.DELIVERY_CHOICES):
         delivery = 'courier'
+    # 5Post: способ включается флагом FIVEPOST_ENABLED. Пока он выключен,
+    # заказ с delivery=fivepost отклоняется. При включённом флаге точку
+    # ищем в локальном справочнике FivePostPoint и сохраняем снимок её полей
+    # в заказе (адресу из JSON клиента не доверяем).
+    fivepost_point = None
+    if delivery == 'fivepost':
+        if not getattr(settings, 'FIVEPOST_ENABLED', False):
+            return error('delivery_unavailable', 'Доставка 5Post пока недоступна.')
+        raw_point_id = str(payload.get('fivepost_point_id') or '').strip()
+        if not raw_point_id:
+            return error('point_required', 'Выберите пункт выдачи 5Post.')
+        try:
+            point_uuid = uuid.UUID(raw_point_id)
+        except (ValueError, AttributeError):
+            return error('point_required', 'Некорректный пункт выдачи 5Post.')
+        fivepost_point = FivePostPoint.objects.filter(
+            point_id=point_uuid, is_active=True,
+        ).first()
+        if fivepost_point is None:
+            return error('point_unavailable', 'Выбранный пункт выдачи 5Post недоступен.')
     if email:
         try:
             validate_email(email)
@@ -559,6 +580,13 @@ def create_order(request):
             comment=comment,
             delivery=delivery,
             total=total,
+            # Снимок точки 5Post: серверные данные, не из JSON покупателя
+            fivepost_point_id=str(fivepost_point.point_id) if fivepost_point else '',
+            fivepost_point_mdm=fivepost_point.mdm_code if fivepost_point else '',
+            fivepost_point_name=fivepost_point.name if fivepost_point else '',
+            fivepost_point_address=fivepost_point.full_address if fivepost_point else '',
+            fivepost_point_city=fivepost_point.city if fivepost_point else '',
+            fivepost_point_type=fivepost_point.point_type if fivepost_point else '',
         )
         for book, qty in items:
             OrderItem.objects.create(

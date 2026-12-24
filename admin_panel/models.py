@@ -5,6 +5,7 @@ from webbrowser import get
 from django.core.cache import cache  # сброс отпечатка каталога витрины при правке книги
 from django.db import models, transaction
 from django.conf import settings  # ← для ссылки на модель User (AUTH_USER_MODEL)
+from django.utils import timezone
 from django.contrib.postgres.indexes import GinIndex  # GIN для JSONB-поиска (`photos @> ...`)
 from . import constants
 
@@ -403,6 +404,63 @@ class Order(models.Model):
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="Дата заказа")
     updated_at = models.DateTimeField(auto_now=True, verbose_name="Дата обновления")
 
+    # --- 5Post: снимок выбранной точки на момент оформления заказа ---
+    # Адрес/название не берём из JSON клиента: сервер ищет точку в
+    # FivePostPoint по UUID и сохраняет снимок здесь, чтобы история заказа
+    # не зависела от будущих переименований ПВЗ.
+    fivepost_point_id = models.CharField(
+        max_length=36, blank=True, default='', verbose_name="UUID точки 5Post",
+    )
+    fivepost_point_mdm = models.CharField(
+        max_length=16, blank=True, default='', verbose_name="Код точки 5Post (MDM)",
+    )
+    fivepost_point_name = models.CharField(
+        max_length=200, blank=True, default='', verbose_name="Название точки 5Post",
+    )
+    fivepost_point_address = models.CharField(
+        max_length=400, blank=True, default='', verbose_name="Адрес точки 5Post",
+    )
+    fivepost_point_city = models.CharField(
+        max_length=120, blank=True, default='', verbose_name="Город точки 5Post",
+    )
+    fivepost_point_type = models.CharField(
+        max_length=20, blank=True, default='', choices=constants.FIVEPOST_POINT_TYPES,
+        verbose_name="Тип точки 5Post",
+    )
+
+    # --- 5Post: отправление и его статус (заполняет менеджер/фоновая команда) ---
+    fivepost_sender_order_id = models.CharField(
+        max_length=64, blank=True, default='', verbose_name="Номер заказа для 5Post",
+    )
+    fivepost_order_id = models.CharField(
+        max_length=36, blank=True, default='', db_index=True,
+        verbose_name="UUID заказа в 5Post",
+    )
+    fivepost_barcode = models.CharField(
+        max_length=64, blank=True, default='', verbose_name="Штрихкод 5Post",
+    )
+    fivepost_status = models.CharField(
+        max_length=20, blank=True, default='', verbose_name="Статус 5Post",
+    )
+    fivepost_execution_status = models.CharField(
+        max_length=40, blank=True, default='', verbose_name="Детальный статус 5Post",
+    )
+    fivepost_mile_type = models.CharField(
+        max_length=20, blank=True, default='', verbose_name="Тип мили 5Post",
+    )
+    fivepost_status_at = models.DateTimeField(
+        null=True, blank=True, verbose_name="Когда обновлён статус 5Post",
+    )
+    fivepost_error = models.CharField(
+        max_length=300, blank=True, default='', verbose_name="Ошибка 5Post",
+    )
+    # Стоимость доставки храним отдельно: total по-прежнему равен сумме книг
+    # (контракт API и старые тесты), итог с доставкой считается при выводе.
+    delivery_cost = models.DecimalField(
+        max_digits=10, decimal_places=2, default=0, blank=True,
+        verbose_name="Стоимость доставки",
+    )
+
     class Meta:
         verbose_name = "Заказ витрины"
         verbose_name_plural = "Заказы витрины"
@@ -451,6 +509,73 @@ class OrderItem(models.Model):
     @property
     def total(self):
         return self.price * self.qty
+
+
+class FivePostPoint(models.Model):
+    """
+    Справочник активных точек выдачи 5Post (постаматы, ПВЗ, кассы).
+
+    Заполняется management-командой fivepost_sync_points из
+    POST /api/v1/pickuppoints/query (1–2 раза в сутки). Витрина и заказ
+    работают с локальной копией: не дёргают 5Post на каждый запрос и могут
+    проверить точку по UUID. При синхронизации пропавшие точки помечаются
+    is_active=False (история заказов ссылается на снимок в Order).
+    """
+
+    point_id = models.UUIDField(
+        unique=True, verbose_name="UUID точки 5Post",
+    )
+    mdm_code = models.CharField(
+        max_length=16, blank=True, default='', verbose_name="Код MDM",
+    )
+    name = models.CharField(
+        max_length=200, blank=True, default='', db_index=True, verbose_name="Название точки",
+    )
+    partner_name = models.CharField(
+        max_length=100, blank=True, default='', verbose_name="Партнёр/сеть",
+    )
+    point_type = models.CharField(
+        max_length=20, blank=True, default='', choices=constants.FIVEPOST_POINT_TYPES,
+        verbose_name="Тип точки",
+    )
+    full_address = models.CharField(
+        max_length=400, blank=True, default='', verbose_name="Полный адрес",
+    )
+    city = models.CharField(
+        max_length=120, blank=True, default='', db_index=True, verbose_name="Город",
+    )
+    region = models.CharField(
+        max_length=120, blank=True, default='', verbose_name="Регион",
+    )
+    zip_code = models.CharField(
+        max_length=20, blank=True, default='', verbose_name="Индекс",
+    )
+    lat = models.FloatField(null=True, blank=True, verbose_name="Широта")
+    lon = models.FloatField(null=True, blank=True, verbose_name="Долгота")
+    work_hours = models.JSONField(
+        null=True, blank=True, default=list, verbose_name="График работы",
+    )
+    multiplace_delivery_allowed = models.BooleanField(
+        default=False, verbose_name="Многоместная выдача",
+    )
+    # Отдельный db_index не нужен: активность входит в композитный индекс
+    # fp_point_active_city_idx (is_active, city).
+    is_active = models.BooleanField(
+        default=True, verbose_name="Активна",
+    )
+    # Время последней выгрузки из 5Post; можно задать явно в команде/тестах.
+    fetched_at = models.DateTimeField(default=timezone.now, verbose_name="Когда обновлена")
+
+    class Meta:
+        verbose_name = "Точка выдачи 5Post"
+        verbose_name_plural = "Точки выдачи 5Post"
+        ordering = ['city', 'name']
+        indexes = [
+            models.Index(fields=['is_active', 'city'], name='fp_point_active_city_idx'),
+        ]
+
+    def __str__(self):
+        return f"{self.city}: {self.name or self.full_address} ({self.point_id})"
 
 
 class Subscription(models.Model):

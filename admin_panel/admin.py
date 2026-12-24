@@ -1189,11 +1189,19 @@ class OrderItemInline(admin.TabularInline):
 @admin.register(Order)
 class OrderAdmin(admin.ModelAdmin):
     list_display = (
-        'number', 'customer_name', 'phone', 'items_count', 'total', 'delivery', 'status', 'created_at',
+        'number', 'customer_name', 'phone', 'items_count', 'total', 'delivery',
+        'fivepost_status', 'status', 'created_at',
     )
     list_filter = ('status', 'delivery', ('created_at', admin.DateFieldListFilter))
     search_fields = ('number', 'customer_name', 'phone', 'email')
-    readonly_fields = ('number', 'total', 'created_at', 'updated_at')
+    readonly_fields = (
+        'number', 'total', 'created_at', 'updated_at',
+        'fivepost_point_id', 'fivepost_point_mdm', 'fivepost_point_name',
+        'fivepost_point_address', 'fivepost_point_city', 'fivepost_point_type',
+        'fivepost_sender_order_id', 'fivepost_order_id', 'fivepost_barcode',
+        'fivepost_status', 'fivepost_execution_status', 'fivepost_mile_type',
+        'fivepost_status_at', 'fivepost_error', 'delivery_cost',
+    )
     date_hierarchy = 'created_at'
     ordering = ('-created_at',)
     inlines = (OrderItemInline,)
@@ -1203,6 +1211,17 @@ class OrderAdmin(admin.ModelAdmin):
         }),
         ('Покупатель', {
             'fields': ('customer_name', 'phone', 'email'),
+        }),
+        ('Доставка 5Post', {
+            'fields': (
+                'fivepost_point_name', 'fivepost_point_address',
+                'fivepost_point_city', 'fivepost_point_type', 'fivepost_point_id',
+                'fivepost_point_mdm', 'fivepost_sender_order_id',
+                'fivepost_order_id', 'fivepost_barcode', 'fivepost_status',
+                'fivepost_execution_status', 'fivepost_mile_type',
+                'fivepost_status_at', 'fivepost_error', 'delivery_cost',
+            ),
+            'classes': ('collapse',),
         }),
         ('Служебное', {
             'fields': ('created_at', 'updated_at'),
