@@ -188,6 +188,41 @@ FIVEPOST_JWT_AUDIENCE = config('FIVEPOST_JWT_AUDIENCE', default='A122019!')
 # partnerLocationId склада, созданного через POST /api/v1/warehouse и
 # согласованного с менеджером 5Post; идёт в заказ как senderLocation
 FIVEPOST_WAREHOUSE_LOCATION_ID = config('FIVEPOST_WAREHOUSE_LOCATION_ID', default='')
+# Данные склада для разового создания через POST /api/v1/warehouse.
+# После создания partnerLocationId остаётся в FIVEPOST_WAREHOUSE_LOCATION_ID
+# и идёт в заказы как senderLocation; UUID склада 5Post нужен менеджеру
+# для связки склада партнёра с РЦ.
+FIVEPOST_WAREHOUSE_NAME = config('FIVEPOST_WAREHOUSE_NAME', default='')
+FIVEPOST_WAREHOUSE_COUNTRY_ID = config('FIVEPOST_WAREHOUSE_COUNTRY_ID', default='RU')
+FIVEPOST_WAREHOUSE_REGION_CODE = config('FIVEPOST_WAREHOUSE_REGION_CODE', default='')
+FIVEPOST_WAREHOUSE_FEDERAL_DISTRICT = config(
+    'FIVEPOST_WAREHOUSE_FEDERAL_DISTRICT', default='',
+)
+FIVEPOST_WAREHOUSE_REGION = config('FIVEPOST_WAREHOUSE_REGION', default='')
+FIVEPOST_WAREHOUSE_INDEX = config('FIVEPOST_WAREHOUSE_INDEX', default='')
+FIVEPOST_WAREHOUSE_CITY = config('FIVEPOST_WAREHOUSE_CITY', default='')
+FIVEPOST_WAREHOUSE_STREET = config('FIVEPOST_WAREHOUSE_STREET', default='')
+FIVEPOST_WAREHOUSE_HOUSE_NUMBER = config(
+    'FIVEPOST_WAREHOUSE_HOUSE_NUMBER', default='',
+)
+FIVEPOST_WAREHOUSE_COORDINATES = config(
+    'FIVEPOST_WAREHOUSE_COORDINATES', default='',
+)
+FIVEPOST_WAREHOUSE_CONTACT_PHONE = config(
+    'FIVEPOST_WAREHOUSE_CONTACT_PHONE', default='',
+)
+FIVEPOST_WAREHOUSE_TIMEZONE = config(
+    'FIVEPOST_WAREHOUSE_TIMEZONE', default='+03:00',
+)
+FIVEPOST_WAREHOUSE_OPEN_DAYS = config(
+    'FIVEPOST_WAREHOUSE_OPEN_DAYS', default='1,2,3,4,5,6,7',
+)
+FIVEPOST_WAREHOUSE_OPEN_FROM = config(
+    'FIVEPOST_WAREHOUSE_OPEN_FROM', default='09:00:00',
+)
+FIVEPOST_WAREHOUSE_OPEN_TILL = config(
+    'FIVEPOST_WAREHOUSE_OPEN_TILL', default='18:00:00',
+)
 FIVEPOST_BRAND_NAME = config('FIVEPOST_BRAND_NAME', default='Горы книг')
 FIVEPOST_UNDELIVERABLE_OPTION = config('FIVEPOST_UNDELIVERABLE_OPTION', default='RETURN')
 # Оплата: по решению человека от 24.12.2026 заказ предоплачен

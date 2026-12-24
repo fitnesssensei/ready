@@ -7,7 +7,8 @@
 - создание отправления (POST /api/v3/orders), идемпотентность;
 - обновление статусов (POST /api/v1/getOrderStatus) с лимитом 1 раз/час;
 - отмену отправления (DELETE /api/v2/cancelOrder/...);
-- получение этикетки PDF/ZIP с проверкой results.txt.
+- получение этикетки PDF/ZIP с проверкой results.txt;
+- сборку данных склада для разового POST /api/v1/warehouse.
 
 Секреты и персональные данные в лог не попадают; сеть — только через
 storefront.fivepost.FivePostClient (в тестах подменяется mock-клиентом).
@@ -16,6 +17,7 @@ storefront.fivepost.FivePostClient (в тестах подменяется mock-
 import io
 import json
 import logging
+import re
 import zipfile
 from datetime import timedelta
 from urllib.parse import quote
@@ -41,6 +43,106 @@ STATUS_TO_ORDER_STATUS = {
 STATUS_SYNC_BATCH_SIZE = 100
 LABEL_DELAY_SECONDS = 30
 TRACKING_URL_TEMPLATE = 'https://fivepost.ru/tracking?id={order_number}'
+
+# Обязательные поля склада: имя настройки → поле API POST /api/v1/warehouse
+WAREHOUSE_REQUIRED_SETTINGS = (
+    ('FIVEPOST_WAREHOUSE_LOCATION_ID', 'partnerLocationId'),
+    ('FIVEPOST_WAREHOUSE_NAME', 'name'),
+    ('FIVEPOST_WAREHOUSE_COUNTRY_ID', 'countryId'),
+    ('FIVEPOST_WAREHOUSE_REGION_CODE', 'regionCode'),
+    ('FIVEPOST_WAREHOUSE_FEDERAL_DISTRICT', 'federalDistrict'),
+    ('FIVEPOST_WAREHOUSE_REGION', 'region'),
+    ('FIVEPOST_WAREHOUSE_INDEX', 'index'),
+    ('FIVEPOST_WAREHOUSE_CITY', 'city'),
+    ('FIVEPOST_WAREHOUSE_STREET', 'street'),
+    ('FIVEPOST_WAREHOUSE_HOUSE_NUMBER', 'houseNumber'),
+    ('FIVEPOST_WAREHOUSE_COORDINATES', 'coordinates'),
+    ('FIVEPOST_WAREHOUSE_CONTACT_PHONE', 'contactPhoneNumber'),
+    ('FIVEPOST_WAREHOUSE_TIMEZONE', 'timeZone'),
+)
+
+
+def build_warehouse_payload():
+    """Собрать тело POST /api/v1/warehouse из настроек FIVEPOST_WAREHOUSE_*.
+
+    Ничего не отправляет и не пишет секреты; при пустых обязательных
+    настройках перечисляет имена переменных в ошибке.
+    """
+    missing = []
+    payload = {}
+    for setting_name, api_name in WAREHOUSE_REQUIRED_SETTINGS:
+        value = str(getattr(settings, setting_name, '') or '').strip()
+        if not value:
+            missing.append(setting_name)
+        payload[api_name] = value
+
+    raw_days = str(
+        getattr(settings, 'FIVEPOST_WAREHOUSE_OPEN_DAYS', '') or ''
+    ).strip()
+    days = []
+    for chunk in raw_days.replace(';', ',').split(','):
+        chunk = chunk.strip()
+        if not chunk:
+            continue
+        try:
+            day = int(chunk)
+        except ValueError:
+            raise FivePostError(
+                'FIVEPOST_WAREHOUSE_OPEN_DAYS должен содержать дни 1..7 '
+                'через запятую',
+                code='not_configured',
+            ) from None
+        if day < 1 or day > 7:
+            raise FivePostError(
+                'FIVEPOST_WAREHOUSE_OPEN_DAYS: день должен быть от 1 до 7',
+                code='not_configured',
+            )
+        if day not in days:
+            days.append(day)
+    if not days:
+        missing.append('FIVEPOST_WAREHOUSE_OPEN_DAYS')
+
+    open_from = str(
+        getattr(settings, 'FIVEPOST_WAREHOUSE_OPEN_FROM', '') or ''
+    ).strip()
+    open_till = str(
+        getattr(settings, 'FIVEPOST_WAREHOUSE_OPEN_TILL', '') or ''
+    ).strip()
+    time_re = re.compile(r'^\d{1,2}:\d{2}:\d{2}$')
+    coordinates = payload.get('coordinates', '')
+    if coordinates and not re.match(
+        r'^\s*-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?\s*$', coordinates,
+    ):
+        raise FivePostError(
+            'FIVEPOST_WAREHOUSE_COORDINATES: нужен формат «широта, долгота», '
+            'например 43.585, 39.723',
+            code='not_configured',
+        )
+    for setting_name, value in (
+        ('FIVEPOST_WAREHOUSE_OPEN_FROM', open_from),
+        ('FIVEPOST_WAREHOUSE_OPEN_TILL', open_till),
+    ):
+        if not value:
+            missing.append(setting_name)
+        elif not time_re.match(value):
+            raise FivePostError(
+                f'{setting_name}: время должно быть в формате ЧЧ:ММ:СС',
+                code='not_configured',
+            )
+    if missing:
+        raise FivePostError(
+            'Не заполнены настройки склада 5Post: ' + ', '.join(missing),
+            code='not_configured',
+        )
+    payload['workingTime'] = [
+        {
+            'dayNumber': day,
+            'timeFrom': open_from,
+            'timeTill': open_till,
+        }
+        for day in days
+    ]
+    return payload
 
 
 def tracking_url(order):
