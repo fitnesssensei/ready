@@ -20,7 +20,10 @@
 import json
 from unittest import mock
 
+from django.core.cache import cache
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 
 from storefront.tests import make_book
 
@@ -280,4 +283,85 @@ class SitemapBooksTests(TestCase):
 
         xml = response.content.decode('utf-8')
         self.assertEqual(xml.count('<url>'), 3)
+
+
+class BookPageRecommendationsTests(TestCase):
+    """Блок «Похожие книги» на странице `/book/<id>/` (SSR, перелинковка)."""
+
+    def setUp(self):
+        cache.clear()
+
+    def test_similar_books_block_links_to_book_pages(self):
+        source = make_book(title='Источник', author='Иван Бунин', genre='classic',
+                           price=42000)
+        similar = make_book(title='Похожая книга', author='Иван Бунин', genre='classic',
+                            price=43000, photos=['https://cdn.example.org/similar.jpg'])
+        make_book(title='Совсем другая', author='Стивен Кинг', genre='horror',
+                  price=1000, book_type='second', publication_year=2001)
+        make_book(title='Ещё похожая', author='Иван Бунин', genre='classic', price=44000)
+
+        response = self.client.get(f'/book/{source.pk}/')
+        html = response.content.decode('utf-8')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('<section class="recs">', html)
+        self.assertIn('<h2>Похожие книги</h2>', html)
+        self.assertIn(f'href="/book/{similar.pk}/"', html)
+        self.assertIn('43 000 ₽', html, 'цена в карточке рекомендации')
+        self.assertIn('https://cdn.example.org/similar.jpg', html)
+        # Саму книгу в похожих не показываем
+        self.assertNotIn(f'href="/book/{source.pk}/"', html)
+
+    def test_sold_book_in_recommendations_has_badge(self):
+        source = make_book(title='Источник', author='Иван Бунин', genre='classic')
+        sold = make_book(title='Проданная похожая', author='Иван Бунин', genre='classic',
+                         stock=0)
+        make_book(title='В наличии 1', author='Иван Бунин', genre='classic')
+        make_book(title='В наличии 2', author='Иван Бунин', genre='classic')
+
+        html = self.client.get(f'/book/{source.pk}/').content.decode('utf-8')
+
+        marker = f'href="/book/{sold.pk}/"'
+        card_start = html.rfind('<li class="rec-card">', 0, html.index(marker))
+        card = html[card_start:html.index('</li>', card_start)]
+        self.assertIn('rec-card__sold', card, 'у проданной книги нет плашки')
+        self.assertIn('Продано', card)
+
+    def test_no_section_when_catalog_has_no_similar(self):
+        source = make_book(title='Одинокая книга', author='Иван Бунин', genre='classic')
+
+        html = self.client.get(f'/book/{source.pk}/').content.decode('utf-8')
+
+        self.assertIn('<h1 class="book__title">Одинокая книга</h1>', html)
+        self.assertNotIn('class="recs"', html, 'пустой блок рекомендаций не выводим')
+
+    def test_book_page_query_count_does_not_grow_with_recommendations(self):
+        """Блок «Похожие книги» не добавляет по запросу на каждую карточку.
+
+        Число SQL-запросов страницы не зависит от того, 1 рекомендация или 6:
+        кандидаты берутся одним лёгким запросом, карточки — одним общим.
+        """
+        source = make_book(title='Источник', author='Иван Бунин', genre='classic')
+        make_book(title='Одна похожая', author='Иван Бунин', genre='classic')
+        with CaptureQueriesContext(connection) as small:
+            self.client.get(f'/book/{source.pk}/')
+
+        for index in range(5):
+            make_book(title=f'Ещё похожая {index}', author='Иван Бунин', genre='classic')
+        cache.clear()  # рекомендации считаются заново, уже по шести карточкам
+        with CaptureQueriesContext(connection) as big:
+            self.client.get(f'/book/{source.pk}/')
+
+        self.assertEqual(len(big), len(small), 'блок рекомендаций добавил лишние запросы')
+
+    def test_recommendation_title_is_escaped(self):
+        source = make_book(title='Источник', author='Иван Бунин', genre='classic')
+        for index in range(3):
+            make_book(title=f'<script>alert({index})</script>', author='Иван Бунин',
+                      genre='classic')
+
+        html = self.client.get(f'/book/{source.pk}/').content.decode('utf-8')
+
+        self.assertIn('&lt;script&gt;alert(0)&lt;/script&gt;', html)
+        self.assertNotIn('<script>alert(', html, 'название из рекомендаций не экранировано')
 

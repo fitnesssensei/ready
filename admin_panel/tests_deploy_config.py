@@ -286,6 +286,32 @@ class VarnishVclTests(SimpleTestCase):
                 f'{url} не классифицирован в deploy/varnish-ready.vcl как pass/cache',
             )
 
+    def test_recommendations_api_is_cached(self):
+        """Рекомендации (карточка и корзина) кэшируются существующим правилом API.
+
+        Отдельной ветки в VCL у них нет: адреса живут под /api/books/, поэтому
+        обязаны попадать в кэш чтения API и не уходить в pass. Проверяем ещё и
+        саму ветку кэша API — иначе пустой список регулярок совпал бы с чем угодно.
+        """
+        back = brace_block(self.vcl, 'sub vcl_backend_response')
+        self.assertIn('if (bereq.url ~ "^/api/(books|categories|authors|conditions)/")', back)
+        cached = re.findall(r'if \(bereq\.url ~ "(\^/api/[^"]+)"\)', back)
+        recv = brace_block(self.vcl, 'sub vcl_recv')
+        passed = re.findall(r'if \(req\.url ~ "(\^/api/[^"]+)"\)', recv)
+        self.assertTrue(cached, 'в VCL нет ни одного кэшируемого маршрута API')
+        self.assertTrue(passed, 'в VCL нет ни одного pass-маршрута API')
+        cache_pattern = re.compile('|'.join(cached))
+        pass_pattern = re.compile('|'.join(passed))
+        for url in ('/api/books/1/recommendations/', '/api/books/recommendations/?ids=1,2'):
+            self.assertTrue(cache_pattern.search(url), url + ' не попадает в кэш Varnish')
+            self.assertFalse(pass_pattern.search(url), url + ' уходит мимо кэша')
+        # Ветка кэша API: TTL 300 с, gzip, без cookie/Vary (query в ключе кэша)
+        api_branch = brace_block(back, 'if (bereq.url ~ "^/api/(books|categories|authors|conditions)/")')
+        self.assertIn('set beresp.ttl = 300s;', api_branch)
+        self.assertIn('set beresp.do_gzip = true;', api_branch)
+        self.assertIn('unset beresp.http.Set-Cookie;', api_branch)
+        self.assertIn('unset beresp.http.Vary;', api_branch)
+
     def test_deliver_marks_hit_and_miss(self):
         deliver = brace_block(self.vcl, 'sub vcl_deliver')
         self.assertIn('obj.hits > 0', deliver)

@@ -58,8 +58,10 @@ acl purgers {
 # ── Что кэшируем, а что нет ──────────────────────────────────────────────────
 # Кэшируем:  GET /, /index.html                 — страница витрины (5 мин)
 #            GET /book/<id>/                    — страница книги, HTML без JS (5 мин)
-#            GET /api/books/, /api/books/<pk>/  — каталог и книга (120 с)
-#            GET /api/categories/, /api/conditions/ (120 с)
+#            GET /api/books/, /api/books/<pk>/  — каталог и книга (300 с)
+#            GET /api/books/<pk>/recommendations/ — похожие книги карточки (300 с)
+#            GET /api/books/recommendations/?ids= — похожие книги корзины (300 с)
+#            GET /api/categories/, /api/conditions/ (300 с)
 #            GET /robots.txt, /sitemap.xml      — служебные файлы (5 мин)
 #            GET /fonts/<имя>.<хеш>.woff2      — шрифты витрины (30 дней)
 # Не кэшируем никогда:

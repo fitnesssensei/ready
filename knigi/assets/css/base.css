@@ -772,6 +772,77 @@ body.is-cookies-open { padding-bottom: calc(16px + var(--cookies-h, 92px)); }
 .book-detail__note { display: flex; align-items: center; gap: 7px; margin-top: 16px; font-size: 12px; color: var(--muted); }
 .book-detail__note svg { flex: none; width: 15px; height: 15px; }
 
+/* ---------- Рекомендации: лента карточек (карточка книги и корзина) ---------- */
+
+/* В карточке книги блок идёт внизу и занимает всю ширину сетки:
+   под фото и описанием, а не в колонку */
+.book-detail > .recs { grid-column: 1 / -1; margin-top: 8px; }
+/* Слот скрыт, пока рекомендации не пришли (или их нет совсем) */
+.recs[hidden] { display: none; }
+.recs__title { margin-bottom: 12px; font-family: var(--font-serif); font-size: 1.15rem; }
+
+/* Горизонтальная лента: свайп/скролл, карточки прилипают к краю */
+.recs__track {
+  display: flex;
+  gap: 12px;
+  margin: 0;
+  padding: 0 0 6px;
+  list-style: none;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.recs__track::-webkit-scrollbar { display: none; }
+
+.rec-card { flex: 0 0 132px; display: flex; flex-direction: column; gap: 4px; scroll-snap-align: start; }
+.rec-card__open {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.rec-card__media { display: block; }
+/* Типографская обложка в маленькой карточке: без подписей, шрифт меньше */
+.rec-card__media .cover { --cover-title: 12px; padding: 10%; }
+.rec-card__media .cover__author,
+.rec-card__media .cover__mark { display: none; }
+.rec-card__img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 3 / 4.3;
+  object-fit: cover;
+  border-radius: 2px;
+  background: #EDE4F7;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14);
+  transition: transform 0.4s var(--ease);
+}
+.rec-card:hover .rec-card__img,
+.rec-card:hover .cover { transform: translateY(-3px); }
+.rec-card__title { font-family: var(--font-serif); font-size: 13px; line-height: 1.25; }
+.rec-card__author { font-size: 11px; color: var(--muted); }
+.rec-card__foot { font-size: 12.5px; }
+.rec-card__price { font-weight: 600; }
+.rec-card__sold {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--alarm);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+/* В корзине лента идёт после списка книг — отделяем линией */
+.recs--cart { margin-top: 4px; padding-top: 14px; border-top: 1px solid var(--line); }
+
 .fav-btn {
   display: inline-flex;
   align-items: center;

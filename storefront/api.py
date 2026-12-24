@@ -5,6 +5,8 @@ JSON API витрины «Горы книг» (без DRF — только ``Jso
 
     GET  /api/books/           каталог: пагинация, поиск, фильтры, сортировка
     GET  /api/books/<id>/      одна книга
+    GET  /api/books/<id>/recommendations/   похожие книги для карточки
+    GET  /api/books/recommendations/?ids=   похожие книги для корзины
     GET  /api/categories/      жанры с количеством книг
     GET  /api/authors/         авторы с количеством книг
     GET  /api/conditions/      варианты сохранности с количеством книг
@@ -48,6 +50,13 @@ from admin_panel import constants
 from admin_panel.models import Book, FivePostPoint, Order, OrderItem, Subscription
 
 from .serializers import CONDITION_LABELS, GENRE_LABELS, book_to_dict
+from .recommendations import (
+    CARD_FIELDS,
+    RECOMMEND_LIMIT_DEFAULT,
+    clean_ids,
+    clean_limit,
+    recommend_for_ids,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -62,15 +71,14 @@ CATALOG_CACHE_TTL = getattr(settings, 'STOREFRONT_CATALOG_CACHE_TTL', 300)
 # воркера свой), остальные ждут этот TTL; queryset.update() ждёт его целиком.
 FINGERPRINT_TTL = getattr(settings, 'STOREFRONT_FINGERPRINT_TTL', 30)
 ORDER_RATE_LIMIT = getattr(settings, 'STOREFRONT_ORDER_RATE_LIMIT', 5)
+# Рекомендации: набор id корзины задаёт клиент, поэтому ограничиваем частоту,
+# чтобы перебором ids нельзя было нагрузить Django и раздуть кэш
+RECS_RATE_LIMIT = getattr(settings, 'STOREFRONT_RECS_RATE_LIMIT', 120)
 RATE_WINDOW = 60
 RARE_YEAR_MAX = 1955
 
-# Поля, которые реально уходят в JSON (никаких SELECT *).
-CARD_FIELDS = (
-    'id', 'sku', 'title', 'author', 'isbn', 'publication_year', 'publisher', 'pages',
-    'cover_type', 'condition', 'genre', 'book_type', 'price', 'old_price',
-    'description', 'photos', 'stock', 'category',
-)
+# CARD_FIELDS (поля карточки в JSON) живёт в recommendations.py — один
+# список и для каталога, и для рекомендаций (импорт выше).
 
 SORTING = {
     'popular': ('-id',),  # поля popularity в модели нет: «популярные» = новые
@@ -138,9 +146,20 @@ def _int_param(request, name, default, minimum=None, maximum=None):
 
 
 def _client_ip(request):
+    """IP клиента для ограничения частоты запросов.
+
+    X-Real-IP фронтовой nginx перезаписывает адресом настоящего клиента
+    (deploy/nginx-ready-varnish.conf.example), поэтому он надёжнее
+    X-Forwarded-For: первый элемент XFF клиент может подделать и обойти лимит.
+    Если X-Real-IP нет (локальный runserver) — берём последний элемент XFF
+    (его дописал прокси) или REMOTE_ADDR.
+    """
+    real = (request.META.get('HTTP_X_REAL_IP') or '').strip()
+    if real:
+        return real
     forwarded = request.META.get('HTTP_X_FORWARDED_FOR', '')
     if forwarded:
-        return forwarded.split(',')[0].strip()
+        return forwarded.split(',')[-1].strip()
     return request.META.get('REMOTE_ADDR', '') or 'unknown'
 
 
@@ -356,6 +375,107 @@ def _book_payload(pk):
     # «Продано» вместо кнопки «Купить»
     book = catalog_books().only(*CARD_FIELDS).filter(pk=pk).first()
     return book_to_dict(book, detailed=True) if book is not None else None
+
+
+# ──────────────────────────────────────────────
+# Рекомендации: похожие книги для карточки и корзины
+# ──────────────────────────────────────────────
+
+def _recommendations_limit(request):
+    """limit из запроса: 1..12; мусор и выход за границы — как у clean_limit()."""
+    return clean_limit(request.GET.get('limit'))
+
+
+@require_GET
+def book_recommendations(request, pk):
+    """Похожие книги для карточки ``/api/books/<pk>/recommendations/``.
+
+    Книги нет на витрине (скрыта, без цены, несуществующая) — 404, как у
+    ``/api/books/<pk>/``. Кэш свой на книгу и лимит, ключ с отпечатком каталога.
+    """
+    if _rate_limited('recs', RECS_RATE_LIMIT, request):
+        return error('rate_limited', 'Слишком много запросов рекомендаций. Попробуйте через минуту.', status=429)
+    limit = _recommendations_limit(request)
+    fingerprint = _catalog_fingerprint()
+    response = _cached_json(
+        request,
+        cache_key=_recommendations_cache_key(pk, fingerprint, limit),
+        etag=_response_etag(fingerprint, 'recs-book', str(pk), str(limit)),
+        builder=lambda: _book_recommendations_payload(pk, limit),
+    )
+    if response is None:
+        return error('not_found', 'Книга не найдена или снята с витрины.', status=404)
+    return response
+
+
+def _recommendations_cache_key(pk, fingerprint, limit):
+    """Ключ django-кэша для карточки книги: общий у API и страницы /book/<id>/."""
+    return 'storefront:recs:book:' + fingerprint + ':' + str(pk) + ':' + str(limit)
+
+
+def recommendations_payload(pk, limit=RECOMMEND_LIMIT_DEFAULT):
+    """Карточки похожих книг для книги: из django-кэша или заново.
+
+    Используется и JSON API, и серверной страницей ``/book/<id>/``, чтобы
+    страница книги не делала полный проход по каталогу на каждый рендер.
+    ``None`` — книги нет на витрине (API отдаст 404, страница и так 404).
+    """
+    limit = clean_limit(limit)
+    fingerprint = _catalog_fingerprint()
+    cache_key = _recommendations_cache_key(pk, fingerprint, limit)
+    payload = _cache_get(cache_key)
+    if payload is None:
+        payload = _book_recommendations_payload(pk, limit)
+        if payload is not None:
+            _cache_set(cache_key, payload, CATALOG_CACHE_TTL)
+    return payload
+
+
+def _book_recommendations_payload(pk, limit):
+    # Саму книгу ищем в каталоге витрины: снятая с витрины рекомендаций не имеет
+    if not catalog_books().filter(pk=pk).exists():
+        return None
+    items = recommend_for_ids([pk], limit=limit)
+    return {
+        'book': pk,
+        'count': len(items),
+        'results': [book_to_dict(book) for book in items],
+    }
+
+
+@require_GET
+def cart_recommendations(request):
+    """Похожие книги для корзины: ``/api/books/recommendations/?ids=1,2,3``.
+
+    Корзина живёт в браузере (localStorage), поэтому её книги приходят в ids.
+    Незнакомые id (книгу сняли с витрины) молча пропускаем: корзина не должна
+    ломать блок рекомендаций. Ключ кэша — отпечаток каталога + хэш набора id.
+    """
+    # clean_ids возвращает отсортированный набор: «1,2» и «2,1» — один и тот
+    # же запрос, один ключ кэша, один ETag и одинаковый ответ
+    ids = clean_ids(str(request.GET.get('ids') or '').split(','))
+    if not ids:
+        return error('bad_ids', 'Укажите id книг корзины через запятую.')
+    if _rate_limited('recs', RECS_RATE_LIMIT, request):
+        return error('rate_limited', 'Слишком много запросов рекомендаций. Попробуйте через минуту.', status=429)
+    limit = _recommendations_limit(request)
+    digest = hashlib.sha1(','.join(str(pk) for pk in ids).encode('utf-8')).hexdigest()[:16]
+    fingerprint = _catalog_fingerprint()
+    return _cached_json(
+        request,
+        cache_key='storefront:recs:cart:' + fingerprint + ':' + digest + ':' + str(limit),
+        etag=_response_etag(fingerprint, 'recs-cart', digest, str(limit)),
+        builder=lambda: _cart_recommendations_payload(ids, limit),
+    )
+
+
+def _cart_recommendations_payload(ids, limit):
+    items = recommend_for_ids(ids, limit=limit)
+    return {
+        'ids': ids,
+        'count': len(items),
+        'results': [book_to_dict(book) for book in items],
+    }
 
 
 @require_GET

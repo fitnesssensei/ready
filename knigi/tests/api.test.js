@@ -277,3 +277,61 @@ test('api: loadBook отдаёт ошибку 404 (книга снята с ви
   await assert.rejects(() => api.loadBook('999'), /Книга не найдена/);
 });
 
+test('api: loadRecommendations запрашивает похожие книги и приводит их к карточкам', async () => {
+  const { api, calls } = loadApi({
+    answer: () => ({
+      body: { book: 555, count: 2, results: [
+        { id: 701, title: 'Похожая', author: 'Автор', price: 200, stock: 1 },
+        { id: 702, title: 'Проданная', author: 'Автор', price: 300, stock: 0 },
+      ] },
+    }),
+  });
+
+  const list = await api.loadRecommendations('555', 6);
+
+  assert.strictEqual(calls.length, 1);
+  assert.strictEqual(calls[0].url, '/api/books/555/recommendations/?limit=6');
+  assert.strictEqual(list.length, 2);
+  assert.strictEqual(list[0].id, '701', 'id карточки должен быть строкой');
+  assert.strictEqual(list[0].title, 'Похожая');
+  assert.strictEqual(list[1].stock, 0, 'проданная рекомендация должна дойти со stock 0');
+});
+
+test('api: loadRecommendations без limit не шлёт параметр и терпит пустой ответ', async () => {
+  const { api, calls } = loadApi({ answer: () => ({ body: {} }) });
+
+  const list = await api.loadRecommendations(555);
+
+  assert.strictEqual(calls[0].url, '/api/books/555/recommendations/');
+  assert.strictEqual(Array.isArray(list) && list.length, 0, 'пустой ответ должен дать пустой список');
+});
+
+test('api: loadRecommendations с мусорным id отклоняется без запроса', async () => {
+  const { api, calls } = loadApi();
+
+  await assert.rejects(() => api.loadRecommendations('12abc'), 'мусорный id не отклонён');
+  assert.strictEqual(calls.length, 0, 'ушёл запрос с мусорным id');
+});
+
+test('api: loadCartRecommendations передаёт id книг корзины и чистит мусор', async () => {
+  const { api, calls } = loadApi({
+    answer: () => ({ body: { results: [{ id: 303, title: 'Для корзины', price: 500 }] } }),
+  });
+
+  const list = await api.loadCartRecommendations(['12', 'abc', null, 34], 6);
+
+  assert.strictEqual(calls.length, 1);
+  assert.strictEqual(calls[0].url, '/api/books/recommendations/?ids=12,34&limit=6');
+  assert.strictEqual(list[0].id, '303');
+});
+
+test('api: loadCartRecommendations без валидных id не ходит в сеть', async () => {
+  const { api, calls } = loadApi();
+
+  const empty = await api.loadCartRecommendations([]);
+  const junk = await api.loadCartRecommendations(['abc']);
+  assert.strictEqual(Array.isArray(empty) && empty.length, 0, 'пустой список id дал не пустой ответ');
+  assert.strictEqual(Array.isArray(junk) && junk.length, 0, 'мусорные id дали не пустой ответ');
+  assert.strictEqual(calls.length, 0, 'ушёл запрос без валидных id');
+});
+

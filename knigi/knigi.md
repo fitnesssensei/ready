@@ -1449,3 +1449,46 @@ admin_panel.tests_deploy_config admin_panel.tests_deploy_nginx` — 87 тест�
 `node --test` — 164 теста, все зелёные; `venv/bin/python manage.py test --noinput`
 — 390 тестов, OK.
 
+
+## 30. Журнал работ: рекомендации в карточке книги и в корзине (19 декабря 2026)
+
+Блок «Похожие книги» внизу карточки книги и лента «Смотрите также» внизу
+корзины. Подбор — на сервере (`storefront/recommendations.py`, план
+`../PLANSmd/rekomendacii.md`), ручных рекомендаций нет.
+
+- Сервер: `GET /api/books/<pk>/recommendations/?limit=6` (карточка) и
+  `GET /api/books/recommendations/?ids=1,2,3` (корзина). Лидеры — по сумме
+  баллов схожести (серия/автор 25, жанр 15, категория 12, хештеги 10,
+  год ±5/±10, издательство 8, тип 5, цена ±30% 4), порог 15; при нехватке
+  совпадений выше порога — добор свежими поступлениями (книги того же жанра
+  и так набирают 15 баллов); проданные (`stock=0`) идут после книг в наличии.
+  `ids` чистятся строго по цифрам ASCII, сортируются и только потом режутся
+  до 20; частота ограничена константой `RECS_RATE_LIMIT` в `api.py`
+  (120/мин на IP, ключ — `X-Real-IP` фронтового nginx); кэш — django-кэш
+  с отпечатком каталога + Varnish (правило `/api/books/` уже покрывает новые
+  адреса; правила кэша VCL не менялись, в шапке только обновлён список
+  адресов).
+- Страница книги `/book/<id>/`: SSR-блок `section.recs` со ссылками
+  `/book/<id>/` (перелинковка для поисковика), карточки — те же данные, что
+  у API (`recommendations_payload`, общий кэш).
+- Витрина: `api.js::loadRecommendations` и `loadCartRecommendations`;
+  `shop.js` рисует ленту `.recs__track` из `.rec-card` (мини-обложка, название,
+  автор, цена или плашка «Продано»); клик открывает книгу (`data-open-book`,
+  при отсутствии книги в `byId` — догрузка `loadBook`). Слот рекомендаций
+  скрыт, пока нет ответа; пустой ответ и ошибка сети блок не показывают.
+  Кэш в памяти (`recsCache`, `cartRecsCache`) сбрасывается при обновлении
+  каталога, запросы «в полёте» не дублируются, ответ для прошлой книги или
+  старого набора корзины в чужой слот не попадает.
+- Стили: `.recs`, `.rec-card*` в `assets/css/base.css`; на телефоне карточки
+  уже (`mobile.css`); в `book_page.html` — свои правила (страница автономная).
+- Тесты: `tests/shop.recommendations.test.js` (13), `tests/api.test.js`
+  (+5) — 240 pass всего; Django: `storefront/tests_recommendations.py` (26),
+  `storefront/tests_book_page.py` (+5), `admin_panel/tests_deploy_config.py`
+  (+1) — 534 OK всего.
+
+Проверка: `cd knigi && node --test` — 240/240; `node scripts/build-site.js` —
+`dist` пересобран (221 КБ); `venv/bin/python manage.py test` — 534 OK;
+`makemigrations --check` — без изменений. Выкат — по «да» человека: после
+деплоя `ban` для `/api/` и `/book/`, а из-за пересборки `dist` — ещё `/` и
+`/index.html`.
+

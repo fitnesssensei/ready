@@ -338,6 +338,38 @@
       return getJSON(BASE + '/books/' + clean + '/').then(mapBook);
     },
 
+    // Похожие книги для карточки: /api/books/<id>/recommendations/.
+    // Ответ — список карточек того же формата, что в каталоге (mapBook).
+    // Нет рекомендаций — пустой массив, блок на витрине просто не показываем.
+    loadRecommendations: function (id, limit) {
+      var clean = String(id === null || id === undefined ? '' : id);
+      if (!/^[0-9]+$/.test(clean)) return Promise.reject(new Error('некорректный id книги'));
+      var url = BASE + '/books/' + clean + '/recommendations/';
+      if (limit) url += '?limit=' + encodeURIComponent(String(limit));
+      return getJSON(url).then(function (body) {
+        var rows = body && Array.isArray(body.results) ? body.results : [];
+        return rows.map(mapBook);
+      });
+    },
+
+    // Похожие книги для корзины: /api/books/recommendations/?ids=1,2,3.
+    // Корзина живёт в localStorage, поэтому id книг передаём параметром.
+    // Пустой список id — сразу пустой ответ, без запроса к серверу.
+    loadCartRecommendations: function (ids, limit) {
+      var clean = (Array.isArray(ids) ? ids : []).map(function (value) {
+        return String(value === null || value === undefined ? '' : value);
+      }).filter(function (value) {
+        return /^[0-9]+$/.test(value);
+      });
+      if (!clean.length) return Promise.resolve([]);
+      var url = BASE + '/books/recommendations/?ids=' + clean.join(',');
+      if (limit) url += '&limit=' + encodeURIComponent(String(limit));
+      return getJSON(url).then(function (body) {
+        var rows = body && Array.isArray(body.results) ? body.results : [];
+        return rows.map(mapBook);
+      });
+    },
+
     // 5Post: публичная конфигурация виджета/запасного списка точек.
     // Секретный API key сюда не приходит — только клиентский ключ виджета.
     loadFivePostConfig: function () {

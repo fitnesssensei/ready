@@ -838,6 +838,77 @@ body.is-cookies-open { padding-bottom: calc(16px + var(--cookies-h, 92px)); }
 .book-detail__note { display: flex; align-items: center; gap: 7px; margin-top: 16px; font-size: 12px; color: var(--muted); }
 .book-detail__note svg { flex: none; width: 15px; height: 15px; }
 
+/* ---------- Рекомендации: лента карточек (карточка книги и корзина) ---------- */
+
+/* В карточке книги блок идёт внизу и занимает всю ширину сетки:
+   под фото и описанием, а не в колонку */
+.book-detail > .recs { grid-column: 1 / -1; margin-top: 8px; }
+/* Слот скрыт, пока рекомендации не пришли (или их нет совсем) */
+.recs[hidden] { display: none; }
+.recs__title { margin-bottom: 12px; font-family: var(--font-serif); font-size: 1.15rem; }
+
+/* Горизонтальная лента: свайп/скролл, карточки прилипают к краю */
+.recs__track {
+  display: flex;
+  gap: 12px;
+  margin: 0;
+  padding: 0 0 6px;
+  list-style: none;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.recs__track::-webkit-scrollbar { display: none; }
+
+.rec-card { flex: 0 0 132px; display: flex; flex-direction: column; gap: 4px; scroll-snap-align: start; }
+.rec-card__open {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.rec-card__media { display: block; }
+/* Типографская обложка в маленькой карточке: без подписей, шрифт меньше */
+.rec-card__media .cover { --cover-title: 12px; padding: 10%; }
+.rec-card__media .cover__author,
+.rec-card__media .cover__mark { display: none; }
+.rec-card__img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 3 / 4.3;
+  object-fit: cover;
+  border-radius: 2px;
+  background: #EDE4F7;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14);
+  transition: transform 0.4s var(--ease);
+}
+.rec-card:hover .rec-card__img,
+.rec-card:hover .cover { transform: translateY(-3px); }
+.rec-card__title { font-family: var(--font-serif); font-size: 13px; line-height: 1.25; }
+.rec-card__author { font-size: 11px; color: var(--muted); }
+.rec-card__foot { font-size: 12.5px; }
+.rec-card__price { font-weight: 600; }
+.rec-card__sold {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--alarm);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+/* В корзине лента идёт после списка книг — отделяем линией */
+.recs--cart { margin-top: 4px; padding-top: 14px; border-top: 1px solid var(--line); }
+
 .fav-btn {
   display: inline-flex;
   align-items: center;
@@ -1290,6 +1361,11 @@ section[id], footer[id] { scroll-margin-top: 132px; }
 
 /* ---------- Корзина ---------- */
 
+/* Рекомендации на телефоне: карточки чуть уже, чтобы в экран влезало больше */
+.rec-card { flex-basis: 112px; }
+.rec-card__media .cover { --cover-title: 11px; padding: 9%; }
+.rec-card__title { font-size: 12.5px; }
+.recs--cart { padding-top: 12px; }
 .cart-item { grid-template-columns: 50px minmax(0, 1fr); }
 .cart-item__cover .cover > * { display: none; }
 .cart-item__price { grid-column: 2; font-size: 12.5px; }
@@ -2269,6 +2345,38 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
       return getJSON(BASE + '/books/' + clean + '/').then(mapBook);
     },
 
+    // Похожие книги для карточки: /api/books/<id>/recommendations/.
+    // Ответ — список карточек того же формата, что в каталоге (mapBook).
+    // Нет рекомендаций — пустой массив, блок на витрине просто не показываем.
+    loadRecommendations: function (id, limit) {
+      var clean = String(id === null || id === undefined ? '' : id);
+      if (!/^[0-9]+$/.test(clean)) return Promise.reject(new Error('некорректный id книги'));
+      var url = BASE + '/books/' + clean + '/recommendations/';
+      if (limit) url += '?limit=' + encodeURIComponent(String(limit));
+      return getJSON(url).then(function (body) {
+        var rows = body && Array.isArray(body.results) ? body.results : [];
+        return rows.map(mapBook);
+      });
+    },
+
+    // Похожие книги для корзины: /api/books/recommendations/?ids=1,2,3.
+    // Корзина живёт в localStorage, поэтому id книг передаём параметром.
+    // Пустой список id — сразу пустой ответ, без запроса к серверу.
+    loadCartRecommendations: function (ids, limit) {
+      var clean = (Array.isArray(ids) ? ids : []).map(function (value) {
+        return String(value === null || value === undefined ? '' : value);
+      }).filter(function (value) {
+        return /^[0-9]+$/.test(value);
+      });
+      if (!clean.length) return Promise.resolve([]);
+      var url = BASE + '/books/recommendations/?ids=' + clean.join(',');
+      if (limit) url += '&limit=' + encodeURIComponent(String(limit));
+      return getJSON(url).then(function (body) {
+        var rows = body && Array.isArray(body.results) ? body.results : [];
+        return rows.map(mapBook);
+      });
+    },
+
     // 5Post: публичная конфигурация виджета/запасного списка точек.
     // Секретный API key сюда не приходит — только клиентский ключ виджета.
     loadFivePostConfig: function () {
@@ -2810,6 +2918,9 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
       dataSource = 'api';
       catalogMeta = { count: result.count, page: result.page, pages: result.pages };
       setBooks(mode === 'more' ? books.concat(result.books) : result.books);
+      // Пришёл свежий каталог (после заказа, смены фильтров) — рекомендации
+      // могли устареть по ценам и остаткам, кэш лент сбрасываем
+      resetRecsCaches();
       // Свежий каталог мог показать, что книги из корзины распродали —
       // вычищаем их из localStorage до отрисовки счётчиков и корзины
       pruneSoldFromCart();
@@ -3880,7 +3991,10 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
       return;
     }
 
-    body.innerHTML = items.map(cartItemMarkup).join('');
+    body.innerHTML = items.map(cartItemMarkup).join('') +
+      // Рекомендации внизу корзины: слот наполняет renderCartRecommendations()
+      '<section class="recs recs--cart" data-cart-recs hidden></section>';
+    renderCartRecommendations();
     foot.innerHTML = '' +
       '<div class="sum"><span>Книги (' + items.length + ')</span><span>' + money(cartTotal()) + '</span></div>' +
       '<div class="sum"><span>Доставка</span><span>По тарифу</span></div>' +
@@ -4229,7 +4343,174 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
               ? 'Экземпляр уже продан — он был единственным.'
               : 'Единственный экземпляр. Упаковка, доставка и страховка — за наш счёт.') + '</p>' +
         '</div>' +
+        // Рекомендации внизу карточки: пустой слот, наполняет loadBookRecommendations()
+        '<section class="recs recs--detail" data-recommendations="' + esc(book.id) + '" hidden></section>' +
       '</div>';
+  }
+
+  /* ---------- Рекомендации: карусель похожих книг ---------- */
+
+  // Сколько карточек просим у сервера (потолок сервера — 12)
+  var RECS_LIMIT = 6;
+  // Кэш рекомендаций карточки в памяти: id книги -> массив книг. Повторное
+  // открытие той же книги не дёргает сеть; сбрасывается при обновлении
+  // каталога (resetRecsCaches) и перезагрузкой страницы.
+  var recsCache = {};
+  // Кэш рекомендаций корзины: строка id («12,34») -> массив книг
+  var cartRecsCache = {};
+  // Запросы «в полёте»: пока ответ не пришёл, второй такой же не отправляем
+  var recsPending = {};
+  var cartRecsPending = {};
+  // Книга, которую openBook() догружает по id (id -> true, пока идёт запрос)
+  var bookPending = {};
+  // Поколение кэша рекомендаций: растёт при сбросе. Ответ, пришедший после
+  // сброса (запрос ушёл до обновления каталога), в кэш уже не пишем.
+  var recsGeneration = 0;
+
+  // Сброс кэшей рекомендаций: пришёл свежий каталог (после заказа, смены
+  // фильтров) — старые цены и остатки из лент могли устареть
+  function resetRecsCaches() {
+    recsGeneration += 1;
+    recsCache = {};
+    cartRecsCache = {};
+  }
+
+  // Заголовки блоков: в карточке — «Похожие книги», в корзине — «Смотрите также»
+  var RECS_TITLE_BOOK = 'Похожие книги';
+  var RECS_TITLE_CART = 'Смотрите также';
+
+  // Одна карточка рекомендации: мини-обложка, название, автор, цена/плашка.
+  // Клик по карточке открывает книгу (data-open-book — общий обработчик).
+  // Обложка без фото рисуется спанами (а не coverMarkup): внутри <button>
+  // допустимы только строчные элементы, <div> там был бы невалидным HTML.
+  function recCardMarkup(book) {
+    var sold = isSold(book);
+    var photo = cleanPhoto(
+      (book.thumbs && book.thumbs[0]) || book.photo || (book.photos && book.photos[0])
+    );
+    var cover = book.cover || {};
+    var coverHtml = '<span class="cover cover--' + esc(cover.pattern || 'frame') + '" ' +
+        'style="--cover-bg:' + esc(cover.bg || '#3B2F55') + ';' +
+        '--cover-fg:' + esc(cover.fg || '#EDE4F7') + ';' +
+        '--cover-accent:' + esc(cover.accent || '#B79BD8') + '">' +
+        '<span class="cover__rule"></span>' +
+        '<span class="cover__title">' + esc(book.title) + '</span>' +
+      '</span>';
+    return '<li class="rec-card">' +
+        '<button class="rec-card__open" type="button" data-open-book="' + esc(book.id) + '" ' +
+          'aria-label="Открыть книгу «' + esc(book.title) + '»">' +
+          '<span class="rec-card__media">' +
+            (photo
+              ? '<img class="rec-card__img" src="' + esc(photo) + '" alt="" loading="lazy" decoding="async">'
+              : coverHtml) +
+          '</span>' +
+          '<span class="rec-card__title">' + esc(book.title) + '</span>' +
+          '<span class="rec-card__author">' + esc(book.author) + '</span>' +
+        '</button>' +
+        '<div class="rec-card__foot">' +
+          (sold
+            // Проданная книга остаётся в ленте, но с плашкой вместо цены
+            ? '<span class="rec-card__sold">Продано</span>'
+            : '<span class="rec-card__price">' + money(book.price) + '</span>') +
+        '</div>' +
+      '</li>';
+  }
+
+  // Горизонтальная лента карточек-рекомендаций
+  function recsTrackMarkup(books) {
+    return '<ul class="recs__track">' + books.map(recCardMarkup).join('') + '</ul>';
+  }
+
+  // Слот рекомендаций по id книги: в модалке открыта именно эта книга?
+  // openModal() каждый раз переписывает содержимое, поэтому проверяем атрибут.
+  function findRecsSlot(id) {
+    var slot = document.querySelector('[data-recommendations]');
+    if (!slot) return null;
+    if (slot.getAttribute('data-recommendations') !== String(id)) return null;
+    return slot;
+  }
+
+  // Наполняет слот лентой рекомендаций. Пустой список — слот остаётся скрытым.
+  // Книгу из ленты кладём в byId, только если её там ещё нет: свежая карточка
+  // каталога (цена, остаток) важнее копии из рекомендаций.
+  function fillRecsSlot(slot, books, title) {
+    if (!slot) return;
+    var list = (books || []).filter(function (book) { return book && book.id; });
+    if (!list.length) return;
+    list.forEach(function (book) {
+      if (!byId[book.id]) byId[book.id] = book;
+    });
+    slot.innerHTML = '<h3 class="recs__title">' + esc(title) + '</h3>' + recsTrackMarkup(list);
+    slot.hidden = false;
+  }
+
+  // Рекомендации для открытой карточки книги: сеть один раз на книгу
+  function loadBookRecommendations(id) {
+    var slot = findRecsSlot(id);
+    if (!slot) return;
+    if (Object.prototype.hasOwnProperty.call(recsCache, id)) {
+      fillRecsSlot(slot, recsCache[id], RECS_TITLE_BOOK);
+      return;
+    }
+    if (!api || typeof api.loadRecommendations !== 'function') return;
+    // Пока запрос в полёте (двойной клик, повторное открытие) — второй не шлём
+    if (recsPending[id]) return;
+    recsPending[id] = true;
+    var generation = recsGeneration;
+    api.loadRecommendations(id, RECS_LIMIT).then(function (list) {
+      delete recsPending[id];
+      // Пока грузили, каталог обновили (сброс кэша) — ответ уже неактуален
+      if (generation !== recsGeneration) return;
+      recsCache[id] = list || [];
+      // Пока грузили, могли открыть другую книгу — наполняем только свой слот
+      var current = findRecsSlot(id);
+      if (current) fillRecsSlot(current, recsCache[id], RECS_TITLE_BOOK);
+    }).catch(function () {
+      delete recsPending[id];
+      // Сеть недоступна или 404 — блок рекомендаций просто не показываем
+    });
+  }
+
+  // Ключ кэша рекомендаций корзины: id книг по возрастанию через запятую.
+  // Корзина хранит id строками — сортируем, чтобы «12,34» и «34,12» были одним ключом.
+  function cartRecsKey() {
+    return cartList().map(function (book) { return String(book.id); }).sort().join(',');
+  }
+
+  // Рекомендации внизу корзины: подбор по всем книгам корзины (сумма схожести).
+  // Слот живёт внутри тела корзины и перерисовывается вместе с ним, поэтому
+  // список книг кэшируем в памяти по набору id — повторной сети не будет.
+  function renderCartRecommendations() {
+    var slot = document.querySelector('[data-cart-recs]');
+    if (!slot) return;
+    var key = cartRecsKey();
+    if (!key) {
+      slot.innerHTML = '';
+      slot.hidden = true;
+      return;
+    }
+    if (Object.prototype.hasOwnProperty.call(cartRecsCache, key)) {
+      fillRecsSlot(slot, cartRecsCache[key], RECS_TITLE_CART);
+      return;
+    }
+    if (!api || typeof api.loadCartRecommendations !== 'function') return;
+    // Пока запрос за этот набор id в полёте — второй не отправляем
+    if (cartRecsPending[key]) return;
+    cartRecsPending[key] = true;
+    var generation = recsGeneration;
+    api.loadCartRecommendations(key.split(','), RECS_LIMIT).then(function (list) {
+      delete cartRecsPending[key];
+      // Каталог обновили, пока грузили (сброс кэша) — ответ уже неактуален
+      if (generation !== recsGeneration) return;
+      cartRecsCache[key] = list || [];
+      // Корзина могла измениться, пока грузили: наполняем, только если набор тот же
+      if (cartRecsKey() !== key) return;
+      var current = document.querySelector('[data-cart-recs]');
+      if (current) fillRecsSlot(current, cartRecsCache[key], RECS_TITLE_CART);
+    }).catch(function () {
+      delete cartRecsPending[key];
+      /* сеть недоступна — блок в корзине просто не показываем */
+    });
   }
 
   /* ---------- Синхронизация кнопок ---------- */
@@ -4666,8 +4947,27 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
 
   function openBook(id) {
     var book = byId[id];
-    if (!book) return;
+    if (!book) {
+      // Книги нет в загруженном каталоге (например, из ленты рекомендаций
+      // другой страницы корзины) — берём её у API, как в openDeepLinkedBook().
+      // Пока запрос в полёте, повторный клик второй такой же не шлёт.
+      if (api && typeof api.loadBook === 'function' && !bookPending[id]) {
+        bookPending[id] = true;
+        api.loadBook(id).then(function (loaded) {
+          delete bookPending[id];
+          if (!loaded || !loaded.id) return;
+          byId[loaded.id] = loaded;
+          openBook(loaded.id);
+        }).catch(function () {
+          delete bookPending[id];
+          /* книги нет на витрине или сеть недоступна — молча остаёмся на месте */
+        });
+      }
+      return;
+    }
     openModal(bookDetailMarkup(book));
+    // Рекомендации внизу карточки грузим после показа: карточка не ждёт сеть
+    loadBookRecommendations(book.id);
   }
 
   function closeBookModal() {

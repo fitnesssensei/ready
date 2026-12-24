@@ -25,7 +25,7 @@ from django.utils.http import http_date
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_safe
 
-from .api import catalog_books
+from .api import catalog_books, recommendations_payload
 from .serializers import book_to_dict
 
 # Одна адаптивная страница витрины вместо прежних двух версий
@@ -282,6 +282,14 @@ def book_page(request, pk):
     # новые печатные издания и печать по требованию — новые
     used = book.book_type in ('bookinist', 'second')
     item_condition = 'https://schema.org/UsedCondition' if used else 'https://schema.org/NewCondition'
+    # Похожие книги для перелинковки и покупателя: тот же подбор и тот же
+    # django-кэш, что у /api/books/<pk>/recommendations/ (см. recommendations_payload).
+    # Цену форматируем здесь: в шаблоне тысячи с пробелом не собрать.
+    recommendations = []
+    for item in (recommendations_payload(book.pk) or {}).get('results', []):
+        rec = dict(item)
+        rec['price_text'] = _price_text(rec.get('price'))
+        recommendations.append(rec)
     context = {
         'card': card,
         'photos': photos,
@@ -291,6 +299,7 @@ def book_page(request, pk):
         'price_text': _price_text(card['price']),
         'old_price_text': _price_text(card['old_price']),
         'json_ld': _book_json_ld(card, canonical, photos, item_condition),
+        'recommendations': recommendations,
     }
     return render(request, 'storefront/book_page.html', context)
 
