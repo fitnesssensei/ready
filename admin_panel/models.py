@@ -592,3 +592,124 @@ class Subscription(models.Model):
 
     def __str__(self):
         return self.email
+
+
+# ──────────────────────────────────────────────
+# Правило подбора рекомендаций (блок «Похожие книги» витрины)
+# ──────────────────────────────────────────────
+
+# Шаг допуска цены — 10% (требование человека 2026-12-19): 10, 20 … 100.
+# 0 — цена в подборе не участвует («цена не важна»).
+RECOMMENDATION_PRICE_STEP = 10
+RECOMMENDATION_PRICE_CHOICES = [(0, 'Не учитывать')] + [
+    (percent, f'±{percent}%')
+    for percent in range(RECOMMENDATION_PRICE_STEP, 101, RECOMMENDATION_PRICE_STEP)
+]
+
+
+def _invalidate_recommendation_rule_cache():
+    """Сбросить снимок правила рекомендаций в кэше текущего процесса.
+
+    Сбой кэша не должен ронять сохранение правила: витрина дождётся TTL.
+    """
+    try:
+        cache.delete(constants.RECOMMENDATION_RULE_CACHE_KEY)
+    except Exception:  # noqa: BLE001 — любой сбой кэша = просто проживём до TTL
+        logger.warning('кэш правила рекомендаций: ошибка сброса ключа', exc_info=True)
+
+
+def _drop_recommendation_rule_cache():
+    """Сброс сейчас и ещё раз после коммита (та же логика, что у отпечатка)."""
+    _invalidate_recommendation_rule_cache()
+    if transaction.get_connection().in_atomic_block:
+        transaction.on_commit(_invalidate_recommendation_rule_cache)
+
+
+class RecommendationRule(models.Model):
+    """Правило подбора «Похожих книг» для карточки и корзины витрины.
+
+    Одна запись на сайт (singleton, pk=1, см. ``get_active()``). Галочка —
+    признак участвует в сравнении книг: можно включить один, несколько или
+    все, но хотя бы один (проверка в ``clean()``). Цена задаётся допуском в
+    процентах с шагом 10: «±30%» — похожими считаются книги с ценой в
+    пределах ±30%, «Не учитывать» — цена не участвует. Алгоритм —
+    ``storefront/recommendations.py``.
+    """
+
+    # Признаки-галочки в порядке формы админки: один список и для модели,
+    # и для формы, и для алгоритма
+    FEATURE_FIELDS = (
+        'author', 'author_oblozh', 'publisher', 'publication_year', 'series',
+        'condition', 'genre', 'cover_type', 'paper_type', 'language',
+        'translator', 'target_audience', 'age_restrictions',
+    )
+
+    author = models.BooleanField('Автор', default=True)
+    author_oblozh = models.BooleanField('Автор на обложке', default=True)
+    publisher = models.BooleanField('Издательство', default=True)
+    publication_year = models.BooleanField('Год издания', default=True)
+    series = models.BooleanField('Серия', default=True)
+    condition = models.BooleanField('Сохранность', default=True)
+    genre = models.BooleanField('Направление', default=True)
+    cover_type = models.BooleanField('Тип переплёта', default=True)
+    paper_type = models.BooleanField('Тип бумаги', default=True)
+    language = models.BooleanField('Язык издания', default=True)
+    translator = models.BooleanField('Переводчик', default=True)
+    target_audience = models.BooleanField('Целевая аудитория', default=True)
+    age_restrictions = models.BooleanField('Возрастные ограничения', default=True)
+    price_percent = models.PositiveSmallIntegerField(
+        'Цена', default=30, choices=RECOMMENDATION_PRICE_CHOICES,
+        help_text='Похожими считаются книги с ценой в пределах ±N%; '
+                  '«Не учитывать» — цена в подборе не участвует.',
+    )
+    updated_at = models.DateTimeField('Когда изменено', auto_now=True)
+
+    class Meta:
+        verbose_name = 'Рекомендации'
+        verbose_name_plural = 'Рекомендации'
+        ordering = ['pk']
+
+    def __str__(self):
+        return 'Правило подбора рекомендаций'
+
+    def clean(self):
+        """Проверки правила: хоть один признак и шаг цены 10%."""
+        from django.core.exceptions import ValidationError
+        if not any(getattr(self, name) for name in self.FEATURE_FIELDS) and not self.price_percent:
+            raise ValidationError('Выберите хотя бы один признак для подбора рекомендаций.')
+        if self.price_percent % RECOMMENDATION_PRICE_STEP or self.price_percent > 100:
+            raise ValidationError({
+                'price_percent': 'Шаг цены — 10%: 10, 20 … 100 или «Не учитывать».',
+            })
+
+    def snapshot(self):
+        """Снимок правила для алгоритма подбора: признаки, цена и подпись.
+
+        Подпись входит в ключ кэша ответов рекомендаций: правило поменяли —
+        ключ другой, ответы считаются заново (старые истекают по TTL).
+        """
+        data = {name: bool(getattr(self, name)) for name in self.FEATURE_FIELDS}
+        data['price_percent'] = int(self.price_percent or 0)
+        flags = ''.join('1' if data[name] else '0' for name in self.FEATURE_FIELDS)
+        data['signature'] = 'r1:' + flags + ':' + str(data['price_percent'])
+        return data
+
+    @classmethod
+    def get_active(cls):
+        """Единственная запись правила; при первом обращении создаётся с дефолтами."""
+        rule = cls.objects.filter(pk=1).first()
+        if rule is None:
+            rule, _created = cls.objects.get_or_create(pk=1)
+        return rule
+
+    def save(self, *args, **kwargs):
+        # Singleton: правило всегда живёт под pk=1, вторая запись не появится
+        self.pk = 1
+        super().save(*args, **kwargs)
+        _drop_recommendation_rule_cache()
+
+    def delete(self, *args, **kwargs):
+        result = super().delete(*args, **kwargs)
+        _drop_recommendation_rule_cache()
+        return result
+

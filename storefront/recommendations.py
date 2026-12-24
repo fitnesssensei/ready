@@ -4,16 +4,27 @@
 Один модуль для обоих мест показа: карточка книги (`/api/books/<pk>/recommendations/`
 и страница `/book/<id>/`) и корзина (`/api/books/recommendations/?ids=...`).
 
-Как считаем схожесть (вариант A из PLANSmd/rekomendacii.md, без миграций):
-кандидаты — книги каталога витрины (`is_published=True` и цена > 0, проданные
-тоже видны — решение 2026-12-23), сама книга исключается. Каждой паре книг
-даём баллы по совпавшим полям: серия и автор — сильные признаки, жанр и
-категория — средние, издательство/тип/год/цена — слабые. Книги ниже порога
-не рекомендуем; если сильных совпадений меньше трёх — добираем тем же жанром,
-затем свежими поступлениями, чтобы блок не выглядел случайным.
+Какие признаки участвуют в сравнении и какой допуск по цене, задаёт правило
+из админки — «Магазин → Рекомендации» (модель RecommendationRule, одна
+запись). Признаки-галочки: автор, автор на обложке, издательство, год
+издания, серия, сохранность, направление, тип переплёта, тип бумаги, язык
+издания, переводчик, целевая аудитория, возрастные ограничения; цена —
+допуск в процентах с шагом 10 (0 — не учитывать).
 
-Всё детерминированно: одинаковые данные → одинаковый порядок (оценка, наличие,
-id). Это нужно и тестам, и кэшу (ключ включает отпечаток каталога).
+Кандидаты — книги каталога витрины в наличии (`is_published=True`, цена > 0,
+`stock > 0`): проданные книги в рекомендации не попадают (решение человека
+2026-12-19). Сама книга (и книги корзины) исключается; она может быть и
+проданной — её признаки всё равно используются для подбора.
+Каждой паре книг даём баллы по совпавшим включённым признакам (веса ниже):
+серия, автор, автор на обложке и переводчик — сильные; направление —
+средний; издательство, год и цена — слабее; сохранность, аудитория, возраст,
+переплёт, язык и бумага — слабые (у них часто одинаковые значения по
+умолчанию, поэтому вес маленький). Книги ниже порога не рекомендуем; если
+совпадений меньше трёх — добираем свежими поступлениями.
+
+Всё детерминированно: одинаковые данные → одинаковый порядок (оценка, id).
+Это нужно и тестам, и кэшу (ключ включает отпечаток каталога и подпись
+правила).
 
 Сравнение строк — в Python: SQLite (локальные тесты) не умеет LOWER() для
 кириллицы, а на проде книг каталога меньше тысячи — один запрос и быстрый
@@ -22,23 +33,26 @@ id). Это нужно и тестам, и кэшу (ключ включает �
 
 import re
 
-from admin_panel import constants
-from admin_panel.models import Book
+from django.core.cache import cache
 
-# Лимит рекомендаций: по умолчанию 6, больше 12 карточек в карусель не ставим
-RECOMMEND_LIMIT_DEFAULT = 6
-RECOMMEND_LIMIT_MAX = 12
-# Минимум книг после порога: меньше — добираем жанром и новинками
+from admin_panel import constants
+from admin_panel.models import Book, RecommendationRule
+
+# Лимит рекомендаций: максимум 15 карточек (решение человека 2026-12-19);
+# по умолчанию тоже 15 — блок показывает всё, что нашлось, вплоть до 15
+RECOMMEND_LIMIT_MAX = 15
+RECOMMEND_LIMIT_DEFAULT = 15
+# Минимум книг после порога: меньше — добираем новинками
 MIN_FILLED = 3
 # Сколько id корзины принимаем в одном запросе (корзина витрины меньше)
 CART_IDS_MAX = 20
 
 # Поля для оценки схожести: лёгкие — без описаний и фото, чтобы прогон по
 # всему каталогу (≈834 книги на проде) не тянул мегабайты текста.
-# category — FK: без select_related тянется только category_id, его и хватает.
 SCORE_FIELDS = (
-    'id', 'series', 'author', 'genre', 'category', 'hashtags',
-    'publication_year', 'publisher', 'book_type', 'price', 'stock',
+    'id', 'author', 'author_oblozh', 'publisher', 'publication_year', 'series',
+    'condition', 'genre', 'cover_type', 'paper_type', 'language', 'translator',
+    'target_audience', 'age_restrictions', 'price',
 )
 # Поля карточки для book_to_dict(): догружаются одним запросом только для
 # выбранных книг (не больше RECOMMEND_LIMIT_MAX), а не для всего каталога.
@@ -48,25 +62,38 @@ CARD_FIELDS = (
     'description', 'photos', 'stock', 'category',
 )
 
-# Веса признаков схожести (числа — из плана, менять только осознанно:
-# на них завязаны тесты «автор/серия сильнее издательства»)
-WEIGHT_SERIES = 25
-WEIGHT_AUTHOR = 25
-WEIGHT_GENRE = 15
-WEIGHT_CATEGORY = 12
-WEIGHT_HASHTAGS = 10
-WEIGHT_YEAR_NEAR = 10     # разница лет ≤ 5
-WEIGHT_YEAR_FAR = 5       # разница лет ≤ 10
-WEIGHT_PUBLISHER = 8
-WEIGHT_BOOK_TYPE = 5
-WEIGHT_PRICE = 4          # цена в пределах ±30%
-# Порог отсечения: 15. Проходят одно сильное совпадение (автор, серия, жанр
-# или категория) или сумма слабых: год ±5 + издательство = 18, категория +
-# цена = 16. Не проходят «только издательство и тип» (8 + 5 = 13).
-SCORE_THRESHOLD = 15
+# Веса совпавших признаков (числа — из плана и правок 2026-12-19; менять
+# осознанно: на них завязаны тесты «автор/серия сильнее издательства»).
+# Ключи — имена полей Book; признак учитывается, только если включён в правиле.
+WEIGHTS = {
+    'series': 25,
+    'author': 25,
+    'author_oblozh': 20,
+    'translator': 20,
+    'genre': 15,
+    'publisher': 8,
+    # Слабые признаки: у многих книг одинаковые значения по умолчанию
+    # (сохранность «хорошая», язык «русский», переплёт «твёрдый» и т. п.),
+    # поэтому их сумма (12) намеренно ниже порога по умолчанию (13)
+    'condition': 3,
+    'target_audience': 3,
+    'age_restrictions': 3,
+    'cover_type': 1,
+    'language': 1,
+    'paper_type': 1,
+}
+YEAR_NEAR_DIFF = 5        # разница лет ≤ 5 → +10
+YEAR_FAR_DIFF = 10        # разница лет ≤ 10 → +5
+WEIGHT_YEAR_NEAR = 10
+WEIGHT_YEAR_FAR = 5
+WEIGHT_PRICE = 4          # цена в пределах ±N% из правила
 
-# Хештеги в админке пишут через запятую и/или пробел, с решёткой и без
-_TAG_SPLIT_RE = re.compile(r'[\s,;]+')
+# Текстовые признаки: значения сравниваются через _norm()
+_TEXT_FIELDS = tuple(
+    name for name in RecommendationRule.FEATURE_FIELDS
+    if name not in ('author', 'publication_year')
+)
+
 # id в запросе: строго цифры ASCII (без «+», «_», пробелов и юникод-цифр)
 _ID_RE = re.compile(r'[0-9]+')
 
@@ -84,84 +111,118 @@ def _author_key(author):
     return key
 
 
-def _hashtags(value):
-    """Множество хештегов книги: «#фантастика, космос» → {'фантастика', 'космос'}."""
-    tags = set()
-    for token in _TAG_SPLIT_RE.split(_norm(value)):
-        token = token.lstrip('#')
-        if token:
-            tags.add(token)
-    return tags
+def active_rule():
+    """Снимок правила подбора из админки: кэш → БД (с дефолтами).
+
+    RecommendationRule.save()/delete() сбрасывают ключ кэша в своём воркере,
+    остальные ждут RECOMMENDATION_RULE_CACHE_TTL (60 с).
+    """
+    try:
+        snapshot = cache.get(constants.RECOMMENDATION_RULE_CACHE_KEY)
+    except Exception:  # noqa: BLE001 — сбой кэша не должен ронять витрину
+        snapshot = None
+    if snapshot:
+        return snapshot
+    snapshot = RecommendationRule.get_active().snapshot()
+    try:
+        cache.set(
+            constants.RECOMMENDATION_RULE_CACHE_KEY, snapshot,
+            constants.RECOMMENDATION_RULE_CACHE_TTL,
+        )
+    except Exception:  # noqa: BLE001 — без кэша правило просто читаем из БД
+        pass
+    return snapshot
+
+
+def rule_signature():
+    """Подпись правила: входит в ключ кэша и ETag ответов рекомендаций."""
+    return active_rule()['signature']
 
 
 def _profile(book):
-    """Кортеж нормализованных признаков книги для быстрого сравнения пар."""
-    return (
-        _norm(book.series),
-        _author_key(book.author),
-        _norm(book.genre),
-        book.category_id,
-        _hashtags(book.hashtags),
-        book.publication_year,
-        _norm(book.publisher),
-        book.book_type,
-        book.price,
-    )
+    """Словарь нормализованных признаков книги для сравнения пар."""
+    profile = {name: _norm(getattr(book, name)) for name in _TEXT_FIELDS}
+    profile['author'] = _author_key(book.author)
+    profile['year'] = book.publication_year or None
+    profile['price'] = book.price or None
+    return profile
 
 
-def _pair_score(a, b):
-    """Баллы схожести двух профилей (см. веса выше)."""
-    series_a, author_a, genre_a, category_a, tags_a, year_a, pub_a, type_a, price_a = a
-    series_b, author_b, genre_b, category_b, tags_b, year_b, pub_b, type_b, price_b = b
+def _pair_score(a, b, rule):
+    """Баллы схожести двух профилей по признакам, включённым в правиле."""
     score = 0
-    # Сильные признаки: одна серия и один автор
-    if series_a and series_a == series_b:
-        score += WEIGHT_SERIES
-    if author_a and author_a == author_b:
-        score += WEIGHT_AUTHOR
-    # Жанр и категория
-    if genre_a and genre_a == genre_b:
-        score += WEIGHT_GENRE
-    if category_a and category_a == category_b:
-        score += WEIGHT_CATEGORY
-    # Общие хештеги: достаточно одного совпавшего тега
-    if tags_a and tags_b and (tags_a & tags_b):
-        score += WEIGHT_HASHTAGS
+    for name, weight in WEIGHTS.items():
+        if rule[name] and a[name] and a[name] == b[name]:
+            score += weight
     # Близкие годы издания (если у обеих книг год известен)
-    if year_a and year_b:
-        diff = abs(int(year_a) - int(year_b))
-        if diff <= 5:
+    if rule['publication_year'] and a['year'] and b['year']:
+        diff = abs(int(a['year']) - int(b['year']))
+        if diff <= YEAR_NEAR_DIFF:
             score += WEIGHT_YEAR_NEAR
-        elif diff <= 10:
+        elif diff <= YEAR_FAR_DIFF:
             score += WEIGHT_YEAR_FAR
-    # Одно издательство
-    if pub_a and pub_a == pub_b:
-        score += WEIGHT_PUBLISHER
-    # Один тип книги (букинистика / печатная / second-hand ...)
-    if type_a and type_a == type_b:
-        score += WEIGHT_BOOK_TYPE
-    # Цена в пределах ±30%: min/max ≥ 0.7 (нужны обе цены).
+    # Цена в пределах ±N% из правила: min*100 ≥ max*(100-N).
     # Decimal умножаем на целое — без float(), чтобы не терять копейки.
-    if price_a and price_b:
-        low, high = sorted((price_a, price_b))
-        if high > 0 and low * 10 >= high * 7:
+    price_percent = rule['price_percent']
+    if price_percent and a['price'] and b['price']:
+        low, high = sorted((a['price'], b['price']))
+        if high > 0 and low * 100 >= high * (100 - price_percent):
             score += WEIGHT_PRICE
     return score
+
+
+def _score_threshold(rule):
+    """Порог отсечения под правило: 10% от суммы весов включённых признаков.
+
+    Все признаки включены → максимум 139, порог 13: совпадение только по
+    «дефолтным» сохранности/аудитории/возрасту/переплёту/языку/бумаге даёт 12
+    и не проходит, а направление (15), автор или серия — проходят. Включён
+    один признак → порог 1, проходит любое совпадение по нему.
+    """
+    maximum = 0
+    for name, weight in WEIGHTS.items():
+        if rule[name]:
+            maximum += weight
+    if rule['publication_year']:
+        maximum += WEIGHT_YEAR_NEAR
+    if rule['price_percent']:
+        maximum += WEIGHT_PRICE
+    return max(1, maximum // 10)
 
 
 def _candidates():
     """Лёгкие строки каталога витрины для оценки схожести.
 
-    Правила те же, что у api.catalog_books() (is_published + цена > 0).
-    Дублировать фильтр приходится, чтобы не было циклического импорта
-    (api.py импортирует этот модуль). Тест следит, что скрытые и без цены
-    книги в рекомендации не попадают.
+    Правила те же, что у api.catalog_books() (is_published + цена > 0), плюс
+    наличие: проданные книги (`stock=0`) в рекомендации не попадают (решение
+    человека 2026-12-19). Дублировать фильтр приходится, чтобы не было
+    циклического импорта (api.py импортирует этот модуль). Тест следит, что
+    скрытые, без цены и проданные книги в рекомендации не попадают.
     """
     return (
         Book.objects
-        .filter(is_published=True, price__gt=0)
+        .filter(is_published=True, price__gt=0, stock__gt=0)
         .only(*SCORE_FIELDS)
     )
+
+
+def _source_profiles(ids, profiles):
+    """Профили книг-источников (карточка/корзина), которых нет среди кандидатов.
+
+    Источник может быть проданным (stock=0) — в кандидаты он не попал, но его
+    признаки нужны для сравнения: догружаем по id отдельным запросом (только
+    для реально отсутствующих id). Скрытые и без цены источники не берём.
+    """
+    missing = [pk for pk in ids if pk not in profiles]
+    if not missing:
+        return
+    rows = (
+        Book.objects
+        .filter(pk__in=missing, is_published=True, price__gt=0)
+        .only(*SCORE_FIELDS)
+    )
+    for book in rows:
+        profiles[book.pk] = _profile(book)
 
 
 def _full_books(picked_ids):
@@ -174,9 +235,13 @@ def _full_books(picked_ids):
 
 
 def _sort_key(item):
-    """Порядок: больше баллов, потом в наличии (проданные в конце), потом id."""
+    """Порядок: больше баллов, потом id — детерминированно (для тестов и кэша).
+
+    Все кандидаты в наличии (проданные в рекомендации не попадают), поэтому
+    признак наличия в сортировке не нужен.
+    """
     book, score = item
-    return (-score, 0 if book.stock else 1, book.pk)
+    return (-score, book.pk)
 
 
 def clean_ids(book_ids):
@@ -212,12 +277,12 @@ def clean_limit(limit):
 
 
 def _fill(picked, books, excluded, limit):
-    """Добор до лимита свежими поступлениями.
+    """Добор до лимита свежими поступлениями (только книги в наличии).
 
     Нужен, когда совпадений выше порога меньше трёх: пустой блок хуже, чем
     «ещё новинки». Книги того же жанра сюда попадать не обязаны — они и так
-    набрали 15 баллов (жанр) и уже в picked. Уже выбранные книги и книги-
-    источники не повторяем; в наличии выше проданных, свежие (новые id) выше.
+    набрали баллы выше порога (жанр даёт 15) и уже в picked. Уже выбранные
+    книги и книги-источники не повторяем; свежие (новые id) выше.
     """
     chosen = {book.pk for book in picked}
     rest = [
@@ -225,7 +290,7 @@ def _fill(picked, books, excluded, limit):
         if book.pk not in excluded and book.pk not in chosen
     ]
     # Свежие поступления — новые id (id растёт с каждой заведённой книгой)
-    rest.sort(key=lambda book: (0 if book.stock else 1, -book.pk))
+    rest.sort(key=lambda book: -book.pk)
     for book in rest:
         if len(picked) >= limit:
             break
@@ -237,8 +302,9 @@ def recommend_for_ids(book_ids, limit=RECOMMEND_LIMIT_DEFAULT):
     """Похожие книги для набора книг: одна книга (карточка) или несколько (корзина).
 
     Для корзины баллы кандидата суммируются по всем книгам корзины: чем больше
-    совпадений с разными книгами, тем выше кандидат. Возвращает список ``Book``
-    с полями карточки (CARD_FIELDS), не длиннее ``limit``.
+    совпадений с разными книгами, тем выше кандидат. Признаки сравнения и
+    допуск цены — из правила в админке («Магазин → Рекомендации»). Возвращает
+    список ``Book`` с полями карточки (CARD_FIELDS), не длиннее ``limit``.
     id сортируем внутри: набор корзины не должен зависеть от порядка книг
     в запросе (и ключ кэша/ETag тоже).
     """
@@ -247,9 +313,15 @@ def recommend_for_ids(book_ids, limit=RECOMMEND_LIMIT_DEFAULT):
     if not ids:
         return []
 
-    # 1) оценка схожести по лёгким полям всего каталога
+    # Правило из админки: какие признаки включены, допуск цены и порог под них
+    rule = active_rule()
+    threshold = _score_threshold(rule)
+
+    # 1) оценка схожести по лёгким полям всего каталога (только в наличии)
     books = list(_candidates())
     profiles = {book.pk: _profile(book) for book in books}
+    # Книга-источник может быть проданной — её профиль догружаем отдельно
+    _source_profiles(ids, profiles)
     sources = [profiles[pk] for pk in ids if pk in profiles]
     if not sources:
         return []
@@ -260,8 +332,8 @@ def recommend_for_ids(book_ids, limit=RECOMMEND_LIMIT_DEFAULT):
         if book.pk in excluded:
             continue
         profile = profiles[book.pk]
-        score = sum(_pair_score(source, profile) for source in sources)
-        if score >= SCORE_THRESHOLD:
+        score = sum(_pair_score(source, profile, rule) for source in sources)
+        if score >= threshold:
             scored.append((book, score))
     scored.sort(key=_sort_key)
     picked = [book for book, _score in scored[:limit]]

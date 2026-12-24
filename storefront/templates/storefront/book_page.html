@@ -70,7 +70,6 @@
     .rec-card__title { font-size: 13px; font-weight: 600; line-height: 1.25; }
     .rec-card__author { font-size: 11.5px; color: var(--muted); }
     .rec-card__price { margin: 0; font-size: 13px; font-weight: 600; }
-    .rec-card__sold { display: inline-block; padding: 3px 10px; border-radius: 4px; background: var(--alarm); color: #fff; font-size: 10px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
     .foot { max-width: 1040px; margin: 24px auto 40px; padding: 0 20px; color: var(--muted); }
     @media (max-width: 720px) {
       .book { grid-template-columns: 1fr; margin-top: 16px; }
@@ -166,12 +165,8 @@
               <span class="rec-card__title">{{ item.title }}</span>
               {% if item.author %}<span class="rec-card__author">{{ item.author }}</span>{% endif %}
             </a>
-            {% if item.stock %}
-              <p class="rec-card__price">{{ item.price_text }}</p>
-            {% else %}
-              {# Проданная книга остаётся в ленте с плашкой, как и в каталоге #}
-              <span class="rec-card__sold">Продано</span>
-            {% endif %}
+            {# В рекомендации попадают только книги в наличии (stock>0) #}
+            <p class="rec-card__price">{{ item.price_text }}</p>
           </li>
         {% endfor %}
       </ul>

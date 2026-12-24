@@ -56,6 +56,7 @@ from .recommendations import (
     clean_ids,
     clean_limit,
     recommend_for_ids,
+    rule_signature,
 )
 
 logger = logging.getLogger(__name__)
@@ -382,8 +383,17 @@ def _book_payload(pk):
 # ──────────────────────────────────────────────
 
 def _recommendations_limit(request):
-    """limit из запроса: 1..12; мусор и выход за границы — как у clean_limit()."""
+    """limit из запроса: 1..15; мусор и выход за границы — как у clean_limit()."""
     return clean_limit(request.GET.get('limit'))
+
+
+def _recommendations_stamp():
+    """База ключей кэша и ETag рекомендаций: отпечаток каталога + правило.
+
+    Правило подбора («Магазин → Рекомендации») поменяли — подпись другая,
+    ответы рекомендаций считаются заново, не дожидаясь TTL кэша.
+    """
+    return _catalog_fingerprint() + ':' + rule_signature()
 
 
 @require_GET
@@ -391,16 +401,16 @@ def book_recommendations(request, pk):
     """Похожие книги для карточки ``/api/books/<pk>/recommendations/``.
 
     Книги нет на витрине (скрыта, без цены, несуществующая) — 404, как у
-    ``/api/books/<pk>/``. Кэш свой на книгу и лимит, ключ с отпечатком каталога.
+    ``/api/books/<pk>/``. Кэш свой на книгу, лимит, каталог и правило подбора.
     """
     if _rate_limited('recs', RECS_RATE_LIMIT, request):
         return error('rate_limited', 'Слишком много запросов рекомендаций. Попробуйте через минуту.', status=429)
     limit = _recommendations_limit(request)
-    fingerprint = _catalog_fingerprint()
+    stamp = _recommendations_stamp()
     response = _cached_json(
         request,
-        cache_key=_recommendations_cache_key(pk, fingerprint, limit),
-        etag=_response_etag(fingerprint, 'recs-book', str(pk), str(limit)),
+        cache_key=_recommendations_cache_key(pk, stamp, limit),
+        etag=_response_etag(stamp, 'recs-book', str(pk), str(limit)),
         builder=lambda: _book_recommendations_payload(pk, limit),
     )
     if response is None:
@@ -408,9 +418,9 @@ def book_recommendations(request, pk):
     return response
 
 
-def _recommendations_cache_key(pk, fingerprint, limit):
+def _recommendations_cache_key(pk, stamp, limit):
     """Ключ django-кэша для карточки книги: общий у API и страницы /book/<id>/."""
-    return 'storefront:recs:book:' + fingerprint + ':' + str(pk) + ':' + str(limit)
+    return 'storefront:recs:book:' + stamp + ':' + str(pk) + ':' + str(limit)
 
 
 def recommendations_payload(pk, limit=RECOMMEND_LIMIT_DEFAULT):
@@ -421,8 +431,7 @@ def recommendations_payload(pk, limit=RECOMMEND_LIMIT_DEFAULT):
     ``None`` — книги нет на витрине (API отдаст 404, страница и так 404).
     """
     limit = clean_limit(limit)
-    fingerprint = _catalog_fingerprint()
-    cache_key = _recommendations_cache_key(pk, fingerprint, limit)
+    cache_key = _recommendations_cache_key(pk, _recommendations_stamp(), limit)
     payload = _cache_get(cache_key)
     if payload is None:
         payload = _book_recommendations_payload(pk, limit)
@@ -460,11 +469,11 @@ def cart_recommendations(request):
         return error('rate_limited', 'Слишком много запросов рекомендаций. Попробуйте через минуту.', status=429)
     limit = _recommendations_limit(request)
     digest = hashlib.sha1(','.join(str(pk) for pk in ids).encode('utf-8')).hexdigest()[:16]
-    fingerprint = _catalog_fingerprint()
+    stamp = _recommendations_stamp()
     return _cached_json(
         request,
-        cache_key='storefront:recs:cart:' + fingerprint + ':' + digest + ':' + str(limit),
-        etag=_response_etag(fingerprint, 'recs-cart', digest, str(limit)),
+        cache_key='storefront:recs:cart:' + stamp + ':' + digest + ':' + str(limit),
+        etag=_response_etag(stamp, 'recs-cart', digest, str(limit)),
         builder=lambda: _cart_recommendations_payload(ids, limit),
     )
 

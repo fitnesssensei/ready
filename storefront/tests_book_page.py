@@ -25,6 +25,7 @@ from django.db import connection
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 
+from storefront.recommendations import active_rule
 from storefront.tests import make_book
 
 
@@ -290,6 +291,9 @@ class BookPageRecommendationsTests(TestCase):
 
     def setUp(self):
         cache.clear()
+        # Правило подбора создаём и греем в кэше заранее: первый запрос иначе
+        # добавляет к числу SQL-запросов ещё и создание правила
+        active_rule()
 
     def test_similar_books_block_links_to_book_pages(self):
         source = make_book(title='Источник', author='Иван Бунин', genre='classic',
@@ -312,20 +316,19 @@ class BookPageRecommendationsTests(TestCase):
         # Саму книгу в похожих не показываем
         self.assertNotIn(f'href="/book/{source.pk}/"', html)
 
-    def test_sold_book_in_recommendations_has_badge(self):
+    def test_sold_book_not_in_recommendations(self):
+        """Проданная похожая книга в блок не попадает — только книги в наличии."""
         source = make_book(title='Источник', author='Иван Бунин', genre='classic')
         sold = make_book(title='Проданная похожая', author='Иван Бунин', genre='classic',
                          stock=0)
-        make_book(title='В наличии 1', author='Иван Бунин', genre='classic')
+        in_stock = make_book(title='В наличии', author='Иван Бунин', genre='classic')
         make_book(title='В наличии 2', author='Иван Бунин', genre='classic')
 
         html = self.client.get(f'/book/{source.pk}/').content.decode('utf-8')
 
-        marker = f'href="/book/{sold.pk}/"'
-        card_start = html.rfind('<li class="rec-card">', 0, html.index(marker))
-        card = html[card_start:html.index('</li>', card_start)]
-        self.assertIn('rec-card__sold', card, 'у проданной книги нет плашки')
-        self.assertIn('Продано', card)
+        self.assertIn(f'href="/book/{in_stock.pk}/"', html)
+        self.assertNotIn(f'href="/book/{sold.pk}/"', html, 'проданная книга в рекомендациях')
+        self.assertNotIn('rec-card__sold', html)
 
     def test_no_section_when_catalog_has_no_similar(self):
         source = make_book(title='Одинокая книга', author='Иван Бунин', genre='classic')
@@ -349,6 +352,7 @@ class BookPageRecommendationsTests(TestCase):
         for index in range(5):
             make_book(title=f'Ещё похожая {index}', author='Иван Бунин', genre='classic')
         cache.clear()  # рекомендации считаются заново, уже по шести карточкам
+        active_rule()  # правило в кэше — как после первого запроса
         with CaptureQueriesContext(connection) as big:
             self.client.get(f'/book/{source.pk}/')
 

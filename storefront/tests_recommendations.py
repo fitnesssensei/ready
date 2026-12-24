@@ -12,9 +12,11 @@ from unittest import mock
 from django.core.cache import cache
 from django.test import TestCase
 
+from admin_panel.models import RecommendationRule
 from storefront.api import _book_recommendations_payload
 from storefront.recommendations import (
     CART_IDS_MAX,
+    active_rule,
     clean_ids,
     recommend_books,
     recommend_for_ids,
@@ -27,6 +29,20 @@ def ids(books):
     return [book.pk for book in books]
 
 
+def set_rule(*enabled, price_percent=0):
+    """Сохранить правило подбора: включены только перечисленные признаки.
+
+    По умолчанию (без вызова) правило — все 13 признаков включены и цена ±30%
+    (дефолты модели). Здесь включаем нужные, чтобы сценарий теста был точным.
+    """
+    rule = RecommendationRule.get_active()
+    for name in RecommendationRule.FEATURE_FIELDS:
+        setattr(rule, name, name in enabled)
+    rule.price_percent = price_percent
+    rule.save()
+    return rule
+
+
 class RecommendAlgorithmTests(TestCase):
     """Подбор: веса признаков, порог, добор, лимит."""
 
@@ -34,6 +50,7 @@ class RecommendAlgorithmTests(TestCase):
         cache.clear()
 
     def test_same_author_ranks_above_same_genre(self):
+        set_rule('author', 'genre')
         source = make_book(
             title='Источник', author='Иван Бунин', genre='classic',
             publisher='Издательство А', publication_year=1915, price=1000,
@@ -62,7 +79,8 @@ class RecommendAlgorithmTests(TestCase):
         self.assertLess(result.index(same_author.pk), result.index(same_genre.pk))
         self.assertIn(third.pk, result)
 
-    def test_series_beats_publisher_and_weak_match_cut_off(self):
+    def test_series_ranks_and_no_match_cut_off(self):
+        set_rule('series', 'author', 'genre')
         source = make_book(
             title='Источник', author='Автор Один', genre='classic',
             publisher='Общее издательство', publication_year=1920, price=3000,
@@ -83,7 +101,8 @@ class RecommendAlgorithmTests(TestCase):
             publisher='Третье', publication_year=1997, price=70000,
             book_type='second', series='Библиотека приключений',
         )
-        # Только издательство и тип (8 + 5 = 13) — ниже порога 15
+        # Совпадает только издательство, но оно не включено в правиле —
+        # эта книга не должна попасть в рекомендации
         publisher_only = make_book(
             title='Только издательство', author='Автор Пять', genre='comic',
             publisher='Общее издательство', publication_year=2015, price=95000,
@@ -93,9 +112,10 @@ class RecommendAlgorithmTests(TestCase):
         result = ids(recommend_books(source.pk))
 
         self.assertEqual(result[:3], [series_one.pk, series_two.pk, series_three.pk])
-        self.assertNotIn(publisher_only.pk, result, 'слабое совпадение не должно попасть в рекомендации')
+        self.assertNotIn(publisher_only.pk, result, 'книга без совпадений по правилу не нужна')
 
-    def test_self_hidden_and_no_price_excluded_sold_kept_last(self):
+    def test_self_hidden_no_price_and_sold_excluded(self):
+        """Сама книга, скрытая, без цены и проданная в рекомендации не попадают."""
         source = make_book(
             title='Источник', author='Анна Ахматова', genre='classic',
             publisher='П1', publication_year=1930, price=5000, book_type='second',
@@ -126,46 +146,150 @@ class RecommendAlgorithmTests(TestCase):
         self.assertNotIn(source.pk, result, 'саму книгу рекомендовать нельзя')
         self.assertNotIn(hidden.pk, result, 'скрытая книга не попадает в рекомендации')
         self.assertNotIn(no_price.pk, result, 'книга без цены не попадает в рекомендации')
-        # Проданная остаётся на витрине, но идёт после книг в наличии
-        self.assertIn(sold.pk, result)
-        self.assertLess(result.index(in_stock.pk), result.index(sold.pk))
+        self.assertNotIn(sold.pk, result, 'проданная книга в рекомендации не попадает')
+        self.assertIn(in_stock.pk, result)
         self.assertIn(third.pk, result)
 
-    def test_year_and_publisher_push_over_threshold(self):
+    def test_sold_source_book_gets_in_stock_recommendations(self):
+        """Проданная книга-источник: её признаки работают, а сама она не в ленте."""
+        sold_source = make_book(title='Проданный источник', author='Иван Бунин',
+                                genre='classic', price=42000, stock=0)
+        similar = make_book(title='Похожая в наличии', author='Иван Бунин',
+                            genre='classic', price=43000)
+        make_book(title='Ещё похожая', author='Иван Бунин', genre='classic', price=44000)
+
+        result = ids(recommend_books(sold_source.pk))
+
+        self.assertIn(similar.pk, result, 'по проданной книге рекомендации должны быть')
+        self.assertNotIn(sold_source.pk, result)
+
+    def test_default_rule_cuts_off_defaults_only_match(self):
+        """Правило по умолчанию: только «дефолтные» поля (12 баллов) — мало.
+
+        Порог при всех включённых признаках — 13: книга, у которой совпали
+        лишь сохранность, аудитория, возраст, переплёт, язык и бумага, в
+        рекомендации не попадает, а совпадение автора — попадает.
+        """
         source = make_book(
             title='Источник', author='Автор Один', genre='classic',
-            publisher='Одно издательство', publication_year=1980, price=3000,
-            book_type='second',
+            publisher='Издательство А', publication_year=1900, price=1000,
         )
-        # Только издательство и тип: 8 + 5 = 13 — ниже порога
-        without_year = make_book(
-            title='Без года', author='Автор Два', genre='comic',
-            publisher='Одно издательство', publication_year=None, price=90000,
-            book_type='second',
+        # Всё разное, кроме значений по умолчанию (их даёт make_book)
+        weak_only = make_book(
+            title='Только дефолты', author='Автор Два', genre='comic',
+            publisher='Издательство Б', publication_year=2000, price=90000,
         )
-        # Плюс близкий год (+10) — 23, выше порога
-        with_year = make_book(
-            title='С годом', author='Автор Три', genre='history',
-            publisher='Одно издательство', publication_year=1984, price=95000,
-            book_type='second',
-        )
-        # Три сильных совпадения, чтобы добор не маскировал слабые книги
         strong = [
-            make_book(title=f'Сильная {n}', author='Автор Один', genre='classic',
-                      publisher=f'П{n}', publication_year=1990 + n, price=5000 + n,
-                      book_type='second')
+            make_book(title=f'Сильная {n}', author='Автор Один', genre='history',
+                      publisher=f'П{n}', publication_year=2000 + n, price=90000 + n)
             for n in (1, 2, 3)
         ]
 
         result = ids(recommend_books(source.pk))
 
-        self.assertNotIn(without_year.pk, result)
-        self.assertIn(with_year.pk, result)
+        self.assertNotIn(weak_only.pk, result, 'совпадения только по дефолтам мало')
         for book in strong:
             self.assertIn(book.pk, result)
 
+    def test_rule_can_enable_single_feature(self):
+        """В правиле можно оставить один признак — подбор идёт только по нему."""
+        source = make_book(title='Источник', author='Автор Один', genre='classic',
+                           publisher='П1', publication_year=1900, price=1000)
+        same_genre = make_book(title='Тот же жанр', author='Автор Два', genre='classic',
+                               publisher='П2', publication_year=2001, price=80000)
+        same_author = make_book(title='Тот же автор', author='Автор Один', genre='comic',
+                                publisher='П3', publication_year=2002, price=85000)
+
+        set_rule('genre')
+        only_genre = ids(recommend_books(source.pk, limit=1))
+        self.assertEqual(only_genre, [same_genre.pk], 'при одном признаке «направление»')
+
+        set_rule('author')
+        only_author = ids(recommend_books(source.pk, limit=1))
+        self.assertEqual(only_author, [same_author.pk], 'при одном признаке «автор»')
+
+    def test_rule_new_features_work(self):
+        """Новые признаки правила: автор на обложке, переводчик, сохранность."""
+        source = make_book(title='Источник', author='Автор Один', genre='classic',
+                           author_oblozh='И. Бунин', translator='Переводчик А',
+                           condition='excellent', publisher='П1',
+                           publication_year=1900, price=1000)
+        by_oblozh = make_book(title='По обложке', author='Другой',
+                              author_oblozh='И. Бунин', genre='comic',
+                              translator='Переводчик Б', condition='good',
+                              publisher='П2', publication_year=2001, price=80000)
+        by_translator = make_book(title='По переводчику', author='Третий',
+                                  author_oblozh='Другой', genre='comic',
+                                  translator='Переводчик А', condition='good',
+                                  publisher='П3', publication_year=2002, price=81000)
+        by_condition = make_book(title='По сохранности', author='Четвёртый',
+                                 author_oblozh='Другой', genre='comic',
+                                 translator='Переводчик В', condition='excellent',
+                                 publisher='П4', publication_year=2003, price=82000)
+
+        set_rule('author_oblozh')
+        self.assertEqual(ids(recommend_books(source.pk, limit=1)), [by_oblozh.pk])
+        set_rule('translator')
+        self.assertEqual(ids(recommend_books(source.pk, limit=1)), [by_translator.pk])
+        set_rule('condition')
+        self.assertEqual(ids(recommend_books(source.pk, limit=1)), [by_condition.pk])
+
+    def test_every_rule_feature_has_weight(self):
+        """У каждого признака правила есть вес (или отдельная логика года/цены)."""
+        from storefront.recommendations import WEIGHTS
+        covered = set(WEIGHTS) | {'publication_year'}
+        self.assertEqual(covered, set(RecommendationRule.FEATURE_FIELDS),
+                         'набор признаков правила и весов разошёлся')
+
+    def test_single_weak_feature_works(self):
+        """Даже самый слабый признак (тип переплёта, вес 1) работает в одиночку."""
+        source = make_book(title='Источник', author='Автор Один', genre='classic',
+                           cover_type='leather', publisher='П1',
+                           publication_year=1900, price=1000)
+        same_cover = make_book(title='Тот же переплёт', author='Автор Два',
+                               genre='comic', cover_type='leather',
+                               publisher='П2', publication_year=2001, price=80000)
+        other_cover = make_book(title='Другой переплёт', author='Автор Три',
+                                genre='history', cover_type='soft',
+                                publisher='П3', publication_year=2002, price=81000)
+
+        set_rule('cover_type')
+        result = ids(recommend_books(source.pk, limit=1))
+
+        self.assertEqual(result, [same_cover.pk])
+        self.assertNotIn(other_cover.pk, result)
+
+    def test_hidden_or_no_price_source_gives_no_recommendations(self):
+        """Источник вне витрины (скрыт / без цены) рекомендаций не имеет."""
+        hidden = make_book(title='Скрытый', author='Иван Бунин', genre='classic',
+                           is_published=False, price=1000)
+        no_price = make_book(title='Без цены', author='Иван Бунин', genre='classic',
+                             price=None)
+        make_book(title='Похожая', author='Иван Бунин', genre='classic')
+
+        self.assertEqual(recommend_books(hidden.pk), [])
+        self.assertEqual(recommend_books(no_price.pk), [])
+
+    def test_price_percent_step_10(self):
+        """Цена в правиле — допуск в %, шаг 10: ±10% строже, чем ±20%."""
+        source = make_book(title='Источник', author='Автор Один', genre='classic',
+                           publisher='П1', publication_year=1900, price=1000)
+        near = make_book(title='Близкая цена', author='Автор Два', genre='comic',
+                         publisher='П2', publication_year=2001, price=1080)
+        far = make_book(title='Дальше 10%', author='Автор Три', genre='history',
+                        publisher='П3', publication_year=2002, price=1150)
+
+        set_rule(price_percent=10)
+        in_ten = ids(recommend_books(source.pk, limit=1))
+        self.assertEqual(in_ten, [near.pk], 'в ±10% дальняя книга попадать не должна')
+
+        set_rule(price_percent=20)
+        in_twenty = ids(recommend_books(source.pk, limit=2))
+        self.assertEqual(in_twenty, [near.pk, far.pk], 'в ±20% обе книги похожи')
+
     def test_fill_by_newest_when_no_matches(self):
-        # Жанр пустой, ни один признак не совпадает: работает добор новинками
+        # Ни один включённый признак (серия) не совпадает: работает добор новинками
+        set_rule('series')
         source = make_book(
             title='Источник', author='Автор Один', genre='', publisher='П1',
             publication_year=1900, price=1000, book_type='printed book',
@@ -185,8 +309,9 @@ class RecommendAlgorithmTests(TestCase):
 
         result = ids(recommend_for_ids([source.pk], limit=3))
 
-        self.assertEqual(result, [newest.pk, old_book.pk, sold_new.pk],
-                         'добор: сначала в наличии, свежие (новые id) выше, проданные в конце')
+        self.assertEqual(result, [newest.pk, old_book.pk],
+                         'добор: свежие (новые id) выше, проданная в добор не попадает')
+        self.assertNotIn(sold_new.pk, result, 'проданная книга в доборе не нужна')
 
     def test_empty_and_unknown_ids_return_empty(self):
         make_book(title='Одна книга', author='Автор')
@@ -198,15 +323,16 @@ class RecommendAlgorithmTests(TestCase):
         source = make_book(title='Источник', author='Иван Бунин', genre='classic',
                            publisher='П1', publication_year=1915, price=1000,
                            book_type='second')
-        for n in range(14):
+        for n in range(16):
             make_book(title=f'Автор {n}', author='Иван Бунин', genre='classic',
                       publisher=f'П{n + 2}', publication_year=1950 + n,
                       price=2000 + n, book_type='second')
 
         self.assertEqual(len(recommend_books(source.pk, limit=2)), 2)
         self.assertEqual(len(recommend_books(source.pk, limit=0)), 1, 'лимит 0 → 1')
-        self.assertEqual(len(recommend_books(source.pk, limit=999)), 12, 'потолок — 12')
-        self.assertEqual(len(recommend_books(source.pk, limit='abc')), 6, 'мусор → по умолчанию 6')
+        self.assertEqual(len(recommend_books(source.pk, limit=999)), 15, 'потолок — 15')
+        self.assertEqual(len(recommend_books(source.pk, limit='abc')), 15,
+                         'мусор → по умолчанию 15')
 
     def test_clean_ids_strict_and_sorted_before_truncate(self):
         # Строго цифры ASCII: «+5», «1_2», арабские цифры и «²» — мусор
@@ -249,6 +375,9 @@ class RecommendationsApiTests(TestCase):
 
     def setUp(self):
         cache.clear()
+        # Правило рекомендаций создаём и греем в кэше заранее: иначе первый
+        # же запрос теста добавляет к числу SQL-запросов создание правила
+        active_rule()
         self.source = make_book(
             title='Источник', author='Иван Бунин', genre='classic',
             publisher='П1', publication_year=1915, price=42000, book_type='second',

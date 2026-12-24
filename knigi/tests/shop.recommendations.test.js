@@ -144,7 +144,7 @@ test('карточка: рекомендации рисуются лентой �
   env.click(clickTarget('[data-open-book]', { openBook: '101' }));
   await flush();
 
-  assert.deepStrictEqual(api.calls.recommendations, [{ id: '101', limit: 6 }],
+  assert.deepStrictEqual(api.calls.recommendations, [{ id: '101', limit: 15 }],
     'запрос рекомендаций ушёл с другим id или лимитом');
   assert.strictEqual(env.slot.hidden, false, 'слот рекомендаций остался скрыт');
   const html = env.slot.innerHTML;
@@ -314,7 +314,7 @@ test('корзина: внизу лента «Смотрите также» по
   assert.strictEqual(api.calls.cart.length, 1, 'рекомендации корзины не запрошены');
   assert.strictEqual(api.calls.cart[0].ids.join(','), '101,102',
     'id корзины должны идти по возрастанию — один ключ кэша на набор');
-  assert.strictEqual(api.calls.cart[0].limit, 6);
+  assert.strictEqual(api.calls.cart[0].limit, 15);
   assert.strictEqual(env.cartSlot.hidden, false, 'слот рекомендаций корзины скрыт');
   const html = env.cartSlot.innerHTML;
   assert.ok(html.includes('<h3 class="recs__title">Смотрите также</h3>'),

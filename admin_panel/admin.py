@@ -19,7 +19,8 @@ from django.urls import path, reverse
 from django.utils.html import format_html
 
 from .models import (
-    Book, Category, EksmoBook, ManualBook, Order, OrderItem, OzonBook, OzonTemplate, Subscription,
+    Book, Category, EksmoBook, ManualBook, Order, OrderItem, OzonBook, OzonTemplate,
+    RecommendationRule, Subscription,
 )
 from . import photo_zip, storage_s3  # фото: облако (S3) и распаковка .zip
 from .constants import MAX_BOOK_PHOTOS, MAX_CLOUD_PHOTO_DELETES  # лимиты фото
@@ -1520,6 +1521,71 @@ class SubscriptionAdmin(admin.ModelAdmin):
     list_filter = ('is_active', ('created_at', admin.DateFieldListFilter))
     search_fields = ('email',)
     ordering = ('-created_at',)
+
+
+# ──────────────────────────────────────────────
+# «Рекомендации» в группе «Магазин»: правило подбора «Похожих книг»
+# ──────────────────────────────────────────────
+
+@admin.register(RecommendationRule)
+class RecommendationRuleAdmin(admin.ModelAdmin):
+    """Единственная запись-правило: чекбоксы признаков + «Сохранить».
+
+    Списка записей нет: changelist сразу ведёт на форму правила (запись
+    создаётся с дефолтами при первом открытии). Добавлять и удалять правило
+    нельзя — оно одно на сайт (singleton, pk=1).
+    """
+
+    # Порядок полей формы: все признаки-галочки из модели + допуск цены.
+    # Один список FEATURE_FIELDS — и для модели, и для алгоритма, и для формы.
+    fieldsets = (
+        ('Признаки похожести книг', {
+            'fields': RecommendationRule.FEATURE_FIELDS,
+            'description': 'Отметьте один, несколько или все признаки — '
+                           'по ним витрина подбирает «Похожие книги». '
+                           'После выбора нажмите «Сохранить».',
+        }),
+        ('Цена', {
+            'fields': ('price_percent',),
+            'description': 'Допуск цены с шагом 10%: похожими считаются книги '
+                           'в пределах ±N%. «Не учитывать» — цена не важна.',
+        }),
+    )
+
+    def has_add_permission(self, request):
+        # Правило одно: кнопки «Добавить» нет
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        # Удалить правило нельзя — его можно только менять
+        return False
+
+    def changelist_view(self, request, extra_context=None):
+        """Список записей не нужен: сразу открываем форму единственного правила.
+
+        Права проверяем до всего: без прав на модель — 403, как в обычной
+        админке. Запись pk=1 создаётся миграцией 0105, поэтому GET ничего
+        не пишет в БД (get_active — только страховка, если запись удалили).
+        """
+        if not self.has_view_or_change_permission(request):
+            raise PermissionDenied
+        rule = RecommendationRule.get_active()
+        return redirect(reverse('admin:admin_panel_recommendationrule_change', args=[rule.pk]))
+
+    def change_view(self, request, object_id, form_url='', extra_context=None):
+        """Форма правила; если запись удалили руками — восстанавливаем при открытии.
+
+        Создание только для тех, у кого есть права на просмотр/правку: иначе
+        чужой staff-пользователь мог бы писать в БД одним GET-запросом.
+        """
+        if str(object_id) == '1' and self.has_view_or_change_permission(request):
+            if not RecommendationRule.objects.filter(pk=1).exists():
+                RecommendationRule.get_active()
+        return super().change_view(request, object_id, form_url, extra_context)
+
+    class Media:
+        # Крупные галочки, подписи и список цены — только для этой страницы
+        css = {'all': ('admin_panel/css/recommendation_rule.css',)}
 
 
 # =============================================================================
