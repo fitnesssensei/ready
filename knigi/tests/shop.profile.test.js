@@ -11,7 +11,8 @@ const { createSandbox, makeElement } = require('./helpers/dom');
 
 const USER_KEY = 'gory-knig:user:v1';
 
-// Окружение: шторка профиля, её тело, подпись кнопки бара и стек уведомлений.
+// Окружение: шторка профиля, её тело, подпись кнопки бара, пункт «Вход»
+// в бургер-меню и стек уведомлений.
 // api — подставной слой витрины (window.GORY_KNIG_API): с ним после каждого
 // ответа каталога вызывается renderAll(), как на боевой странице.
 function createProfileEnv(storage = {}, api = null) {
@@ -19,6 +20,7 @@ function createProfileEnv(storage = {}, api = null) {
     '[data-panel="profile"]': [makeElement()],
     '[data-profile-body]': [makeElement()],
     '[data-profile-label]': [makeElement({ attrs: { 'aria-label': 'Профиль' } })],
+    '[data-menu-profile-label]': [makeElement({ textContent: 'Вход' })],
     '[data-overlay]': [makeElement()],
     '[data-cart-count]': [makeElement()],
     '[data-fav-count]': [makeElement()],
@@ -29,6 +31,7 @@ function createProfileEnv(storage = {}, api = null) {
     env,
     body: nodes['[data-profile-body]'][0],
     label: nodes['[data-profile-label]'][0],
+    menuLabel: nodes['[data-menu-profile-label]'][0],
   };
 }
 
@@ -90,6 +93,98 @@ test('профиль: по умолчанию открыта форма вход
   assert.ok(body.innerHTML.includes('data-profile-tab="register"'), 'нет вкладки регистрации');
   assert.match(body.innerHTML, /is-active"[^>]*data-profile-tab="login"/, 'вкладка «Вход» не активна');
   assert.strictEqual(label.attrs['aria-label'], 'Профиль', 'подпись кнопки бара испорчена');
+});
+
+test('бургер-меню: «Вход» становится «Профилем» после входа и возвращается после выхода', () => {
+  const { env, menuLabel } = createProfileEnv();
+
+  // Гость видит «Вход»
+  assert.strictEqual(menuLabel.textContent, 'Вход', 'гостю в меню показан не «Вход»');
+  assert.strictEqual(menuLabel.attrs['aria-label'], 'Вход', 'у «Входа» в меню неверная подпись для скринридера');
+
+  // Вошли — пункт меню стал «Профиль», скринридеру сообщаем почту
+  const email = fieldInput('anna@mail.ru');
+  const password = fieldInput('secret1');
+  env.submit(profileForm('login', { email, password }));
+  assert.strictEqual(menuLabel.textContent, 'Профиль', 'после входа пункт меню не стал «Профилем»');
+  assert.strictEqual(menuLabel.attrs['aria-label'], 'Профиль: anna@mail.ru',
+    'после входа у пункта меню неверная подпись для скринридера');
+
+  // Вышли — снова «Вход»
+  env.click(clickTarget('[data-profile-logout]'));
+  assert.strictEqual(menuLabel.textContent, 'Вход', 'после выхода пункт меню не вернулся к «Входу»');
+  assert.strictEqual(menuLabel.attrs['aria-label'], 'Вход',
+    'после выхода подпись для скринридера не вернулась');
+});
+
+test('бургер-меню: регистрация тоже меняет «Вход» на «Профиль»', () => {
+  const { env, menuLabel } = createProfileEnv();
+  const name = fieldInput('Анна');
+  const email = fieldInput('anna@mail.ru');
+  const password = fieldInput('secret1');
+  const agree = fieldInput('', '.check', true);
+
+  env.submit(profileForm('register', { name, email, password, agree }));
+
+  assert.strictEqual(menuLabel.textContent, 'Профиль',
+    'после регистрации пункт меню не стал «Профилем»');
+  assert.strictEqual(menuLabel.attrs['aria-label'], 'Профиль: Анна',
+    'после регистрации скринридер не видит имя');
+});
+
+test('бургер-меню: вошедший при загрузке страницы сразу видит «Профиль»', () => {
+  const { menuLabel } = createProfileEnv({
+    [USER_KEY]: JSON.stringify({ name: 'Анна', email: 'anna@mail.ru', phone: '' }),
+  });
+
+  assert.strictEqual(menuLabel.textContent, 'Профиль',
+    'для сохранённого входа в бургер-меню остался «Вход»');
+  assert.strictEqual(menuLabel.attrs['aria-label'], 'Профиль: Анна',
+    'для сохранённого входа неверная подпись для скринридера');
+});
+
+test('бургер-меню: подпись обновляется даже без шторки профиля', () => {
+  // На странице может не быть шторки, но пункт меню всё равно должен
+  // показывать «Профиль» для вошедшего.
+  const menuLabel = makeElement({ textContent: 'Вход' });
+  createSandbox({
+    nodes: {
+      '[data-menu-profile-label]': [menuLabel],
+      '[data-cart-count]': [makeElement()],
+      '[data-fav-count]': [makeElement()],
+      '[data-toasts]': [makeElement()],
+    },
+    storage: {
+      [USER_KEY]: JSON.stringify({ name: 'Анна', email: 'anna@mail.ru', phone: '' }),
+    },
+  });
+
+  assert.strictEqual(menuLabel.textContent, 'Профиль',
+    'без шторки профиля пункт меню не обновился');
+});
+
+test('бургер-меню: повторная перерисовка не перезаписывает верную подпись', async () => {
+  // renderAll() зовётся на каждый ответ каталога и фильтров: уже верная
+  // подпись не должна лишний раз трогать DOM.
+  const { env, menuLabel } = createProfileEnv({}, apiStub());
+  await tick();
+
+  let writes = 0;
+  let text = menuLabel.textContent;
+  Object.defineProperty(menuLabel, 'textContent', {
+    get() { return text; },
+    set(value) { writes += 1; text = value; },
+  });
+
+  const email = fieldInput('anna@mail.ru');
+  const password = fieldInput('secret1');
+  env.submit(profileForm('login', { email, password }));
+  assert.strictEqual(writes, 1, 'вход должен один раз сменить подпись');
+
+  env.change(makeElement({ matches: ['[data-sort]'], value: 'price-asc' }));
+  await tick();
+
+  assert.strictEqual(writes, 1, 'renderAll() перезаписал уже верную подпись');
 });
 
 test('профиль: вкладка «Регистрация» показывает поля аккаунта', () => {
@@ -318,7 +413,7 @@ test('профиль: вход с прежней почтой сохраняет
 });
 
 test('профиль: выход стирает запись и возвращает форму входа', () => {
-  const { env, body, label } = createProfileEnv({
+  const { env, body, label, menuLabel } = createProfileEnv({
     [USER_KEY]: JSON.stringify({ name: 'Анна', email: 'anna@mail.ru', phone: '' }),
   });
 
@@ -330,6 +425,7 @@ test('профиль: выход стирает запись и возвраща
   assert.strictEqual(env.storage.get(USER_KEY), undefined, 'запись не стёрта');
   assert.ok(body.innerHTML.includes('data-profile-form="login"'), 'форма входа не вернулась');
   assert.strictEqual(label.attrs['aria-label'], 'Профиль', 'подпись кнопки бара не сброшена');
+  assert.strictEqual(menuLabel.textContent, 'Вход', 'пункт меню не вернулся к «Входу»');
   assert.ok(lastToast(env).includes('Вы вышли из профиля'), 'нет уведомления о выходе');
 });
 

@@ -1701,9 +1701,11 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
       <button type="button">Уценённые книги</button>
       <button type="button">Скупка</button>
       <!-- «Вход» открывает ту же шторку, что и «Профиль» в нижнем меню.
-           Значение атрибута в комментарии не повторяем: pages.test.js считает
-           вхождения этого атрибута в разметке страницы. -->
-      <button type="button" data-open-panel="profile">Вход</button>
+           Для вошедшего shop.js меняет подпись на «Профиль» по атрибуту
+           data-menu-profile-label, а после выхода возвращает «Вход».
+           Значение атрибута data-open-panel в комментарии не повторяем:
+           pages.test.js считает его вхождения в разметке страницы. -->
+      <button type="button" data-open-panel="profile" data-menu-profile-label>Вход</button>
     </nav>
   </div>
 </aside>
@@ -3435,6 +3437,23 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
   var profileRendered = null;
 
   function renderProfile() {
+    // Пункт «Вход» в бургер-меню: для вошедшего это уже «Профиль».
+    // Меняем подпись до проверки шторки — кнопка должна обновиться, даже
+    // если на странице нет самой шторки профиля.
+    var menuText = state.user ? 'Профиль' : 'Вход';
+    // Скринридеру для вошедшего сообщаем имя/почту, как у кнопки нижнего меню
+    var menuLabel = state.user
+      ? 'Профиль: ' + (state.user.name || state.user.email)
+      : 'Вход';
+    document.querySelectorAll('[data-menu-profile-label]').forEach(function (node) {
+      // Не трогаем DOM, если подпись уже правильная: renderAll() зовётся
+      // на каждый ответ каталога и фильтров.
+      if (node.textContent !== menuText) node.textContent = menuText;
+      if (node.getAttribute('aria-label') !== menuLabel) {
+        node.setAttribute('aria-label', menuLabel);
+      }
+    });
+
     var body = document.querySelector('[data-profile-body]');
     if (!body) return;
 
@@ -3449,7 +3468,6 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
     }
 
     // Подпись кнопки нижнего меню: скринридер скажет, кто вошёл.
-    // Остальные входы («Вход» в меню разделов) сохраняют своё имя.
     var label = state.user
       ? 'Профиль: ' + (state.user.name || state.user.email)
       : 'Профиль';

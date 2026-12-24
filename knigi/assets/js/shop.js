@@ -1218,6 +1218,23 @@
   var profileRendered = null;
 
   function renderProfile() {
+    // Пункт «Вход» в бургер-меню: для вошедшего это уже «Профиль».
+    // Меняем подпись до проверки шторки — кнопка должна обновиться, даже
+    // если на странице нет самой шторки профиля.
+    var menuText = state.user ? 'Профиль' : 'Вход';
+    // Скринридеру для вошедшего сообщаем имя/почту, как у кнопки нижнего меню
+    var menuLabel = state.user
+      ? 'Профиль: ' + (state.user.name || state.user.email)
+      : 'Вход';
+    document.querySelectorAll('[data-menu-profile-label]').forEach(function (node) {
+      // Не трогаем DOM, если подпись уже правильная: renderAll() зовётся
+      // на каждый ответ каталога и фильтров.
+      if (node.textContent !== menuText) node.textContent = menuText;
+      if (node.getAttribute('aria-label') !== menuLabel) {
+        node.setAttribute('aria-label', menuLabel);
+      }
+    });
+
     var body = document.querySelector('[data-profile-body]');
     if (!body) return;
 
@@ -1232,7 +1249,6 @@
     }
 
     // Подпись кнопки нижнего меню: скринридер скажет, кто вошёл.
-    // Остальные входы («Вход» в меню разделов) сохраняют своё имя.
     var label = state.user
       ? 'Профиль: ' + (state.user.name || state.user.email)
       : 'Профиль';
