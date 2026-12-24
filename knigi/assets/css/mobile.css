@@ -569,3 +569,71 @@ body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
   .footer__requisites { grid-column: 1 / -1; }
 }
 
+/* ---------- 5Post: выбор постамата или ПВЗ в форме заказа ---------- */
+
+.fivepost {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper-2);
+}
+
+/* Блок скрыт для курьера/почты/самовывоза; hidden не должен перебиваться display */
+.fivepost[hidden] { display: none; }
+.fivepost.is-invalid { border-color: var(--danger); }
+.fivepost__legend { padding: 0 4px; font-size: 12px; color: var(--muted); }
+.fivepost__filters { display: grid; gap: 10px; }
+.fivepost__points {
+  display: grid;
+  gap: 8px;
+  max-height: 300px;
+  overflow-y: auto;
+  padding: 2px;
+  overscroll-behavior: contain;
+}
+.fivepost__status { margin: 2px 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
+.fivepost__status--error { color: var(--danger); }
+.fivepost__map {
+  width: 100%;
+  min-height: 280px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper);
+  overflow: hidden;
+}
+.fivepost__point-info { font-size: 12px; line-height: 1.5; color: var(--ink-soft); }
+.fivepost__error { margin: 0; font-size: 11.5px; line-height: 1.5; color: var(--danger); }
+.fivepost__error:empty { display: none; }
+
+.fivepost-point {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper);
+  cursor: pointer;
+  transition: border-color 0.2s var(--ease), background 0.2s var(--ease);
+}
+.fivepost-point:hover { border-color: var(--ink-soft); }
+.fivepost-point:focus-within { outline: 2px solid var(--violet); outline-offset: 2px; }
+.fivepost-point input { flex: none; margin: 2px 0 0; accent-color: var(--violet); }
+.fivepost-point__body { display: grid; gap: 2px; min-width: 0; }
+.fivepost-point__name { font-size: 12.5px; color: var(--ink); }
+.fivepost-point__address { font-size: 11.5px; line-height: 1.45; color: var(--ink-soft); }
+.fivepost-point__meta { font-size: 11px; line-height: 1.4; color: var(--muted); }
+
+.order-done__delivery { font-size: 12.5px; line-height: 1.5; color: var(--ink-soft); }
+.order-done__track { color: var(--violet); text-decoration: underline; text-underline-offset: 3px; }
+.order-done__track:hover { color: var(--violet-dark); }
+
+@media (min-width: 640px) {
+  .fivepost__filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fivepost__map { min-height: 340px; }
+}
+

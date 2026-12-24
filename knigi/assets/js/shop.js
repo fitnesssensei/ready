@@ -81,7 +81,31 @@
     lockScrollY: 0,
     // ОТКЛЮЧЕНО 2026-12-22: тур по меню (подсказки) убран
     // hints: { index: 0, steps: [], lastFocus: null },
-    order: null
+    order: null,
+    // 5Post: настройки виджета/запасного списка, выбранная точка и состояние
+    // загрузки. Живёт в state, чтобы переживать перерисовку корзины.
+    fivepost: {
+      enabled: false,
+      configLoaded: false,
+      configLoading: false,
+      widgetUrl: '',
+      widgetKey: '',
+      widget: null,
+      mapNode: null,
+      widgetLoading: false,
+      widgetTimer: null,
+      view: 'list',          // 'widget' — карта 5Post, 'list' — запасной список
+      city: 'Сочи',
+      query: '',
+      points: [],
+      loaded: false,
+      loading: false,
+      error: '',
+      requestId: 0,
+      timer: null,
+      selectedId: '',
+      selectedPoint: null
+    }
   };
 
   /* ---------- Утилиты ---------- */
@@ -1024,6 +1048,447 @@
 
 
 
+  // Часы работы точки 5Post: краткая строка для карточки в запасном списке
+  function fivepostHoursText(point) {
+    var hours = point && point.work_hours;
+    if (!hours) return '';
+    if (typeof hours === 'string') return hours;
+    if (!Array.isArray(hours)) return '';
+    var parts = [];
+    hours.forEach(function (item) {
+      if (!item) return;
+      if (typeof item === 'string') { parts.push(item); return; }
+      var day = item.day || '';
+      var open = String(item.opensAt || item.open || '');
+      var close = String(item.closesAt || item.close || '');
+      var time = open && close
+        ? open.slice(0, 5) + '–' + close.slice(0, 5)
+        : (open || close);
+      parts.push([day, time].filter(Boolean).join(' '));
+    });
+    parts = parts.filter(Boolean);
+    if (!parts.length) return '';
+    return parts.length > 2 ? parts.slice(0, 2).join(', ') + '…' : parts.join(', ');
+  }
+
+  // HTML списка точек 5Post: загрузка / ошибка / пусто / радио-карточки
+  function fivepostPointsMarkup() {
+    var fp = state.fivepost;
+    if (fp.loading) {
+      return '<p class="fivepost__status" role="status">Загружаем пункты 5Post…</p>';
+    }
+    if (fp.error) {
+      return '<p class="fivepost__status fivepost__status--error" role="alert">' +
+        esc(fp.error) +
+        ' <button class="link-btn" type="button" data-fivepost-retry>Повторить</button></p>';
+    }
+    if (!fp.points.length) {
+      return '<p class="fivepost__status">' + (fp.loaded
+        ? 'В этом городе пунктов 5Post не найдено. Измените город или запрос.'
+        : 'Укажите город и найдите удобный пункт выдачи 5Post.') + '</p>';
+    }
+    return fp.points.map(function (point) {
+      var id = String(point.id || '');
+      var checked = fp.selectedId && String(fp.selectedId) === id ? ' checked' : '';
+      var meta = [
+        point.type_label || point.type || point.point_type || '',
+        fivepostHoursText(point)
+      ].filter(Boolean).join(' · ');
+      return '<label class="fivepost-point">' +
+        '<input type="radio" name="fivepost_point" value="' + esc(id) +
+          '" data-fivepost-point' + checked + '>' +
+        '<span class="fivepost-point__body">' +
+          '<span class="fivepost-point__name">' +
+            esc(point.name || 'Пункт выдачи 5Post') + '</span>' +
+          '<span class="fivepost-point__address">' +
+            esc(point.full_address || point.address || '') + '</span>' +
+          (meta ? '<span class="fivepost-point__meta">' + esc(meta) + '</span>' : '') +
+        '</span></label>';
+    }).join('');
+  }
+
+  // Точка из callback виджета 5Post → единый формат витрины
+  function fivepostPointFromWidget(point) {
+    if (!point) return null;
+    var rawAddress = point.address;
+    var addressText = point.fullAddress || point.resultAddress ||
+      (typeof rawAddress === 'string' ? rawAddress : '');
+    var city = rawAddress && typeof rawAddress === 'object'
+      ? (rawAddress.city || '')
+      : (point.city || '');
+    return {
+      id: String(point.id || ''),
+      name: point.name || point.label || '',
+      address: addressText || '',
+      city: city,
+      type: point.type || ''
+    };
+  }
+
+  // Показать выбранную в виджете точку в панели под картой
+  function renderFivePostWidgetInfo(point) {
+    var info = document.getElementById('fivepost-point-info') ||
+      document.querySelector('[data-fivepost-point-info]');
+    if (!info) return;
+    var mapped = fivepostPointFromWidget(point);
+    if (!mapped || !mapped.id) {
+      info.textContent = 'Точка не выбрана';
+      return;
+    }
+    info.innerHTML = '<strong>' + esc(mapped.name) + '</strong><br>' +
+      esc(mapped.address) + (mapped.city ? ' · ' + esc(mapped.city) : '');
+  }
+
+  // Записать id точки в скрытое поле формы (и в state выбранную точку)
+  function setFivePostPointValue(value) {
+    var text = String(value || '');
+    state.fivepost.selectedId = text;
+    document.querySelectorAll('input[name="fivepost_point_id"]').forEach(function (input) {
+      input.value = text;
+    });
+    var form = document.querySelector('[data-checkout-form]');
+    if (form && form.elements && form.elements.fivepost_point_id) {
+      form.elements.fivepost_point_id.value = text;
+    }
+  }
+
+  // Сбросить выбранную точку 5Post (сменить город/поиск или вернуться к списку)
+  function clearFivePostSelection() {
+    state.fivepost.selectedPoint = null;
+    setFivePostPointValue('');
+    renderFivePostWidgetInfo(null);
+  }
+
+  // Блок выбора точки 5Post: карта виджета + запасной список из справочника.
+  // Блок скрыт, пока способ доставки не «5Post»; при выключенном флаге сервера
+  // не рисуется вовсе. Поля города/поиска и radio доступны с клавиатуры.
+  function fivepostMarkup() {
+    var fp = state.fivepost;
+    if (!fp.enabled) return '';
+    var isWidget = fp.view === 'widget';
+    return '<fieldset class="fivepost" data-fivepost hidden tabindex="-1" ' +
+        'aria-describedby="fivepost-hint fivepost-error">' +
+      '<legend class="fivepost__legend">Пункт выдачи 5Post</legend>' +
+      '<p class="checkout__note" id="fivepost-hint">Выберите постамат или ' +
+        'пункт выдачи 5Post. Сроки и стоимость доставки подтвердит менеджер.</p>' +
+      '<div class="fivepost__widget" data-fivepost-widget' +
+        (isWidget ? '' : ' hidden') + '>' +
+        '<div id="fivepost-map" class="fivepost__map" data-fivepost-map ' +
+          'role="region" aria-label="Карта пунктов выдачи 5Post"></div>' +
+        '<div id="fivepost-point-info" class="fivepost__point-info" ' +
+          'data-fivepost-point-info>Точка не выбрана</div>' +
+        '<button class="link-btn" type="button" data-fivepost-fallback>' +
+          'Выбрать из списка</button>' +
+      '</div>' +
+      '<div class="fivepost__list" data-fivepost-list' +
+        (isWidget ? ' hidden' : '') + '>' +
+        '<div class="fivepost__filters">' +
+          '<label class="field"><span>Город</span>' +
+            '<input type="text" name="fivepost_city" data-fivepost-city value="' +
+              esc(fp.city) + '" autocomplete="address-level2" ' +
+              'placeholder="Сочи"></label>' +
+          '<label class="field"><span>Поиск пункта</span>' +
+            '<input type="search" name="fivepost_query" data-fivepost-query value="' +
+              esc(fp.query) + '" placeholder="Улица, название или район"></label>' +
+        '</div>' +
+        '<div class="fivepost__points" data-fivepost-points role="radiogroup" ' +
+          'aria-label="Пункты выдачи 5Post">' + fivepostPointsMarkup() + '</div>' +
+      '</div>' +
+      '<p class="fivepost__error" id="fivepost-error" data-fivepost-error ' +
+        'role="alert"></p>' +
+      '<input type="hidden" name="fivepost_point_id" value="' +
+        esc(fp.selectedId) + '">' +
+    '</fieldset>';
+  }
+
+  // Перерисовать список точек и текст ошибки в уже открытой форме заказа
+  function renderFivePostPoints() {
+    document.querySelectorAll('[data-fivepost-points]').forEach(function (node) {
+      node.innerHTML = fivepostPointsMarkup();
+    });
+  }
+
+  // Подключить скрипт виджета 5Post (URL и ключ приходят из /config/)
+  function loadFivePostScript(url, onload, onerror) {
+    var script = document.createElement('script');
+    script.src = url;
+    script.async = true;
+    script.setAttribute('data-fivepost-widget', '1');
+    script.onload = onload;
+    script.onerror = onerror;
+    var holder = document.head || document.body;
+    if (!holder || typeof holder.appendChild !== 'function') {
+      onerror();
+      return null;
+    }
+    holder.appendChild(script);
+    return script;
+  }
+
+  // Создать карту виджета 5Post; при ошибке — запасной список точек
+  function createFivePostMap() {
+    var fp = state.fivepost;
+    var mapNode = document.querySelector('#fivepost-map');
+    // Форма могла перерисоваться: старый виджет держит отсоединённый узел —
+    // уничтожаем его и создаём карту заново в актуальном DOM
+    if (fp.widget && fp.mapNode !== mapNode) {
+      if (typeof fp.widget.destroy === 'function') {
+        try { fp.widget.destroy(); } catch (error) { /* уже не нужен */ }
+      }
+      fp.widget = null;
+      fp.mapNode = null;
+    }
+    if (fp.widget) return;
+    if (!mapNode || !window.fivepost ||
+        typeof window.fivepost.PickupPointsMap !== 'function') {
+      switchFivePostToList();
+      return;
+    }
+    try {
+      fp.mapNode = mapNode;
+      fp.widget = new window.fivepost.PickupPointsMap({
+        apikey: fp.widgetKey,
+        target: '#fivepost-map',
+        onSelectPoint: function (point) {
+          var mapped = fivepostPointFromWidget(point);
+          fp.selectedPoint = mapped;
+          setFivePostPointValue(mapped ? mapped.id : '');
+          renderFivePostWidgetInfo(point);
+          clearFivePostFormError();
+        },
+        onCancel: function () { clearFivePostSelection(); },
+        onInit: function () { /* карта готова */ }
+      });
+    } catch (error) {
+      fp.widget = null;
+      fp.mapNode = null;
+      switchFivePostToList();
+    }
+  }
+
+  // Виджет не загрузился/не настроен — показываем список точек без
+  // перерисовки формы, чтобы не потерять уже введённые контакты
+  function switchFivePostToList() {
+    var fp = state.fivepost;
+    if (fp.widget && typeof fp.widget.destroy === 'function') {
+      try { fp.widget.destroy(); } catch (error) { /* карта уже мертва */ }
+    }
+    if (fp.widgetTimer) {
+      window.clearTimeout(fp.widgetTimer);
+      fp.widgetTimer = null;
+    }
+    fp.widget = null;
+    fp.mapNode = null;
+    fp.widgetLoading = false;
+    fp.view = 'list';
+    document.querySelectorAll('[data-fivepost-widget]').forEach(function (node) {
+      node.hidden = true;
+    });
+    document.querySelectorAll('[data-fivepost-list]').forEach(function (node) {
+      node.hidden = false;
+    });
+    renderFivePostPoints();
+    ensureFivePostPoints();
+  }
+
+  // Инициализация выбранного режима: виджет 5Post или запасной список
+  function initFivePostWidget() {
+    var fp = state.fivepost;
+    if (fp.view !== 'widget') { ensureFivePostPoints(); return; }
+    if (!fp.widgetUrl || !fp.widgetKey) { switchFivePostToList(); return; }
+    var mapNode = document.querySelector('#fivepost-map');
+    if (fp.widget && fp.mapNode === mapNode && mapNode) return;
+    if (window.fivepost && typeof window.fivepost.PickupPointsMap === 'function') {
+      createFivePostMap();
+      return;
+    }
+    if (fp.widgetLoading) return;
+    fp.widgetLoading = true;
+    fp.widgetTimer = window.setTimeout(function () {
+      fp.widgetTimer = null;
+      if (!fp.widget) switchFivePostToList();
+    }, 8000);
+    var done = function () {
+      if (fp.widgetTimer) window.clearTimeout(fp.widgetTimer);
+      fp.widgetTimer = null;
+      fp.widgetLoading = false;
+      if (window.fivepost && typeof window.fivepost.PickupPointsMap === 'function') {
+        createFivePostMap();
+      } else {
+        switchFivePostToList();
+      }
+    };
+    var fail = function () {
+      if (fp.widgetTimer) window.clearTimeout(fp.widgetTimer);
+      fp.widgetTimer = null;
+      fp.widgetLoading = false;
+      switchFivePostToList();
+    };
+    loadFivePostScript(fp.widgetUrl, done, fail);
+  }
+
+  // Загрузить точки 5Post с сервера; устаревшие ответы отбрасываются
+  function loadFivePostPoints() {
+    var fp = state.fivepost;
+    if (!fp.enabled) return;
+    if (!api || typeof api.loadFivePostPoints !== 'function') {
+      fp.loading = false;
+      fp.loaded = true;
+      fp.error = 'Не удалось загрузить пункты 5Post.';
+      renderFivePostPoints();
+      return;
+    }
+    fp.requestId += 1;
+    var requestId = fp.requestId;
+    fp.loading = true;
+    fp.error = '';
+    renderFivePostPoints();
+    api.loadFivePostPoints({ city: fp.city, q: fp.query, limit: 50 })
+      .then(function (result) {
+        if (requestId !== fp.requestId) return;  // ответ на старый фильтр
+        fp.loading = false;
+        fp.loaded = true;
+        fp.points = (result && result.results) || [];
+        // Выбранная точка исчезла из новой выдачи — сбрасываем выбор
+        if (fp.selectedId && !fp.points.some(function (point) {
+          return String(point.id) === String(fp.selectedId);
+        })) {
+          clearFivePostSelection();
+        }
+        renderFivePostPoints();
+      })
+      .catch(function (error) {
+        if (requestId !== fp.requestId) return;
+        fp.loading = false;
+        fp.loaded = true;
+        fp.points = [];
+        fp.error = 'Не удалось загрузить пункты 5Post' +
+          (error && error.message ? ': ' + error.message : '.');
+        renderFivePostPoints();
+      });
+  }
+
+  // Debounce для полей города/поиска: не дёргаем API на каждый символ.
+  // requestId растёт сразу — ответ на старый запрос не примется даже в окне
+  // ожидания нового запроса.
+  function scheduleFivePostPointsLoad() {
+    var fp = state.fivepost;
+    fp.requestId += 1;
+    window.clearTimeout(fp.timer);
+    fp.timer = window.setTimeout(loadFivePostPoints, 300);
+  }
+
+  function ensureFivePostPoints() {
+    var fp = state.fivepost;
+    if (!fp.enabled || fp.loading) return;
+    if (!fp.loaded) loadFivePostPoints();
+  }
+
+  function initFivePostForCheckout() {
+    if (!state.fivepost.enabled) return;
+    if (state.fivepost.view === 'widget') {
+      initFivePostWidget();
+    } else {
+      renderFivePostPoints();
+      ensureFivePostPoints();
+    }
+  }
+
+  // Однократная загрузка публичного конфига 5Post при старте в API-режиме.
+  // Если сервер недоступен/эндпоинта нет — пункт 5Post просто не показываем.
+  function loadFivePostConfig() {
+    var fp = state.fivepost;
+    if (!api || dataSource !== 'api' ||
+        typeof api.loadFivePostConfig !== 'function') {
+      fp.configLoaded = true;
+      fp.enabled = false;
+      return;
+    }
+    if (fp.configLoading || fp.configLoaded) return;
+    fp.configLoading = true;
+    api.loadFivePostConfig().then(function (config) {
+      fp.configLoading = false;
+      fp.configLoaded = true;
+      fp.enabled = Boolean(config && config.enabled);
+      fp.widgetUrl = (config && config.widget_script_url) || '';
+      fp.widgetKey = (config && config.widget_api_key) || '';
+      fp.view = (fp.widgetUrl && fp.widgetKey) ? 'widget' : 'list';
+      // Форма уже могла быть открыта до ответа конфига — перерисовываем,
+      // чтобы добавить пункт «5Post» в список доставки. Введённые контакты
+      // сохраняем: пользователь мог успеть начать заполнять форму.
+      if (state.checkout && !state.order) {
+        var oldForm = document.querySelector('[data-checkout-form]');
+        var saved = null;
+        if (oldForm && oldForm.elements) {
+          saved = {
+            name: oldForm.elements.name ? oldForm.elements.name.value : '',
+            phone: oldForm.elements.phone ? oldForm.elements.phone.value : '',
+            email: oldForm.elements.email ? oldForm.elements.email.value : '',
+            agree: oldForm.elements.agree ? oldForm.elements.agree.checked : false,
+            delivery: oldForm.elements.delivery ? oldForm.elements.delivery.value : 'courier'
+          };
+        }
+        // Форма перерисуется — старый виджет держал бы отсоединённый узел
+        if (state.fivepost.widget) {
+          if (typeof state.fivepost.widget.destroy === 'function') {
+            try { state.fivepost.widget.destroy(); } catch (error) { /* уже не нужен */ }
+          }
+          state.fivepost.widget = null;
+          state.fivepost.mapNode = null;
+        }
+        renderCart();
+        if (saved) {
+          var newForm = document.querySelector('[data-checkout-form]');
+          if (newForm && newForm.elements) {
+            if (newForm.elements.name) newForm.elements.name.value = saved.name;
+            if (newForm.elements.phone) newForm.elements.phone.value = saved.phone;
+            if (newForm.elements.email) newForm.elements.email.value = saved.email;
+            if (newForm.elements.agree) newForm.elements.agree.checked = saved.agree;
+            if (newForm.elements.delivery) {
+              newForm.elements.delivery.value = saved.delivery;
+              if (saved.delivery === 'fivepost') {
+                onDeliveryChange(newForm.elements.delivery);
+              }
+            }
+          }
+        }
+        var select = document.querySelector('[data-delivery]');
+        if (!saved && select && select.value === 'fivepost') initFivePostForCheckout();
+      }
+    }).catch(function () {
+      fp.configLoading = false;
+      fp.configLoaded = true;
+      fp.enabled = false;
+    });
+  }
+
+  // Очистить текст ошибки валидации блока 5Post (при выборе точки/способа)
+  function clearFivePostFormError() {
+    document.querySelectorAll('[data-fivepost-error]').forEach(function (node) {
+      node.textContent = '';
+    });
+    var block = document.querySelector('[data-fivepost]');
+    if (block) {
+      block.classList.remove('is-invalid');
+      block.setAttribute('aria-invalid', 'false');
+    }
+  }
+
+  // Переключение способа доставки: показываем/прячем блок 5Post
+  function onDeliveryChange(select) {
+    var value = select && select.value;
+    var block = document.querySelector('[data-fivepost]');
+    if (block) block.hidden = value !== 'fivepost';
+    clearFivePostFormError();
+    if (value === 'fivepost') {
+      if (!state.fivepost.enabled) {
+        toast('Доставка 5Post пока недоступна');
+        return;
+      }
+      initFivePostForCheckout();
+    }
+  }
+
   function checkoutMarkup() {
     // Вошедшему подставляем контакты из профиля (регистрация/вход):
     // имя, телефон и email (решение человека 2026-12-23)
@@ -1041,11 +1506,15 @@
           '<input name="email" type="email" autocomplete="email" placeholder="anna@mail.ru" value="' +
             esc(user.email || '') + '"></label>' +
         '<label class="field"><span>Как получить</span>' +
-          '<select name="delivery">' +
+          '<select name="delivery" data-delivery>' +
             '<option value="courier">Курьер по Сочи</option>' +
             '<option value="post">Почта России</option>' +
             '<option value="pickup">Самовывоз: Сочи, Дагомыс</option>' +
+            (state.fivepost.enabled
+              ? '<option value="fivepost">5Post: постамат или ПВЗ</option>'
+              : '') +
           '</select></label>' +
+        fivepostMarkup() +
         '<label class="check"><input type="checkbox" name="agree" required>' +
           'Согласен с условиями обработки персональных данных</label>' +
         '<div class="sum sum--total"><span>К оплате</span><b>' + money(cartTotal()) + '</b></div>' +
@@ -1056,10 +1525,23 @@
 
   function orderDoneMarkup() {
     var order = state.order || {};
+    var fivepost = '';
+    if (order.delivery === 'fivepost') {
+      var point = order.fivepost_point || {};
+      var address = point.address || point.full_address || point.name || '';
+      fivepost = '<p class="order-done__delivery">Доставка: 5Post' +
+        (address ? ', пункт: ' + esc(address) : '') + '</p>';
+      if (order.track) {
+        fivepost += '<p class="small"><a class="order-done__track" target="_blank" ' +
+          'rel="noopener" href="https://fivepost.ru/tracking?id=' +
+          encodeURIComponent(order.track) + '">Отследить заказ 5Post</a></p>';
+      }
+    }
     return '<div class="order-done">' +
         '<div class="order-done__mark">' + icons.check + '</div>' +
         '<p class="order-done__num">Заказ ' + esc(order.number || '') + '</p>' +
         '<h3>Спасибо, заказ принят</h3>' +
+        fivepost +
         '<p>Мы проверим сохранность экземпляров, упакуем в крафт и защитный бокс и позвоним по номеру ' +
           esc(order.phone || '') + ' в течение рабочего дня.</p>' +
         (order.email ? '<p class="small">Подтверждение отправили на ' + esc(order.email) + '.</p>' : '') +
@@ -1085,7 +1567,8 @@
     if (!items.length) {
       body.innerHTML = emptyMarkup('Корзина пуста',
         'Загляните в каталог — у каждой книги есть история, а у некоторых ещё и экслибрис.');
-      foot.innerHTML = '<p class="checkout__note">Доставка курьером по Сочи и Почтой России. ' +
+      foot.innerHTML = '<p class="checkout__note">Доставка: курьер по Сочи, ' +
+        'Почта России, 5Post (постамат/ПВЗ) или самовывоз. ' +
         'Каждый экземпляр упаковываем вручную.</p>';
       return;
     }
@@ -2032,6 +2515,32 @@
       return;
     }
 
+    // 5Post: без выбранной точки заказ не отправляем (сервер тоже проверит)
+    var deliveryValue = form.elements.delivery ? form.elements.delivery.value : 'courier';
+    if (deliveryValue === 'fivepost') {
+      if (!state.fivepost.enabled) {
+        toast('Доставка 5Post пока недоступна');
+        return;
+      }
+      var pointField = form.elements.fivepost_point_id;
+      var pointValue = pointField && pointField.value
+        ? String(pointField.value).trim()
+        : '';
+      if (!pointValue) {
+        var fivepostBlock = document.querySelector('[data-fivepost]');
+        if (fivepostBlock) {
+          fivepostBlock.classList.add('is-invalid');
+          fivepostBlock.setAttribute('aria-invalid', 'true');
+          if (typeof fivepostBlock.focus === 'function') fivepostBlock.focus();
+        }
+        document.querySelectorAll('[data-fivepost-error]').forEach(function (node) {
+          node.textContent = 'Выберите пункт выдачи 5Post';
+        });
+        toast('Выберите пункт выдачи 5Post');
+        return;
+      }
+    }
+
     // Пока форма была открыта, книги могли распродать: корзина опустела —
     // честно говорим об этом, иначе заказ ушёл бы пустым и сервер ответил
     // бы непонятным empty_cart
@@ -2060,7 +2569,9 @@
       name: name.value.trim(),
       phone: phone.value.trim(),
       email: email.value.trim(),
-      delivery: form.elements.delivery.value,
+      delivery: deliveryValue,
+      fivepost_point: deliveryValue === 'fivepost' ? state.fivepost.selectedPoint : null,
+      track: '',
       total: total,
       // Считаем только доступные книги: проданные в корзине не участвуют
       count: cartList().length
@@ -2104,26 +2615,49 @@
 
   function sendOrderToServer(form) {
     var button = form.querySelector('button[type="submit"]');
+    var delivery = form.elements.delivery.value;
     var payload = {
       name: form.elements.name.value.trim(),
       phone: form.elements.phone.value.trim(),
       email: form.elements.email.value.trim(),
-      delivery: form.elements.delivery.value,
+      delivery: delivery,
       comment: '',
       // Только доступные книги: проданные (stock=0) сервер отклонит
       items: cartList().map(function (book) { return { id: Number(book.id), qty: 1 }; })
     };
+    if (delivery === 'fivepost') {
+      payload.fivepost_point_id = String(
+        form.elements.fivepost_point_id ? form.elements.fivepost_point_id.value : ''
+      ).trim();
+    }
 
     if (button) button.disabled = true;
     toast('Отправляем заказ…');
 
     api.sendOrder(payload).then(function (result) {
+      var fivepostPoint = null;
+      if (delivery === 'fivepost') {
+        fivepostPoint = state.fivepost.selectedPoint;
+        // Сервер возвращает снимок точки из БД — он главнее локального
+        if (result && result.delivery && result.delivery.point) {
+          var point = result.delivery.point;
+          fivepostPoint = {
+            id: point.id || '',
+            name: point.name || '',
+            address: point.address || point.full_address || '',
+            city: point.city || '',
+            type: point.type || ''
+          };
+        }
+      }
       state.order = {
         number: result.number,
         name: payload.name,
         phone: payload.phone,
         email: payload.email,
         delivery: payload.delivery,
+        fivepost_point: fivepostPoint,
+        track: (result && (result.track || result.fivepost_track)) || '',
         total: Number(result.total) || 0,
         count: payload.items.length
       };
@@ -2248,9 +2782,22 @@
       return;
     }
 
+    if (target.closest('[data-fivepost-retry]')) {
+      loadFivePostPoints();
+      return;
+    }
+
+    if (target.closest('[data-fivepost-fallback]')) {
+      clearFivePostSelection();
+      switchFivePostToList();
+      return;
+    }
+
     if (target.closest('[data-checkout]')) {
       state.checkout = true;
       state.order = null;
+      clearFivePostSelection();
+      if (!state.fivepost.configLoaded) loadFivePostConfig();
       renderCart();
       // Цены и остатки могли устареть в кэше: перед вводом данных тянем свежий
       // каталог. Ответ обычно 304, так что это дешёво.
@@ -2259,6 +2806,13 @@
     }
 
     if (target.closest('[data-checkout-back]')) {
+      if (state.fivepost.widgetTimer) {
+        window.clearTimeout(state.fivepost.widgetTimer);
+        state.fivepost.widgetTimer = null;
+      }
+      window.clearTimeout(state.fivepost.timer);
+      state.fivepost.timer = null;
+      state.fivepost.widgetLoading = false;
       state.checkout = false;
       state.order = null;
       renderCart();
@@ -2347,12 +2901,50 @@
         node.textContent = money(state.maxPrice);
       });
       refreshCatalog();
+      return;
+    }
+
+    if (input.matches('[data-fivepost-city]')) {
+      state.fivepost.city = String(input.value || '');
+      clearFivePostSelection();
+      scheduleFivePostPointsLoad();
+      return;
+    }
+
+    if (input.matches('[data-fivepost-query]')) {
+      state.fivepost.query = String(input.value || '');
+      clearFivePostSelection();
+      scheduleFivePostPointsLoad();
     }
   }
 
   function onChange(event) {
     var input = event.target;
     if (!input.matches) return;
+
+    if (input.matches('[data-delivery]')) {
+      onDeliveryChange(input);
+      return;
+    }
+
+    if (input.matches('[data-fivepost-point]')) {
+      var pointId = String(input.value || '');
+      var selected = null;
+      state.fivepost.points.forEach(function (point) {
+        if (String(point.id) === pointId) selected = point;
+      });
+      state.fivepost.selectedId = pointId;
+      state.fivepost.selectedPoint = selected ? {
+        id: pointId,
+        name: selected.name || '',
+        address: selected.full_address || selected.address || '',
+        city: selected.city || '',
+        type: selected.type || selected.point_type || ''
+      } : { id: pointId, name: '', address: '', city: '', type: '' };
+      setFivePostPointValue(pointId);
+      clearFivePostFormError();
+      return;
+    }
 
     if (input.matches('[data-condition]')) {
       var index = state.conditions.indexOf(input.value);
@@ -2546,6 +3138,9 @@
     // Каталог из БД: страница стартует пустой, данные приходят из API.
     // Фильтры (жанры, сохранность) — тоже из API.
     if (api) {
+      // Публичный конфиг 5Post: если флаг на сервере включён, в форме заказа
+      // появится пункт «5Post»; ошибка запроса просто скрывает его
+      loadFivePostConfig();
       // Кэш отдаёт фильтры сразу, свежие приходят вторым вызовом
       function applyFilters(filters) {
         if (filters.categories && filters.categories.length) categories = filters.categories;
