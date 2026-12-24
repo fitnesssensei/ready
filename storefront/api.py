@@ -614,6 +614,9 @@ def create_order(request):
                 'type': fivepost_point.point_type,
             },
         }
+        # Номер заказа — clientOrderId для отслеживания на fivepost.ru
+        # (план §4.7); витрина показывает ссылку на экране «Спасибо».
+        response_data['track'] = order.number
     return JsonResponse(response_data, status=201)
 
 
