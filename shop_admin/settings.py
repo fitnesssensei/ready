@@ -192,7 +192,7 @@ FIVEPOST_BRAND_NAME = config('FIVEPOST_BRAND_NAME', default='Горы книг')
 FIVEPOST_UNDELIVERABLE_OPTION = config('FIVEPOST_UNDELIVERABLE_OPTION', default='RETURN')
 # Оплата: по решению человека от 24.12.2026 заказ предоплачен
 FIVEPOST_PREPAID = config('FIVEPOST_PREPAID', default=True, cast=bool)
-FIVEPOST_PAYMENT_TYPE = config('FIVEPOST_PAYMENT_TYPE', default='PREPAYMENT')
+FIVEPOST_PAYMENT_TYPE = config('FIVEPOST_PAYMENT_TYPE', default='CASHLESS')
 # НДС: по решению человека от 24.12.2026 — 0% (cargoes.vat/productValues.vat)
 FIVEPOST_VAT = config('FIVEPOST_VAT', default=0, cast=int)
 # Габариты/вес по умолчанию, если у книги не заполнены поля Book:

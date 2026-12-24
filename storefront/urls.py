@@ -13,5 +13,8 @@ urlpatterns = [
     path('authors/', api.authors, name='authors'),
     path('conditions/', api.conditions, name='conditions'),
     path('orders/', api.create_order, name='orders'),
+    # 5Post: публичная конфигурация виджета и запасной список точек
+    path('delivery/fivepost/config/', api.fivepost_config, name='fivepost_config'),
+    path('delivery/fivepost/points/', api.fivepost_points, name='fivepost_points'),
     path('subscribe/', api.subscribe, name='subscribe'),
 ]

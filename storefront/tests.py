@@ -754,6 +754,10 @@ class OrderApiTests(TestCase):
             'items': [{'id': self.book.pk, 'qty': 1}],
         })
         self.assertEqual(response.status_code, 201)
+        payload = response.json()
+        self.assertEqual(payload['delivery']['code'], 'fivepost')
+        self.assertEqual(payload['delivery']['point']['id'], str(point.point_id))
+        self.assertEqual(payload['delivery']['point']['address'], 'Сочи, ул. Ленина, 1')
         order = Order.objects.get()
         self.assertEqual(order.delivery, 'fivepost')
         self.assertEqual(order.fivepost_point_id, str(point.point_id))

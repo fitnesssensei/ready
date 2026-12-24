@@ -279,7 +279,7 @@ class VarnishVclTests(SimpleTestCase):
         self.assertTrue(routes, 'не удалось прочитать маршруты storefront')
         for route in routes:
             url = '/api/' + route.replace('<int:pk>', '1')
-            must_pass = route.startswith(('orders/', 'subscribe/'))
+            must_pass = route.startswith(('orders/', 'subscribe/', 'delivery/'))
             pattern = re.compile('|'.join(passed if must_pass else cached))
             self.assertTrue(
                 pattern.search(url),

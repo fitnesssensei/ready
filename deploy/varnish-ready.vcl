@@ -65,6 +65,7 @@ acl purgers {
 # Не кэшируем никогда:
 #            /admin/, /shop/                    — сессии, CSRF, формы
 #            POST /api/orders/, /api/subscribe/ — меняют остатки, нужен CSRF
+#            /api/delivery/                     — 5Post: конфиг виджета и точки
 #            любые не-GET/HEAD, запросы с Authorization или sessionid
 #            / и /index.html без cookie csrftoken — иначе браузер не получит
 #            токен и POST /api/orders/ вернёт 403 CSRF
@@ -88,6 +89,11 @@ sub vcl_recv {
     }
     # Заказ и подписка: POST, меняют остатки, требуют CSRF-cookie
     if (req.url ~ "^/api/(orders|subscribe)/") {
+        return (pass);
+    }
+    # 5Post: конфиг виджета и запасной список точек — динамические,
+    # не кэшируем в Varnish (валидируются и обновляются на стороне Django).
+    if (req.url ~ "^/api/delivery/") {
         return (pass);
     }
     # Всё, кроме чтения, — мимо кэша (сюда же любой POST/PUT/DELETE)

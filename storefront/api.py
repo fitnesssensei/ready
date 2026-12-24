@@ -8,6 +8,8 @@ JSON API витрины «Горы книг» (без DRF — только ``Jso
     GET  /api/categories/      жанры с количеством книг
     GET  /api/authors/         авторы с количеством книг
     GET  /api/conditions/      варианты сохранности с количеством книг
+    GET  /api/delivery/fivepost/config/   публичные настройки виджета 5Post
+    GET  /api/delivery/fivepost/points/   активные точки 5Post из справочника
     POST /api/orders/          заказ: сумма и остатки считаются на сервере
     POST /api/subscribe/       подписка на письма
 
@@ -598,10 +600,112 @@ def create_order(request):
         number = order.assign_number()
 
     logger.info('Заказ витрины %s на %s (%s позиций)', number, total, len(items))
-    return JsonResponse(
-        {'number': number, 'total': float(total), 'count': len(items)},
-        status=201,
+    response_data = {'number': number, 'total': float(total), 'count': len(items)}
+    # Для 5Post возвращаем снимок точки, чтобы витрина показала её на экране
+    # «Спасибо» без второго запроса к справочнику.
+    if fivepost_point is not None:
+        response_data['delivery'] = {
+            'code': 'fivepost',
+            'point': {
+                'id': str(fivepost_point.point_id),
+                'name': fivepost_point.name,
+                'address': fivepost_point.full_address,
+                'city': fivepost_point.city,
+                'type': fivepost_point.point_type,
+            },
+        }
+    return JsonResponse(response_data, status=201)
+
+
+# ──────────────────────────────────────────────
+# 5Post: публичная конфигурация и точки выдачи
+# ──────────────────────────────────────────────
+
+def _fivepost_point_dict(point):
+    """FivePostPoint → JSON для витрины (без служебных полей)."""
+    return {
+        'id': str(point.point_id),
+        'mdm_code': point.mdm_code,
+        'name': point.name,
+        'partner_name': point.partner_name,
+        'type': point.point_type,
+        'type_label': constants.FIVEPOST_POINT_TYPE_LABELS.get(
+            point.point_type, point.point_type,
+        ),
+        'full_address': point.full_address,
+        'city': point.city,
+        'region': point.region,
+        'zip_code': point.zip_code,
+        'lat': point.lat,
+        'lon': point.lon,
+        'work_hours': point.work_hours or [],
+        'multiplace_delivery_allowed': point.multiplace_delivery_allowed,
+    }
+
+
+@require_GET
+def fivepost_config(request):
+    """Публичные настройки виджета/формы 5Post для витрины.
+
+    Секретный FIVEPOST_API_KEY сюда НЕ попадает: отдаём только клиентский
+    ключ виджета и URL его скрипта, а также общий признак включённости.
+    """
+    enabled = bool(getattr(settings, 'FIVEPOST_ENABLED', False))
+    return JsonResponse({
+        'enabled': enabled,
+        'widget_api_key': (
+            str(getattr(settings, 'FIVEPOST_WIDGET_API_KEY', '') or '')
+            if enabled else ''
+        ),
+        'widget_script_url': (
+            str(getattr(settings, 'FIVEPOST_WIDGET_SCRIPT_URL', '') or '')
+            if enabled else ''
+        ),
+        'points_url': '/api/delivery/fivepost/points/',
+    })
+
+
+@require_GET
+def fivepost_points(request):
+    """Список активных точек 5Post из локального справочника.
+
+    GET /api/delivery/fivepost/points/?city=Сочи&q=...&limit=50
+    Нужен как запасной вариант, если виджет 5Post ещё не настроен/не загрузился.
+    """
+    if not getattr(settings, 'FIVEPOST_ENABLED', False):
+        return error(
+            'delivery_unavailable', 'Доставка 5Post пока недоступна.', status=404,
+        )
+    # Публичное чтение справочника ограничиваем по частоте (60 запросов/мин на IP)
+    if _rate_limited('fivepost_points', 60, request):
+        return error('rate_limited', 'Слишком много запросов. Попробуйте позже.', status=429)
+    city = str(request.GET.get('city') or '').strip()[:120]
+    query = str(request.GET.get('q') or '').strip()[:100]
+    try:
+        limit = int(request.GET.get('limit') or 50)
+    except (TypeError, ValueError):
+        limit = 50
+    limit = max(1, min(limit, 50))
+    point_fields = (
+        'point_id', 'mdm_code', 'name', 'partner_name', 'point_type',
+        'full_address', 'city', 'region', 'zip_code', 'lat', 'lon',
+        'work_hours', 'multiplace_delivery_allowed',
     )
+    points = FivePostPoint.objects.filter(is_active=True).only(*point_fields)
+    if city:
+        points = points.filter(city__icontains=city)
+    if query:
+        points = points.filter(
+            Q(name__icontains=query)
+            | Q(full_address__icontains=query)
+            | Q(city__icontains=query)
+        )
+    total = points.order_by().count()
+    rows = points.order_by('city', 'name')[:limit]
+    return JsonResponse({
+        'count': total,
+        'results': [_fivepost_point_dict(point) for point in rows],
+    })
 
 
 @require_POST
