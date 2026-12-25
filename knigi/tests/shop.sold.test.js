@@ -283,3 +283,66 @@ test('API-режим: проданная уходит из localStorage, в за
     'в заказ попала проданная книга'
   );
 });
+
+// Одна и та же кнопка .add-btn в каталоге и избранном; в окне — своя .btn
+test('разметка книги: каталог и избранное используют одну кнопку, окно — свою', () => {
+  const book = makeBook({ id: 'ok-1', title: 'Книга в наличии', stock: 1 });
+  const catalogEnv = createCatalogEnv([book]);
+  const catalogHtml = catalogEnv.nodes['[data-catalog]'][0].innerHTML;
+  const catalogButton = cardPart(catalogHtml, 'ok-1')
+    .match(/<button class="add-btn[\s\S]*?<\/button>/);
+
+  const favEnv = createCatalogEnv(
+    [book],
+    { '[data-panel="favorites"].is-open': [makeElement()] },
+    { [FAVS_KEY]: JSON.stringify(['ok-1']) }
+  );
+  const favButton = favEnv.nodes['[data-fav-body]'][0].innerHTML
+    .match(/<button class="add-btn[\s\S]*?<\/button>/);
+
+  assert.ok(catalogButton, 'в каталоге нет кнопки add-btn');
+  assert.ok(favButton, 'в избранном нет кнопки add-btn');
+  assert.strictEqual(favButton[0], catalogButton[0], 'разметка кнопки в каталоге и избранном разошлась');
+  assert.ok(catalogButton[0].includes('<span class="add-btn__text">Купить</span>'));
+  assert.ok(catalogButton[0].includes('aria-label="Добавить в корзину: Книга в наличии"'));
+
+  const modalEnv = createCatalogEnv([book], {
+    '[data-modal]': [makeElement({ query: { '.modal__close': makeElement() } })],
+    '[data-modal-content]': [makeElement()],
+  });
+  modalEnv.click(clickTarget('[data-open-book]', { openBook: 'ok-1' }));
+  const modalButton = modalEnv.nodes['[data-modal-content]'][0].innerHTML
+    .match(/<button class="btn btn--primary[\s\S]*?<\/button>/);
+
+  assert.ok(modalButton, 'в окне книги нет кнопки btn--primary');
+  assert.ok(modalButton[0].startsWith(
+    '<button class="btn btn--primary" type="button" data-add="ok-1" aria-label="Добавить в корзину: Книга в наличии">'
+  ));
+  assert.ok(modalButton[0].includes('<span data-add-label>Купить</span></button>'));
+  assert.ok(!modalButton[0].includes('add-btn__text'), 'в окне книги лишний класс add-btn__text');
+});
+
+test('разметка книги: ветка «в корзине» сохраняет классы и подписи', () => {
+  const book = makeBook({ id: 'ok-1', title: 'Книга в наличии', stock: 1 });
+  const catalogEnv = createCatalogEnv([book], {}, { [CART_KEY]: JSON.stringify(['ok-1']) });
+  const catalogButton = catalogEnv.nodes['[data-catalog]'][0].innerHTML
+    .match(/<button class="add-btn[\s\S]*?<\/button>/);
+
+  assert.ok(catalogButton, 'в каталоге нет кнопки add-btn');
+  assert.ok(catalogButton[0].includes('class="add-btn is-added"'));
+  assert.ok(catalogButton[0].includes('aria-label="Убрать из корзины: Книга в наличии"'));
+  assert.ok(catalogButton[0].includes('<span class="add-btn__text">В корзине</span>'));
+
+  const modalEnv = createCatalogEnv([book], {
+    '[data-modal]': [makeElement({ query: { '.modal__close': makeElement() } })],
+    '[data-modal-content]': [makeElement()],
+  }, { [CART_KEY]: JSON.stringify(['ok-1']) });
+  modalEnv.click(clickTarget('[data-open-book]', { openBook: 'ok-1' }));
+  const modalButton = modalEnv.nodes['[data-modal-content]'][0].innerHTML
+    .match(/<button class="btn btn--primary[\s\S]*?<\/button>/);
+
+  assert.ok(modalButton, 'в окне книги нет кнопки btn--primary');
+  assert.ok(modalButton[0].includes('class="btn btn--primary is-added"'));
+  assert.ok(modalButton[0].includes('aria-label="Убрать из корзины: Книга в наличии"'));
+  assert.ok(modalButton[0].includes('<span data-add-label>В корзине</span>'));
+});
