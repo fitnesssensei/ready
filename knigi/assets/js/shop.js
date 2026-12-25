@@ -236,6 +236,30 @@
     return '<span class="sold-badge">Продано</span>';
   }
 
+  // Кнопка действия с книгой: в каталоге и избранном — маленькая .add-btn,
+  // в окне книги — крупная .btn.btn--primary с подписью [data-add-label].
+  // Проданная книга в любом месте получает плашку «Продано».
+  // Разметка, классы, aria-label и data-add остаются байт в байт прежними.
+  function bookActionsMarkup(book, added, options) {
+    if (isSold(book)) return soldMarkup();
+
+    var opts = options || {};
+    var className = opts.className || 'add-btn';
+    var labelAttr = opts.labelAttr || '';
+    // По умолчанию подпись — .add-btn__text; в окне книги (есть labelAttr)
+    // отдельный класс не нужен, там подпись ищется по [data-add-label].
+    var labelClass = opts.labelClass === undefined
+      ? (labelAttr ? '' : 'add-btn__text')
+      : opts.labelClass;
+    var labelOpen = '<span' + labelAttr +
+      (labelClass ? ' class="' + labelClass + '"' : '') + '>';
+
+    return '<button class="' + className + (added ? ' is-added' : '') + '" type="button" ' +
+        'data-add="' + esc(book.id) + '" aria-label="' +
+        (added ? 'Убрать из корзины: ' : 'Добавить в корзину: ') + esc(book.title) + '">' +
+        icons.bag + labelOpen + buyLabel(added) + '</span></button>';
+  }
+
   function money(value) {
     return Number(value).toLocaleString('ru-RU').replace(/\u00A0/g, ' ') + ' ₽';
   }
@@ -878,7 +902,6 @@
   function cardMarkup(book) {
     var fav = isFav(book.id);
     var added = inCart(book.id);
-    var sold = isSold(book);
     return '' +
       '<article class="book-card" data-card="' + esc(book.id) + '">' +
         '<div class="book-card__media">' +
@@ -899,14 +922,7 @@
               '<span class="price">' + money(book.price) + '</span>' +
               (book.oldPrice ? '<span class="price--old">' + money(book.oldPrice) + '</span>' : '') +
             '</p>' +
-            (sold
-              // Проданная книга: вместо кнопки «Купить» — плашка «Продано»
-              ? soldMarkup()
-              : '<button class="add-btn' + (added ? ' is-added' : '') + '" type="button" ' +
-                  'data-add="' + esc(book.id) + '" aria-label="' +
-                  (added ? 'Убрать из корзины: ' : 'Добавить в корзину: ') + esc(book.title) + '">' +
-                  icons.bag + '<span class="add-btn__text">' + buyLabel(added) + '</span>' +
-                '</button>') +
+            bookActionsMarkup(book, added) +
           '</div>' +
         '</div>' +
       '</article>';
@@ -999,7 +1015,6 @@
 
   function favItemMarkup(book) {
     var added = inCart(book.id);
-    var sold = isSold(book);
     return '<article class="cart-item">' +
         '<div class="cart-item__cover">' + coverMarkup(book) + '</div>' +
         '<div>' +
@@ -1008,14 +1023,7 @@
           '<p class="cart-item__meta">' + esc(book.year) + ' · ' + esc(book.condition) + '</p>' +
           '<div class="cart-item__row">' +
             '<button class="cart-item__remove" type="button" data-remove-fav="' + esc(book.id) + '">Убрать</button>' +
-            (sold
-              // Избранная книга продана: вместо кнопки — плашка «Продано»
-              ? soldMarkup()
-              : '<button class="add-btn' + (added ? ' is-added' : '') + '" type="button" ' +
-                  'data-add="' + esc(book.id) + '" aria-label="' +
-                  (added ? 'Убрать из корзины: ' : 'Добавить в корзину: ') + esc(book.title) + '">' +
-                  icons.bag + '<span class="add-btn__text">' + buyLabel(added) + '</span>' +
-                '</button>') +
+            bookActionsMarkup(book, added) +
           '</div>' +
         '</div>' +
         '<p class="cart-item__price">' + money(book.price) + '</p>' +
@@ -1439,13 +1447,10 @@
             '<p class="book-detail__price">' + money(book.price) +
               (book.oldPrice ? ' <span class="price--old">' + money(book.oldPrice) + '</span>' : '') +
             '</p>' +
-            (sold
-              // Проданная книга: вместо кнопки «Купить» — плашка «Продано»
-              ? soldMarkup()
-              : '<button class="btn btn--primary' + (added ? ' is-added' : '') + '" type="button" ' +
-                  'data-add="' + esc(book.id) + '" aria-label="' +
-                  (added ? 'Убрать из корзины: ' : 'Добавить в корзину: ') + esc(book.title) + '">' + icons.bag +
-                  '<span data-add-label>' + buyLabel(added) + '</span></button>') +
+            bookActionsMarkup(book, added, {
+              className: 'btn btn--primary',
+              labelAttr: ' data-add-label'
+            }) +
             '<button class="fav-btn" type="button" data-fav="' + esc(book.id) + '" ' +
               'aria-pressed="' + fav + '">' + icons.heart +
               '<span data-fav-label>' + (fav ? 'В избранном' : 'В избранное') + '</span></button>' +
