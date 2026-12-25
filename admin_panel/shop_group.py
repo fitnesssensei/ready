@@ -15,7 +15,9 @@ from django.contrib import admin
 SHOP_SECTION_TITLE = 'Магазин'
 
 # Модели, которые переезжают в «Магазин» (сравнение по object_name).
-SHOP_MODEL_NAMES = ('Order', 'Subscription', 'OzonBook')
+# RecommendationRule — правило подбора блока «Похожие книги» (строка
+# «Рекомендации» в группе «Магазин», см. admin_panel/models.py).
+SHOP_MODEL_NAMES = ('Order', 'Subscription', 'OzonBook', 'RecommendationRule')
 
 # Исходный метод сайта: храним ссылку, чтобы обёртка вызывала именно его.
 _original_get_app_list = admin.site.get_app_list

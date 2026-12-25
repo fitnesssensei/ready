@@ -58,13 +58,16 @@ acl purgers {
 # ── Что кэшируем, а что нет ──────────────────────────────────────────────────
 # Кэшируем:  GET /, /index.html                 — страница витрины (5 мин)
 #            GET /book/<id>/                    — страница книги, HTML без JS (5 мин)
-#            GET /api/books/, /api/books/<pk>/  — каталог и книга (120 с)
-#            GET /api/categories/, /api/conditions/ (120 с)
+#            GET /api/books/, /api/books/<pk>/  — каталог и книга (300 с)
+#            GET /api/books/<pk>/recommendations/ — похожие книги карточки (300 с)
+#            GET /api/books/recommendations/?ids= — похожие книги корзины (300 с)
+#            GET /api/categories/, /api/conditions/ (300 с)
 #            GET /robots.txt, /sitemap.xml      — служебные файлы (5 мин)
 #            GET /fonts/<имя>.<хеш>.woff2      — шрифты витрины (30 дней)
 # Не кэшируем никогда:
 #            /admin/, /shop/                    — сессии, CSRF, формы
 #            POST /api/orders/, /api/subscribe/ — меняют остатки, нужен CSRF
+#            /api/delivery/                     — 5Post: конфиг виджета и точки
 #            любые не-GET/HEAD, запросы с Authorization или sessionid
 #            / и /index.html без cookie csrftoken — иначе браузер не получит
 #            токен и POST /api/orders/ вернёт 403 CSRF
@@ -88,6 +91,11 @@ sub vcl_recv {
     }
     # Заказ и подписка: POST, меняют остатки, требуют CSRF-cookie
     if (req.url ~ "^/api/(orders|subscribe)/") {
+        return (pass);
+    }
+    # 5Post: конфиг виджета и запасной список точек — динамические,
+    # не кэшируем в Varnish (валидируются и обновляются на стороне Django).
+    if (req.url ~ "^/api/delivery/") {
         return (pass);
     }
     # Всё, кроме чтения, — мимо кэша (сюда же любой POST/PUT/DELETE)

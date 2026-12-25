@@ -14,6 +14,7 @@ import shutil
 import tempfile
 from pathlib import Path
 from unittest import mock
+from uuid import uuid4
 
 from django.conf import settings
 from django.core.cache import cache
@@ -21,7 +22,7 @@ from django.db.models import Q
 from django.test import Client, TestCase, override_settings
 
 from admin_panel import constants
-from admin_panel.models import Book, Order, Subscription
+from admin_panel.models import Book, FivePostPoint, Order, Subscription
 
 
 def make_book(**overrides):
@@ -687,6 +688,87 @@ class OrderApiTests(TestCase):
         self.assertEqual(order.status, constants.ORDER_STATUS_NEW)
         self.assertEqual(order.items.count(), 2)
         self.assertEqual(payload['number'], order.number)
+
+    @override_settings(FIVEPOST_ENABLED=False)
+    def test_fivepost_delivery_disabled_by_flag(self):
+        """Пока FIVEPOST_ENABLED=False, заказ с delivery=fivepost отклоняется."""
+        response = self.post_json('/api/orders/', {
+            'name': 'Анна',
+            'phone': '+7 900 000-00-00',
+            'delivery': 'fivepost',
+            'fivepost_point_id': '00000000-0000-0000-0000-000000000001',
+            'items': [{'id': self.book.pk, 'qty': 1}],
+        })
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()['error'], 'delivery_unavailable')
+        self.assertFalse(Order.objects.exists(), 'заказ не должен создаваться')
+        self.book.refresh_from_db()
+        self.assertEqual(self.book.stock, 2, 'остаток не должен списываться')
+
+    @override_settings(FIVEPOST_ENABLED=True)
+    def test_fivepost_order_requires_valid_point(self):
+        """При включённом 5Post точка обязательна, неизвестная — отклоняется."""
+        base = {
+            'name': 'Анна', 'phone': '+7 900 000-00-00',
+            'delivery': 'fivepost',
+            'items': [{'id': self.book.pk, 'qty': 1}],
+        }
+        missing = self.post_json('/api/orders/', base)
+        self.assertEqual(missing.status_code, 400)
+        self.assertEqual(missing.json()['error'], 'point_required')
+
+        bad = self.post_json('/api/orders/', {**base, 'fivepost_point_id': 'не-uuid'})
+        self.assertEqual(bad.status_code, 400)
+        self.assertEqual(bad.json()['error'], 'point_required')
+
+        unknown = self.post_json('/api/orders/', {
+            **base, 'fivepost_point_id': str(uuid4()),
+        })
+        self.assertEqual(unknown.status_code, 400)
+        self.assertEqual(unknown.json()['error'], 'point_unavailable')
+        self.assertFalse(Order.objects.exists())
+        self.book.refresh_from_db()
+        self.assertEqual(self.book.stock, 2)
+
+    @override_settings(FIVEPOST_ENABLED=True)
+    def test_fivepost_order_saves_point_snapshot(self):
+        """Сервер сохраняет в заказ снимок точки из FivePostPoint, а не из JSON."""
+        point = FivePostPoint.objects.create(
+            point_id=uuid4(),
+            mdm_code='OM123456',
+            name='Постамат у дома',
+            partner_name='5Post',
+            point_type='POSTAMAT',
+            full_address='Сочи, ул. Ленина, 1',
+            city='Сочи',
+            is_active=True,
+        )
+        response = self.post_json('/api/orders/', {
+            'name': 'Анна',
+            'phone': '+7 900 000-00-00',
+            'email': 'anna@example.com',
+            'delivery': 'fivepost',
+            'fivepost_point_id': str(point.point_id),
+            # Эти поля клиент может подделать — сервер их игнорирует
+            'fivepost_point_address': 'Поддельный адрес',
+            'items': [{'id': self.book.pk, 'qty': 1}],
+        })
+        self.assertEqual(response.status_code, 201)
+        payload = response.json()
+        self.assertEqual(payload['delivery']['code'], 'fivepost')
+        self.assertEqual(payload['delivery']['point']['id'], str(point.point_id))
+        self.assertEqual(payload['delivery']['point']['address'], 'Сочи, ул. Ленина, 1')
+        self.assertEqual(payload['track'], payload['number'])
+        order = Order.objects.get()
+        self.assertEqual(order.delivery, 'fivepost')
+        self.assertEqual(order.fivepost_point_id, str(point.point_id))
+        self.assertEqual(order.fivepost_point_mdm, 'OM123456')
+        self.assertEqual(order.fivepost_point_name, 'Постамат у дома')
+        self.assertEqual(order.fivepost_point_address, 'Сочи, ул. Ленина, 1')
+        self.assertEqual(order.fivepost_point_city, 'Сочи')
+        self.assertEqual(order.fivepost_point_type, 'POSTAMAT')
+        self.assertEqual(order.total, 42000)
+        self.assertEqual(order.delivery_cost, 0)
 
     def test_stock_is_decreased(self):
         self.post_json('/api/orders/', {

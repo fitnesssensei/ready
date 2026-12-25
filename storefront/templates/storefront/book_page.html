@@ -59,6 +59,17 @@
     .book__specs dd { margin: 0; }
     .desc { max-width: 1040px; margin: 8px auto 0; padding: 0 20px; }
     .desc h2 { font-size: 18px; }
+    /* Похожие книги: горизонтальная лента карточек-ссылок */
+    .recs { max-width: 1040px; margin: 18px auto 0; padding: 0 20px; }
+    .recs h2 { margin: 0 0 12px; font-size: 18px; }
+    .recs__track { display: flex; gap: 12px; margin: 0; padding: 0 0 6px; list-style: none; overflow-x: auto; scroll-snap-type: x proximity; }
+    .rec-card { flex: 0 0 132px; scroll-snap-align: start; }
+    .rec-card__open { display: flex; flex-direction: column; gap: 4px; color: inherit; text-decoration: none; }
+    .rec-card__img { display: block; width: 100%; aspect-ratio: 3 / 4.3; object-fit: cover; border-radius: 2px; background: #EDE4F7; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14); }
+    .rec-card__nophoto { display: flex; align-items: center; justify-content: center; aspect-ratio: 3 / 4.3; border-radius: 2px; background: #f0ebf5; color: var(--muted); font-size: 11px; }
+    .rec-card__title { font-size: 13px; font-weight: 600; line-height: 1.25; }
+    .rec-card__author { font-size: 11.5px; color: var(--muted); }
+    .rec-card__price { margin: 0; font-size: 13px; font-weight: 600; }
     .foot { max-width: 1040px; margin: 24px auto 40px; padding: 0 20px; color: var(--muted); }
     @media (max-width: 720px) {
       .book { grid-template-columns: 1fr; margin-top: 16px; }
@@ -133,6 +144,32 @@
     <section class="desc">
       <h2>Описание</h2>
       <p>{{ card.desc|linebreaksbr }}</p>
+    </section>
+  {% endif %}
+  {# Похожие книги: ссылки на /book/<id>/ — перелинковка для поисковика #}
+  {% if recommendations %}
+    <section class="recs">
+      <h2>Похожие книги</h2>
+      <ul class="recs__track">
+        {% for item in recommendations %}
+          <li class="rec-card">
+            <a class="rec-card__open" href="/book/{{ item.id }}/">
+              {% if item.thumbs.0 %}
+                {# Превью WebP 480px, если его строили — лента из 6 карточек легче #}
+                <img class="rec-card__img" src="{{ item.thumbs.0 }}" alt="" loading="lazy" decoding="async">
+              {% elif item.photos %}
+                <img class="rec-card__img" src="{{ item.photos.0 }}" alt="" loading="lazy" decoding="async">
+              {% else %}
+                <span class="rec-card__nophoto" aria-hidden="true">Нет фото</span>
+              {% endif %}
+              <span class="rec-card__title">{{ item.title }}</span>
+              {% if item.author %}<span class="rec-card__author">{{ item.author }}</span>{% endif %}
+            </a>
+            {# В рекомендации попадают только книги в наличии (stock>0) #}
+            <p class="rec-card__price">{{ item.price_text }}</p>
+          </li>
+        {% endfor %}
+      </ul>
     </section>
   {% endif %}
   <footer class="foot">

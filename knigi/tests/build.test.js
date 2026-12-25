@@ -157,3 +157,39 @@ test('expandIncludes: падает с понятной ошибкой на от�
   assert.throws(() => expandIncludes(page, dir), /не найден partial: partials\/nope\.html/);
 });
 
+test('build: встроенные CSS и JS минифицированы, страница стала меньше', (t) => {
+  const dist = makeTmpDir('knigi-minify-');
+  t.after(() => fs.rmSync(dist, { recursive: true, force: true }));
+
+  const html = build({ root: ROOT, dist, makeArchive: false, quiet: true }).pages['index.html'];
+
+  const styles = html.match(/<style data-inlined="[^"]+">[\s\S]*?<\/style>/g) || [];
+  assert.ok(styles.length > 0, 'в сборке нет встроенных стилей');
+  for (const style of styles) {
+    assert.ok(!style.includes('/*'), 'во встроенном <style> остался комментарий');
+  }
+
+  const scripts = html.match(/<script data-inlined="[^"]+">[\s\S]*?<\/script>/g) || [];
+  assert.ok(scripts.length > 0, 'в сборке нет встроенных скриптов');
+  for (const script of scripts) {
+    const openEnd = script.indexOf('>');
+    const closeStart = script.lastIndexOf('</script>');
+    const code = script.slice(openEnd + 1, closeStart);
+    assert.ok(
+      !code.split('\n').some((line) => line.trim().startsWith('//')),
+      'во встроенном <script> осталась строка //-комментария',
+    );
+  }
+
+  const allScripts = scripts.join('\n');
+  assert.ok(allScripts.includes('GORY_KNIG_API'), 'пропал GORY_KNIG_API');
+  assert.ok(allScripts.includes('function init() {'), 'пропала функция init в shop.js');
+  // Замер «до» из PLANSmd/JavaScriptCSSmin.md: 223 216 Б; после минификации
+  // ожидаем заметно меньше (сейчас ~129 КБ), порог — 75% базы.
+  const PHASE0_INDEX_LENGTH = 223216;
+  assert.ok(
+    html.length < PHASE0_INDEX_LENGTH * 0.75,
+    'страница неожиданно большая: ' + html.length + ' символов',
+  );
+});
+

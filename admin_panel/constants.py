@@ -221,7 +221,20 @@ DELIVERY_CHOICES = [
     ('courier', 'Курьер по Сочи'),
     ('post', 'Почта России'),
     ('pickup', 'Самовывоз: Сочи, Дагомыс'),
+    # 5Post: постамат или ПВЗ — выбор точки на витрине (виджет/наш список),
+    # отправление создаёт менеджер в админке после подтверждения заказа.
+    ('fivepost', '5Post: постамат или ПВЗ'),
 ]
+
+# --- Типы точек выдачи 5Post (значения из API /api/v1/pickuppoints/query) ---
+FIVEPOST_POINT_TYPES = [
+    ('POSTAMAT', 'Постамат'),
+    ('ISSUE_POINT', 'Пункт выдачи'),
+    ('TOBACCO', 'Касса магазина'),
+]
+
+# Человекочитаемые названия типов точек 5Post (для админки и витрины)
+FIVEPOST_POINT_TYPE_LABELS = dict(FIVEPOST_POINT_TYPES)
 
 
 # --- Строковые дефолты полей ---
@@ -257,6 +270,16 @@ MAX_CLOUD_PHOTO_DELETES = 1000
 # воркера gunicorn свой, остальные ждут STOREFRONT_FINGERPRINT_TTL);
 # массовые queryset.update() и QuerySet.delete() ждут TTL целиком.
 CATALOG_FINGERPRINT_CACHE_KEY = 'storefront:catalog:fingerprint'
+
+# --- Правило подбора рекомендаций (модель RecommendationRule) ---
+# Снимок правила лежит в LocMemCache; RecommendationRule.save()/delete()
+# сбрасывают ключ в своём воркере, остальные ждут TTL (предохранитель).
+# Подпись правила входит в ключ кэша ответов рекомендаций: правило поменяли —
+# ответы считаются заново, старые ключи просто истекают по TTL.
+# v1 — версия формата снимка: сменили состав полей правила — подняли версию,
+# чтобы старый снимок из общего кэша (если переедем с LocMem) не прочитался
+RECOMMENDATION_RULE_CACHE_KEY = 'storefront:recs:rule:v1'
+RECOMMENDATION_RULE_CACHE_TTL = 60
 
 # --- Авторы витрины (storefront/api.py) ---
 # Заглушки вместо автора, которые встречаются в данных в разном регистре

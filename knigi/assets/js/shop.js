@@ -81,7 +81,31 @@
     lockScrollY: 0,
     // ОТКЛЮЧЕНО 2026-12-22: тур по меню (подсказки) убран
     // hints: { index: 0, steps: [], lastFocus: null },
-    order: null
+    order: null,
+    // 5Post: настройки виджета/запасного списка, выбранная точка и состояние
+    // загрузки. Живёт в state, чтобы переживать перерисовку корзины.
+    fivepost: {
+      enabled: false,
+      configLoaded: false,
+      configLoading: false,
+      widgetUrl: '',
+      widgetKey: '',
+      widget: null,
+      mapNode: null,
+      widgetLoading: false,
+      widgetTimer: null,
+      view: 'list',          // 'widget' — карта 5Post, 'list' — запасной список
+      city: 'Сочи',
+      query: '',
+      points: [],
+      loaded: false,
+      loading: false,
+      error: '',
+      requestId: 0,
+      timer: null,
+      selectedId: '',
+      selectedPoint: null
+    }
   };
 
   /* ---------- Утилиты ---------- */
@@ -234,6 +258,30 @@
   // («ласточкин хвост») с двух сторон — форма и цвет заданы в CSS (.sold-badge)
   function soldMarkup() {
     return '<span class="sold-badge">Продано</span>';
+  }
+
+  // Кнопка действия с книгой: в каталоге и избранном — маленькая .add-btn,
+  // в окне книги — крупная .btn.btn--primary с подписью [data-add-label].
+  // Проданная книга в любом месте получает плашку «Продано».
+  // Разметка, классы, aria-label и data-add остаются байт в байт прежними.
+  function bookActionsMarkup(book, added, options) {
+    if (isSold(book)) return soldMarkup();
+
+    var opts = options || {};
+    var className = opts.className || 'add-btn';
+    var labelAttr = opts.labelAttr || '';
+    // По умолчанию подпись — .add-btn__text; в окне книги (есть labelAttr)
+    // отдельный класс не нужен, там подпись ищется по [data-add-label].
+    var labelClass = opts.labelClass === undefined
+      ? (labelAttr ? '' : 'add-btn__text')
+      : opts.labelClass;
+    var labelOpen = '<span' + labelAttr +
+      (labelClass ? ' class="' + labelClass + '"' : '') + '>';
+
+    return '<button class="' + className + (added ? ' is-added' : '') + '" type="button" ' +
+        'data-add="' + esc(book.id) + '" aria-label="' +
+        (added ? 'Убрать из корзины: ' : 'Добавить в корзину: ') + esc(book.title) + '">' +
+        icons.bag + labelOpen + buyLabel(added) + '</span></button>';
   }
 
   function money(value) {
@@ -479,6 +527,9 @@
       dataSource = 'api';
       catalogMeta = { count: result.count, page: result.page, pages: result.pages };
       setBooks(mode === 'more' ? books.concat(result.books) : result.books);
+      // Пришёл свежий каталог (после заказа, смены фильтров) — рекомендации
+      // могли устареть по ценам и остаткам, кэш лент сбрасываем
+      resetRecsCaches();
       // Свежий каталог мог показать, что книги из корзины распродали —
       // вычищаем их из localStorage до отрисовки счётчиков и корзины
       pruneSoldFromCart();
@@ -878,7 +929,6 @@
   function cardMarkup(book) {
     var fav = isFav(book.id);
     var added = inCart(book.id);
-    var sold = isSold(book);
     return '' +
       '<article class="book-card" data-card="' + esc(book.id) + '">' +
         '<div class="book-card__media">' +
@@ -899,14 +949,7 @@
               '<span class="price">' + money(book.price) + '</span>' +
               (book.oldPrice ? '<span class="price--old">' + money(book.oldPrice) + '</span>' : '') +
             '</p>' +
-            (sold
-              // Проданная книга: вместо кнопки «Купить» — плашка «Продано»
-              ? soldMarkup()
-              : '<button class="add-btn' + (added ? ' is-added' : '') + '" type="button" ' +
-                  'data-add="' + esc(book.id) + '" aria-label="' +
-                  (added ? 'Убрать из корзины: ' : 'Добавить в корзину: ') + esc(book.title) + '">' +
-                  icons.bag + '<span class="add-btn__text">' + buyLabel(added) + '</span>' +
-                '</button>') +
+            bookActionsMarkup(book, added) +
           '</div>' +
         '</div>' +
       '</article>';
@@ -999,7 +1042,6 @@
 
   function favItemMarkup(book) {
     var added = inCart(book.id);
-    var sold = isSold(book);
     return '<article class="cart-item">' +
         '<div class="cart-item__cover">' + coverMarkup(book) + '</div>' +
         '<div>' +
@@ -1008,14 +1050,7 @@
           '<p class="cart-item__meta">' + esc(book.year) + ' · ' + esc(book.condition) + '</p>' +
           '<div class="cart-item__row">' +
             '<button class="cart-item__remove" type="button" data-remove-fav="' + esc(book.id) + '">Убрать</button>' +
-            (sold
-              // Избранная книга продана: вместо кнопки — плашка «Продано»
-              ? soldMarkup()
-              : '<button class="add-btn' + (added ? ' is-added' : '') + '" type="button" ' +
-                  'data-add="' + esc(book.id) + '" aria-label="' +
-                  (added ? 'Убрать из корзины: ' : 'Добавить в корзину: ') + esc(book.title) + '">' +
-                  icons.bag + '<span class="add-btn__text">' + buyLabel(added) + '</span>' +
-                '</button>') +
+            bookActionsMarkup(book, added) +
           '</div>' +
         '</div>' +
         '<p class="cart-item__price">' + money(book.price) + '</p>' +
@@ -1023,6 +1058,447 @@
   }
 
 
+
+  // Часы работы точки 5Post: краткая строка для карточки в запасном списке
+  function fivepostHoursText(point) {
+    var hours = point && point.work_hours;
+    if (!hours) return '';
+    if (typeof hours === 'string') return hours;
+    if (!Array.isArray(hours)) return '';
+    var parts = [];
+    hours.forEach(function (item) {
+      if (!item) return;
+      if (typeof item === 'string') { parts.push(item); return; }
+      var day = item.day || '';
+      var open = String(item.opensAt || item.open || '');
+      var close = String(item.closesAt || item.close || '');
+      var time = open && close
+        ? open.slice(0, 5) + '–' + close.slice(0, 5)
+        : (open || close);
+      parts.push([day, time].filter(Boolean).join(' '));
+    });
+    parts = parts.filter(Boolean);
+    if (!parts.length) return '';
+    return parts.length > 2 ? parts.slice(0, 2).join(', ') + '…' : parts.join(', ');
+  }
+
+  // HTML списка точек 5Post: загрузка / ошибка / пусто / радио-карточки
+  function fivepostPointsMarkup() {
+    var fp = state.fivepost;
+    if (fp.loading) {
+      return '<p class="fivepost__status" role="status">Загружаем пункты 5Post…</p>';
+    }
+    if (fp.error) {
+      return '<p class="fivepost__status fivepost__status--error" role="alert">' +
+        esc(fp.error) +
+        ' <button class="link-btn" type="button" data-fivepost-retry>Повторить</button></p>';
+    }
+    if (!fp.points.length) {
+      return '<p class="fivepost__status">' + (fp.loaded
+        ? 'В этом городе пунктов 5Post не найдено. Измените город или запрос.'
+        : 'Укажите город и найдите удобный пункт выдачи 5Post.') + '</p>';
+    }
+    return fp.points.map(function (point) {
+      var id = String(point.id || '');
+      var checked = fp.selectedId && String(fp.selectedId) === id ? ' checked' : '';
+      var meta = [
+        point.type_label || point.type || point.point_type || '',
+        fivepostHoursText(point)
+      ].filter(Boolean).join(' · ');
+      return '<label class="fivepost-point">' +
+        '<input type="radio" name="fivepost_point" value="' + esc(id) +
+          '" data-fivepost-point' + checked + '>' +
+        '<span class="fivepost-point__body">' +
+          '<span class="fivepost-point__name">' +
+            esc(point.name || 'Пункт выдачи 5Post') + '</span>' +
+          '<span class="fivepost-point__address">' +
+            esc(point.full_address || point.address || '') + '</span>' +
+          (meta ? '<span class="fivepost-point__meta">' + esc(meta) + '</span>' : '') +
+        '</span></label>';
+    }).join('');
+  }
+
+  // Точка из callback виджета 5Post → единый формат витрины
+  function fivepostPointFromWidget(point) {
+    if (!point) return null;
+    var rawAddress = point.address;
+    var addressText = point.fullAddress || point.resultAddress ||
+      (typeof rawAddress === 'string' ? rawAddress : '');
+    var city = rawAddress && typeof rawAddress === 'object'
+      ? (rawAddress.city || '')
+      : (point.city || '');
+    return {
+      id: String(point.id || ''),
+      name: point.name || point.label || '',
+      address: addressText || '',
+      city: city,
+      type: point.type || ''
+    };
+  }
+
+  // Показать выбранную в виджете точку в панели под картой
+  function renderFivePostWidgetInfo(point) {
+    var info = document.getElementById('fivepost-point-info') ||
+      document.querySelector('[data-fivepost-point-info]');
+    if (!info) return;
+    var mapped = fivepostPointFromWidget(point);
+    if (!mapped || !mapped.id) {
+      info.textContent = 'Точка не выбрана';
+      return;
+    }
+    info.innerHTML = '<strong>' + esc(mapped.name) + '</strong><br>' +
+      esc(mapped.address) + (mapped.city ? ' · ' + esc(mapped.city) : '');
+  }
+
+  // Записать id точки в скрытое поле формы (и в state выбранную точку)
+  function setFivePostPointValue(value) {
+    var text = String(value || '');
+    state.fivepost.selectedId = text;
+    document.querySelectorAll('input[name="fivepost_point_id"]').forEach(function (input) {
+      input.value = text;
+    });
+    var form = document.querySelector('[data-checkout-form]');
+    if (form && form.elements && form.elements.fivepost_point_id) {
+      form.elements.fivepost_point_id.value = text;
+    }
+  }
+
+  // Сбросить выбранную точку 5Post (сменить город/поиск или вернуться к списку)
+  function clearFivePostSelection() {
+    state.fivepost.selectedPoint = null;
+    setFivePostPointValue('');
+    renderFivePostWidgetInfo(null);
+  }
+
+  // Блок выбора точки 5Post: карта виджета + запасной список из справочника.
+  // Блок скрыт, пока способ доставки не «5Post»; при выключенном флаге сервера
+  // не рисуется вовсе. Поля города/поиска и radio доступны с клавиатуры.
+  function fivepostMarkup() {
+    var fp = state.fivepost;
+    if (!fp.enabled) return '';
+    var isWidget = fp.view === 'widget';
+    return '<fieldset class="fivepost" data-fivepost hidden tabindex="-1" ' +
+        'aria-describedby="fivepost-hint fivepost-error">' +
+      '<legend class="fivepost__legend">Пункт выдачи 5Post</legend>' +
+      '<p class="checkout__note" id="fivepost-hint">Выберите постамат или ' +
+        'пункт выдачи 5Post. Сроки и стоимость доставки подтвердит менеджер.</p>' +
+      '<div class="fivepost__widget" data-fivepost-widget' +
+        (isWidget ? '' : ' hidden') + '>' +
+        '<div id="fivepost-map" class="fivepost__map" data-fivepost-map ' +
+          'role="region" aria-label="Карта пунктов выдачи 5Post"></div>' +
+        '<div id="fivepost-point-info" class="fivepost__point-info" ' +
+          'data-fivepost-point-info>Точка не выбрана</div>' +
+        '<button class="link-btn" type="button" data-fivepost-fallback>' +
+          'Выбрать из списка</button>' +
+      '</div>' +
+      '<div class="fivepost__list" data-fivepost-list' +
+        (isWidget ? ' hidden' : '') + '>' +
+        '<div class="fivepost__filters">' +
+          '<label class="field"><span>Город</span>' +
+            '<input type="text" name="fivepost_city" data-fivepost-city value="' +
+              esc(fp.city) + '" autocomplete="address-level2" ' +
+              'placeholder="Сочи"></label>' +
+          '<label class="field"><span>Поиск пункта</span>' +
+            '<input type="search" name="fivepost_query" data-fivepost-query value="' +
+              esc(fp.query) + '" placeholder="Улица, название или район"></label>' +
+        '</div>' +
+        '<div class="fivepost__points" data-fivepost-points role="radiogroup" ' +
+          'aria-label="Пункты выдачи 5Post">' + fivepostPointsMarkup() + '</div>' +
+      '</div>' +
+      '<p class="fivepost__error" id="fivepost-error" data-fivepost-error ' +
+        'role="alert"></p>' +
+      '<input type="hidden" name="fivepost_point_id" value="' +
+        esc(fp.selectedId) + '">' +
+    '</fieldset>';
+  }
+
+  // Перерисовать список точек и текст ошибки в уже открытой форме заказа
+  function renderFivePostPoints() {
+    document.querySelectorAll('[data-fivepost-points]').forEach(function (node) {
+      node.innerHTML = fivepostPointsMarkup();
+    });
+  }
+
+  // Подключить скрипт виджета 5Post (URL и ключ приходят из /config/)
+  function loadFivePostScript(url, onload, onerror) {
+    var script = document.createElement('script');
+    script.src = url;
+    script.async = true;
+    script.setAttribute('data-fivepost-widget', '1');
+    script.onload = onload;
+    script.onerror = onerror;
+    var holder = document.head || document.body;
+    if (!holder || typeof holder.appendChild !== 'function') {
+      onerror();
+      return null;
+    }
+    holder.appendChild(script);
+    return script;
+  }
+
+  // Создать карту виджета 5Post; при ошибке — запасной список точек
+  function createFivePostMap() {
+    var fp = state.fivepost;
+    var mapNode = document.querySelector('#fivepost-map');
+    // Форма могла перерисоваться: старый виджет держит отсоединённый узел —
+    // уничтожаем его и создаём карту заново в актуальном DOM
+    if (fp.widget && fp.mapNode !== mapNode) {
+      if (typeof fp.widget.destroy === 'function') {
+        try { fp.widget.destroy(); } catch (error) { /* уже не нужен */ }
+      }
+      fp.widget = null;
+      fp.mapNode = null;
+    }
+    if (fp.widget) return;
+    if (!mapNode || !window.fivepost ||
+        typeof window.fivepost.PickupPointsMap !== 'function') {
+      switchFivePostToList();
+      return;
+    }
+    try {
+      fp.mapNode = mapNode;
+      fp.widget = new window.fivepost.PickupPointsMap({
+        apikey: fp.widgetKey,
+        target: '#fivepost-map',
+        onSelectPoint: function (point) {
+          var mapped = fivepostPointFromWidget(point);
+          fp.selectedPoint = mapped;
+          setFivePostPointValue(mapped ? mapped.id : '');
+          renderFivePostWidgetInfo(point);
+          clearFivePostFormError();
+        },
+        onCancel: function () { clearFivePostSelection(); },
+        onInit: function () { /* карта готова */ }
+      });
+    } catch (error) {
+      fp.widget = null;
+      fp.mapNode = null;
+      switchFivePostToList();
+    }
+  }
+
+  // Виджет не загрузился/не настроен — показываем список точек без
+  // перерисовки формы, чтобы не потерять уже введённые контакты
+  function switchFivePostToList() {
+    var fp = state.fivepost;
+    if (fp.widget && typeof fp.widget.destroy === 'function') {
+      try { fp.widget.destroy(); } catch (error) { /* карта уже мертва */ }
+    }
+    if (fp.widgetTimer) {
+      window.clearTimeout(fp.widgetTimer);
+      fp.widgetTimer = null;
+    }
+    fp.widget = null;
+    fp.mapNode = null;
+    fp.widgetLoading = false;
+    fp.view = 'list';
+    document.querySelectorAll('[data-fivepost-widget]').forEach(function (node) {
+      node.hidden = true;
+    });
+    document.querySelectorAll('[data-fivepost-list]').forEach(function (node) {
+      node.hidden = false;
+    });
+    renderFivePostPoints();
+    ensureFivePostPoints();
+  }
+
+  // Инициализация выбранного режима: виджет 5Post или запасной список
+  function initFivePostWidget() {
+    var fp = state.fivepost;
+    if (fp.view !== 'widget') { ensureFivePostPoints(); return; }
+    if (!fp.widgetUrl || !fp.widgetKey) { switchFivePostToList(); return; }
+    var mapNode = document.querySelector('#fivepost-map');
+    if (fp.widget && fp.mapNode === mapNode && mapNode) return;
+    if (window.fivepost && typeof window.fivepost.PickupPointsMap === 'function') {
+      createFivePostMap();
+      return;
+    }
+    if (fp.widgetLoading) return;
+    fp.widgetLoading = true;
+    fp.widgetTimer = window.setTimeout(function () {
+      fp.widgetTimer = null;
+      if (!fp.widget) switchFivePostToList();
+    }, 8000);
+    var done = function () {
+      if (fp.widgetTimer) window.clearTimeout(fp.widgetTimer);
+      fp.widgetTimer = null;
+      fp.widgetLoading = false;
+      if (window.fivepost && typeof window.fivepost.PickupPointsMap === 'function') {
+        createFivePostMap();
+      } else {
+        switchFivePostToList();
+      }
+    };
+    var fail = function () {
+      if (fp.widgetTimer) window.clearTimeout(fp.widgetTimer);
+      fp.widgetTimer = null;
+      fp.widgetLoading = false;
+      switchFivePostToList();
+    };
+    loadFivePostScript(fp.widgetUrl, done, fail);
+  }
+
+  // Загрузить точки 5Post с сервера; устаревшие ответы отбрасываются
+  function loadFivePostPoints() {
+    var fp = state.fivepost;
+    if (!fp.enabled) return;
+    if (!api || typeof api.loadFivePostPoints !== 'function') {
+      fp.loading = false;
+      fp.loaded = true;
+      fp.error = 'Не удалось загрузить пункты 5Post.';
+      renderFivePostPoints();
+      return;
+    }
+    fp.requestId += 1;
+    var requestId = fp.requestId;
+    fp.loading = true;
+    fp.error = '';
+    renderFivePostPoints();
+    api.loadFivePostPoints({ city: fp.city, q: fp.query, limit: 50 })
+      .then(function (result) {
+        if (requestId !== fp.requestId) return;  // ответ на старый фильтр
+        fp.loading = false;
+        fp.loaded = true;
+        fp.points = (result && result.results) || [];
+        // Выбранная точка исчезла из новой выдачи — сбрасываем выбор
+        if (fp.selectedId && !fp.points.some(function (point) {
+          return String(point.id) === String(fp.selectedId);
+        })) {
+          clearFivePostSelection();
+        }
+        renderFivePostPoints();
+      })
+      .catch(function (error) {
+        if (requestId !== fp.requestId) return;
+        fp.loading = false;
+        fp.loaded = true;
+        fp.points = [];
+        fp.error = 'Не удалось загрузить пункты 5Post' +
+          (error && error.message ? ': ' + error.message : '.');
+        renderFivePostPoints();
+      });
+  }
+
+  // Debounce для полей города/поиска: не дёргаем API на каждый символ.
+  // requestId растёт сразу — ответ на старый запрос не примется даже в окне
+  // ожидания нового запроса.
+  function scheduleFivePostPointsLoad() {
+    var fp = state.fivepost;
+    fp.requestId += 1;
+    window.clearTimeout(fp.timer);
+    fp.timer = window.setTimeout(loadFivePostPoints, 300);
+  }
+
+  function ensureFivePostPoints() {
+    var fp = state.fivepost;
+    if (!fp.enabled || fp.loading) return;
+    if (!fp.loaded) loadFivePostPoints();
+  }
+
+  function initFivePostForCheckout() {
+    if (!state.fivepost.enabled) return;
+    if (state.fivepost.view === 'widget') {
+      initFivePostWidget();
+    } else {
+      renderFivePostPoints();
+      ensureFivePostPoints();
+    }
+  }
+
+  // Однократная загрузка публичного конфига 5Post при старте в API-режиме.
+  // Если сервер недоступен/эндпоинта нет — пункт 5Post просто не показываем.
+  function loadFivePostConfig() {
+    var fp = state.fivepost;
+    if (!api || dataSource !== 'api' ||
+        typeof api.loadFivePostConfig !== 'function') {
+      fp.configLoaded = true;
+      fp.enabled = false;
+      return;
+    }
+    if (fp.configLoading || fp.configLoaded) return;
+    fp.configLoading = true;
+    api.loadFivePostConfig().then(function (config) {
+      fp.configLoading = false;
+      fp.configLoaded = true;
+      fp.enabled = Boolean(config && config.enabled);
+      fp.widgetUrl = (config && config.widget_script_url) || '';
+      fp.widgetKey = (config && config.widget_api_key) || '';
+      fp.view = (fp.widgetUrl && fp.widgetKey) ? 'widget' : 'list';
+      // Форма уже могла быть открыта до ответа конфига — перерисовываем,
+      // чтобы добавить пункт «5Post» в список доставки. Введённые контакты
+      // сохраняем: пользователь мог успеть начать заполнять форму.
+      if (state.checkout && !state.order) {
+        var oldForm = document.querySelector('[data-checkout-form]');
+        var saved = null;
+        if (oldForm && oldForm.elements) {
+          saved = {
+            name: oldForm.elements.name ? oldForm.elements.name.value : '',
+            phone: oldForm.elements.phone ? oldForm.elements.phone.value : '',
+            email: oldForm.elements.email ? oldForm.elements.email.value : '',
+            agree: oldForm.elements.agree ? oldForm.elements.agree.checked : false,
+            delivery: oldForm.elements.delivery ? oldForm.elements.delivery.value : 'courier'
+          };
+        }
+        // Форма перерисуется — старый виджет держал бы отсоединённый узел
+        if (state.fivepost.widget) {
+          if (typeof state.fivepost.widget.destroy === 'function') {
+            try { state.fivepost.widget.destroy(); } catch (error) { /* уже не нужен */ }
+          }
+          state.fivepost.widget = null;
+          state.fivepost.mapNode = null;
+        }
+        renderCart();
+        if (saved) {
+          var newForm = document.querySelector('[data-checkout-form]');
+          if (newForm && newForm.elements) {
+            if (newForm.elements.name) newForm.elements.name.value = saved.name;
+            if (newForm.elements.phone) newForm.elements.phone.value = saved.phone;
+            if (newForm.elements.email) newForm.elements.email.value = saved.email;
+            if (newForm.elements.agree) newForm.elements.agree.checked = saved.agree;
+            if (newForm.elements.delivery) {
+              newForm.elements.delivery.value = saved.delivery;
+              if (saved.delivery === 'fivepost') {
+                onDeliveryChange(newForm.elements.delivery);
+              }
+            }
+          }
+        }
+        var select = document.querySelector('[data-delivery]');
+        if (!saved && select && select.value === 'fivepost') initFivePostForCheckout();
+      }
+    }).catch(function () {
+      fp.configLoading = false;
+      fp.configLoaded = true;
+      fp.enabled = false;
+    });
+  }
+
+  // Очистить текст ошибки валидации блока 5Post (при выборе точки/способа)
+  function clearFivePostFormError() {
+    document.querySelectorAll('[data-fivepost-error]').forEach(function (node) {
+      node.textContent = '';
+    });
+    var block = document.querySelector('[data-fivepost]');
+    if (block) {
+      block.classList.remove('is-invalid');
+      block.setAttribute('aria-invalid', 'false');
+    }
+  }
+
+  // Переключение способа доставки: показываем/прячем блок 5Post
+  function onDeliveryChange(select) {
+    var value = select && select.value;
+    var block = document.querySelector('[data-fivepost]');
+    if (block) block.hidden = value !== 'fivepost';
+    clearFivePostFormError();
+    if (value === 'fivepost') {
+      if (!state.fivepost.enabled) {
+        toast('Доставка 5Post пока недоступна');
+        return;
+      }
+      initFivePostForCheckout();
+    }
+  }
 
   function checkoutMarkup() {
     // Вошедшему подставляем контакты из профиля (регистрация/вход):
@@ -1041,11 +1517,15 @@
           '<input name="email" type="email" autocomplete="email" placeholder="anna@mail.ru" value="' +
             esc(user.email || '') + '"></label>' +
         '<label class="field"><span>Как получить</span>' +
-          '<select name="delivery">' +
+          '<select name="delivery" data-delivery>' +
             '<option value="courier">Курьер по Сочи</option>' +
             '<option value="post">Почта России</option>' +
             '<option value="pickup">Самовывоз: Сочи, Дагомыс</option>' +
+            (state.fivepost.enabled
+              ? '<option value="fivepost">5Post: постамат или ПВЗ</option>'
+              : '') +
           '</select></label>' +
+        fivepostMarkup() +
         '<label class="check"><input type="checkbox" name="agree" required>' +
           'Согласен с условиями обработки персональных данных</label>' +
         '<div class="sum sum--total"><span>К оплате</span><b>' + money(cartTotal()) + '</b></div>' +
@@ -1056,10 +1536,23 @@
 
   function orderDoneMarkup() {
     var order = state.order || {};
+    var fivepost = '';
+    if (order.delivery === 'fivepost') {
+      var point = order.fivepost_point || {};
+      var address = point.address || point.full_address || point.name || '';
+      fivepost = '<p class="order-done__delivery">Доставка: 5Post' +
+        (address ? ', пункт: ' + esc(address) : '') + '</p>';
+      if (order.track) {
+        fivepost += '<p class="small"><a class="order-done__track" target="_blank" ' +
+          'rel="noopener" href="https://fivepost.ru/tracking?id=' +
+          encodeURIComponent(order.track) + '">Отследить заказ 5Post</a></p>';
+      }
+    }
     return '<div class="order-done">' +
         '<div class="order-done__mark">' + icons.check + '</div>' +
         '<p class="order-done__num">Заказ ' + esc(order.number || '') + '</p>' +
         '<h3>Спасибо, заказ принят</h3>' +
+        fivepost +
         '<p>Мы проверим сохранность экземпляров, упакуем в крафт и защитный бокс и позвоним по номеру ' +
           esc(order.phone || '') + ' в течение рабочего дня.</p>' +
         (order.email ? '<p class="small">Подтверждение отправили на ' + esc(order.email) + '.</p>' : '') +
@@ -1085,12 +1578,16 @@
     if (!items.length) {
       body.innerHTML = emptyMarkup('Корзина пуста',
         'Загляните в каталог — у каждой книги есть история, а у некоторых ещё и экслибрис.');
-      foot.innerHTML = '<p class="checkout__note">Доставка курьером по Сочи и Почтой России. ' +
+      foot.innerHTML = '<p class="checkout__note">Доставка: курьер по Сочи, ' +
+        'Почта России, 5Post (постамат/ПВЗ) или самовывоз. ' +
         'Каждый экземпляр упаковываем вручную.</p>';
       return;
     }
 
-    body.innerHTML = items.map(cartItemMarkup).join('');
+    body.innerHTML = items.map(cartItemMarkup).join('') +
+      // Рекомендации внизу корзины: слот наполняет renderCartRecommendations()
+      '<section class="recs recs--cart" data-cart-recs hidden></section>';
+    renderCartRecommendations();
     foot.innerHTML = '' +
       '<div class="sum"><span>Книги (' + items.length + ')</span><span>' + money(cartTotal()) + '</span></div>' +
       '<div class="sum"><span>Доставка</span><span>По тарифу</span></div>' +
@@ -1439,13 +1936,10 @@
             '<p class="book-detail__price">' + money(book.price) +
               (book.oldPrice ? ' <span class="price--old">' + money(book.oldPrice) + '</span>' : '') +
             '</p>' +
-            (sold
-              // Проданная книга: вместо кнопки «Купить» — плашка «Продано»
-              ? soldMarkup()
-              : '<button class="btn btn--primary' + (added ? ' is-added' : '') + '" type="button" ' +
-                  'data-add="' + esc(book.id) + '" aria-label="' +
-                  (added ? 'Убрать из корзины: ' : 'Добавить в корзину: ') + esc(book.title) + '">' + icons.bag +
-                  '<span data-add-label>' + buyLabel(added) + '</span></button>') +
+            bookActionsMarkup(book, added, {
+              className: 'btn btn--primary',
+              labelAttr: ' data-add-label'
+            }) +
             '<button class="fav-btn" type="button" data-fav="' + esc(book.id) + '" ' +
               'aria-pressed="' + fav + '">' + icons.heart +
               '<span data-fav-label>' + (fav ? 'В избранном' : 'В избранное') + '</span></button>' +
@@ -1455,7 +1949,175 @@
               ? 'Экземпляр уже продан — он был единственным.'
               : 'Единственный экземпляр. Упаковка, доставка и страховка — за наш счёт.') + '</p>' +
         '</div>' +
+        // Рекомендации внизу карточки: пустой слот, наполняет loadBookRecommendations()
+        '<section class="recs recs--detail" data-recommendations="' + esc(book.id) + '" hidden></section>' +
       '</div>';
+  }
+
+  /* ---------- Рекомендации: карусель похожих книг ---------- */
+
+  // Сколько карточек просим у сервера: максимум рекомендаций — 15
+  // (решение человека 2026-12-19; потолок сервера тоже 15)
+  var RECS_LIMIT = 15;
+  // Кэш рекомендаций карточки в памяти: id книги -> массив книг. Повторное
+  // открытие той же книги не дёргает сеть; сбрасывается при обновлении
+  // каталога (resetRecsCaches) и перезагрузкой страницы.
+  var recsCache = {};
+  // Кэш рекомендаций корзины: строка id («12,34») -> массив книг
+  var cartRecsCache = {};
+  // Запросы «в полёте»: пока ответ не пришёл, второй такой же не отправляем
+  var recsPending = {};
+  var cartRecsPending = {};
+  // Книга, которую openBook() догружает по id (id -> true, пока идёт запрос)
+  var bookPending = {};
+  // Поколение кэша рекомендаций: растёт при сбросе. Ответ, пришедший после
+  // сброса (запрос ушёл до обновления каталога), в кэш уже не пишем.
+  var recsGeneration = 0;
+
+  // Сброс кэшей рекомендаций: пришёл свежий каталог (после заказа, смены
+  // фильтров) — старые цены и остатки из лент могли устареть
+  function resetRecsCaches() {
+    recsGeneration += 1;
+    recsCache = {};
+    cartRecsCache = {};
+  }
+
+  // Заголовки блоков: в карточке — «Похожие книги», в корзине — «Смотрите также»
+  var RECS_TITLE_BOOK = 'Похожие книги';
+  var RECS_TITLE_CART = 'Смотрите также';
+
+  // Одна карточка рекомендации: мини-обложка, название, автор, цена/плашка.
+  // Клик по карточке открывает книгу (data-open-book — общий обработчик).
+  // Обложка без фото рисуется спанами (а не coverMarkup): внутри <button>
+  // допустимы только строчные элементы, <div> там был бы невалидным HTML.
+  function recCardMarkup(book) {
+    var sold = isSold(book);
+    var photo = cleanPhoto(
+      (book.thumbs && book.thumbs[0]) || book.photo || (book.photos && book.photos[0])
+    );
+    var cover = book.cover || {};
+    var coverHtml = '<span class="cover cover--' + esc(cover.pattern || 'frame') + '" ' +
+        'style="--cover-bg:' + esc(cover.bg || '#3B2F55') + ';' +
+        '--cover-fg:' + esc(cover.fg || '#EDE4F7') + ';' +
+        '--cover-accent:' + esc(cover.accent || '#B79BD8') + '">' +
+        '<span class="cover__rule"></span>' +
+        '<span class="cover__title">' + esc(book.title) + '</span>' +
+      '</span>';
+    return '<li class="rec-card">' +
+        '<button class="rec-card__open" type="button" data-open-book="' + esc(book.id) + '" ' +
+          'aria-label="Открыть книгу «' + esc(book.title) + '»">' +
+          '<span class="rec-card__media">' +
+            (photo
+              ? '<img class="rec-card__img" src="' + esc(photo) + '" alt="" loading="lazy" decoding="async">'
+              : coverHtml) +
+          '</span>' +
+          '<span class="rec-card__title">' + esc(book.title) + '</span>' +
+          '<span class="rec-card__author">' + esc(book.author) + '</span>' +
+        '</button>' +
+        '<div class="rec-card__foot">' +
+          (sold
+            // Проданная книга остаётся в ленте, но с плашкой вместо цены
+            ? '<span class="rec-card__sold">Продано</span>'
+            : '<span class="rec-card__price">' + money(book.price) + '</span>') +
+        '</div>' +
+      '</li>';
+  }
+
+  // Горизонтальная лента карточек-рекомендаций
+  function recsTrackMarkup(books) {
+    return '<ul class="recs__track">' + books.map(recCardMarkup).join('') + '</ul>';
+  }
+
+  // Слот рекомендаций по id книги: в модалке открыта именно эта книга?
+  // openModal() каждый раз переписывает содержимое, поэтому проверяем атрибут.
+  function findRecsSlot(id) {
+    var slot = document.querySelector('[data-recommendations]');
+    if (!slot) return null;
+    if (slot.getAttribute('data-recommendations') !== String(id)) return null;
+    return slot;
+  }
+
+  // Наполняет слот лентой рекомендаций. Пустой список — слот остаётся скрытым.
+  // Книгу из ленты кладём в byId, только если её там ещё нет: свежая карточка
+  // каталога (цена, остаток) важнее копии из рекомендаций.
+  function fillRecsSlot(slot, books, title) {
+    if (!slot) return;
+    var list = (books || []).filter(function (book) { return book && book.id; });
+    if (!list.length) return;
+    list.forEach(function (book) {
+      if (!byId[book.id]) byId[book.id] = book;
+    });
+    slot.innerHTML = '<h3 class="recs__title">' + esc(title) + '</h3>' + recsTrackMarkup(list);
+    slot.hidden = false;
+  }
+
+  // Рекомендации для открытой карточки книги: сеть один раз на книгу
+  function loadBookRecommendations(id) {
+    var slot = findRecsSlot(id);
+    if (!slot) return;
+    if (Object.prototype.hasOwnProperty.call(recsCache, id)) {
+      fillRecsSlot(slot, recsCache[id], RECS_TITLE_BOOK);
+      return;
+    }
+    if (!api || typeof api.loadRecommendations !== 'function') return;
+    // Пока запрос в полёте (двойной клик, повторное открытие) — второй не шлём
+    if (recsPending[id]) return;
+    recsPending[id] = true;
+    var generation = recsGeneration;
+    api.loadRecommendations(id, RECS_LIMIT).then(function (list) {
+      delete recsPending[id];
+      // Пока грузили, каталог обновили (сброс кэша) — ответ уже неактуален
+      if (generation !== recsGeneration) return;
+      recsCache[id] = list || [];
+      // Пока грузили, могли открыть другую книгу — наполняем только свой слот
+      var current = findRecsSlot(id);
+      if (current) fillRecsSlot(current, recsCache[id], RECS_TITLE_BOOK);
+    }).catch(function () {
+      delete recsPending[id];
+      // Сеть недоступна или 404 — блок рекомендаций просто не показываем
+    });
+  }
+
+  // Ключ кэша рекомендаций корзины: id книг по возрастанию через запятую.
+  // Корзина хранит id строками — сортируем, чтобы «12,34» и «34,12» были одним ключом.
+  function cartRecsKey() {
+    return cartList().map(function (book) { return String(book.id); }).sort().join(',');
+  }
+
+  // Рекомендации внизу корзины: подбор по всем книгам корзины (сумма схожести).
+  // Слот живёт внутри тела корзины и перерисовывается вместе с ним, поэтому
+  // список книг кэшируем в памяти по набору id — повторной сети не будет.
+  function renderCartRecommendations() {
+    var slot = document.querySelector('[data-cart-recs]');
+    if (!slot) return;
+    var key = cartRecsKey();
+    if (!key) {
+      slot.innerHTML = '';
+      slot.hidden = true;
+      return;
+    }
+    if (Object.prototype.hasOwnProperty.call(cartRecsCache, key)) {
+      fillRecsSlot(slot, cartRecsCache[key], RECS_TITLE_CART);
+      return;
+    }
+    if (!api || typeof api.loadCartRecommendations !== 'function') return;
+    // Пока запрос за этот набор id в полёте — второй не отправляем
+    if (cartRecsPending[key]) return;
+    cartRecsPending[key] = true;
+    var generation = recsGeneration;
+    api.loadCartRecommendations(key.split(','), RECS_LIMIT).then(function (list) {
+      delete cartRecsPending[key];
+      // Каталог обновили, пока грузили (сброс кэша) — ответ уже неактуален
+      if (generation !== recsGeneration) return;
+      cartRecsCache[key] = list || [];
+      // Корзина могла измениться, пока грузили: наполняем, только если набор тот же
+      if (cartRecsKey() !== key) return;
+      var current = document.querySelector('[data-cart-recs]');
+      if (current) fillRecsSlot(current, cartRecsCache[key], RECS_TITLE_CART);
+    }).catch(function () {
+      delete cartRecsPending[key];
+      /* сеть недоступна — блок в корзине просто не показываем */
+    });
   }
 
   /* ---------- Синхронизация кнопок ---------- */
@@ -1892,8 +2554,27 @@
 
   function openBook(id) {
     var book = byId[id];
-    if (!book) return;
+    if (!book) {
+      // Книги нет в загруженном каталоге (например, из ленты рекомендаций
+      // другой страницы корзины) — берём её у API, как в openDeepLinkedBook().
+      // Пока запрос в полёте, повторный клик второй такой же не шлёт.
+      if (api && typeof api.loadBook === 'function' && !bookPending[id]) {
+        bookPending[id] = true;
+        api.loadBook(id).then(function (loaded) {
+          delete bookPending[id];
+          if (!loaded || !loaded.id) return;
+          byId[loaded.id] = loaded;
+          openBook(loaded.id);
+        }).catch(function () {
+          delete bookPending[id];
+          /* книги нет на витрине или сеть недоступна — молча остаёмся на месте */
+        });
+      }
+      return;
+    }
     openModal(bookDetailMarkup(book));
+    // Рекомендации внизу карточки грузим после показа: карточка не ждёт сеть
+    loadBookRecommendations(book.id);
   }
 
   function closeBookModal() {
@@ -2048,6 +2729,32 @@
       return;
     }
 
+    // 5Post: без выбранной точки заказ не отправляем (сервер тоже проверит)
+    var deliveryValue = form.elements.delivery ? form.elements.delivery.value : 'courier';
+    if (deliveryValue === 'fivepost') {
+      if (!state.fivepost.enabled) {
+        toast('Доставка 5Post пока недоступна');
+        return;
+      }
+      var pointField = form.elements.fivepost_point_id;
+      var pointValue = pointField && pointField.value
+        ? String(pointField.value).trim()
+        : '';
+      if (!pointValue) {
+        var fivepostBlock = document.querySelector('[data-fivepost]');
+        if (fivepostBlock) {
+          fivepostBlock.classList.add('is-invalid');
+          fivepostBlock.setAttribute('aria-invalid', 'true');
+          if (typeof fivepostBlock.focus === 'function') fivepostBlock.focus();
+        }
+        document.querySelectorAll('[data-fivepost-error]').forEach(function (node) {
+          node.textContent = 'Выберите пункт выдачи 5Post';
+        });
+        toast('Выберите пункт выдачи 5Post');
+        return;
+      }
+    }
+
     // Пока форма была открыта, книги могли распродать: корзина опустела —
     // честно говорим об этом, иначе заказ ушёл бы пустым и сервер ответил
     // бы непонятным empty_cart
@@ -2076,7 +2783,9 @@
       name: name.value.trim(),
       phone: phone.value.trim(),
       email: email.value.trim(),
-      delivery: form.elements.delivery.value,
+      delivery: deliveryValue,
+      fivepost_point: deliveryValue === 'fivepost' ? state.fivepost.selectedPoint : null,
+      track: '',
       total: total,
       // Считаем только доступные книги: проданные в корзине не участвуют
       count: cartList().length
@@ -2120,26 +2829,49 @@
 
   function sendOrderToServer(form) {
     var button = form.querySelector('button[type="submit"]');
+    var delivery = form.elements.delivery.value;
     var payload = {
       name: form.elements.name.value.trim(),
       phone: form.elements.phone.value.trim(),
       email: form.elements.email.value.trim(),
-      delivery: form.elements.delivery.value,
+      delivery: delivery,
       comment: '',
       // Только доступные книги: проданные (stock=0) сервер отклонит
       items: cartList().map(function (book) { return { id: Number(book.id), qty: 1 }; })
     };
+    if (delivery === 'fivepost') {
+      payload.fivepost_point_id = String(
+        form.elements.fivepost_point_id ? form.elements.fivepost_point_id.value : ''
+      ).trim();
+    }
 
     if (button) button.disabled = true;
     toast('Отправляем заказ…');
 
     api.sendOrder(payload).then(function (result) {
+      var fivepostPoint = null;
+      if (delivery === 'fivepost') {
+        fivepostPoint = state.fivepost.selectedPoint;
+        // Сервер возвращает снимок точки из БД — он главнее локального
+        if (result && result.delivery && result.delivery.point) {
+          var point = result.delivery.point;
+          fivepostPoint = {
+            id: point.id || '',
+            name: point.name || '',
+            address: point.address || point.full_address || '',
+            city: point.city || '',
+            type: point.type || ''
+          };
+        }
+      }
       state.order = {
         number: result.number,
         name: payload.name,
         phone: payload.phone,
         email: payload.email,
         delivery: payload.delivery,
+        fivepost_point: fivepostPoint,
+        track: (result && (result.track || result.fivepost_track)) || '',
         total: Number(result.total) || 0,
         count: payload.items.length
       };
@@ -2264,9 +2996,22 @@
       return;
     }
 
+    if (target.closest('[data-fivepost-retry]')) {
+      loadFivePostPoints();
+      return;
+    }
+
+    if (target.closest('[data-fivepost-fallback]')) {
+      clearFivePostSelection();
+      switchFivePostToList();
+      return;
+    }
+
     if (target.closest('[data-checkout]')) {
       state.checkout = true;
       state.order = null;
+      clearFivePostSelection();
+      if (!state.fivepost.configLoaded) loadFivePostConfig();
       renderCart();
       // Цены и остатки могли устареть в кэше: перед вводом данных тянем свежий
       // каталог. Ответ обычно 304, так что это дешёво.
@@ -2275,6 +3020,13 @@
     }
 
     if (target.closest('[data-checkout-back]')) {
+      if (state.fivepost.widgetTimer) {
+        window.clearTimeout(state.fivepost.widgetTimer);
+        state.fivepost.widgetTimer = null;
+      }
+      window.clearTimeout(state.fivepost.timer);
+      state.fivepost.timer = null;
+      state.fivepost.widgetLoading = false;
       state.checkout = false;
       state.order = null;
       renderCart();
@@ -2363,12 +3115,50 @@
         node.textContent = money(state.maxPrice);
       });
       refreshCatalog();
+      return;
+    }
+
+    if (input.matches('[data-fivepost-city]')) {
+      state.fivepost.city = String(input.value || '');
+      clearFivePostSelection();
+      scheduleFivePostPointsLoad();
+      return;
+    }
+
+    if (input.matches('[data-fivepost-query]')) {
+      state.fivepost.query = String(input.value || '');
+      clearFivePostSelection();
+      scheduleFivePostPointsLoad();
     }
   }
 
   function onChange(event) {
     var input = event.target;
     if (!input.matches) return;
+
+    if (input.matches('[data-delivery]')) {
+      onDeliveryChange(input);
+      return;
+    }
+
+    if (input.matches('[data-fivepost-point]')) {
+      var pointId = String(input.value || '');
+      var selected = null;
+      state.fivepost.points.forEach(function (point) {
+        if (String(point.id) === pointId) selected = point;
+      });
+      state.fivepost.selectedId = pointId;
+      state.fivepost.selectedPoint = selected ? {
+        id: pointId,
+        name: selected.name || '',
+        address: selected.full_address || selected.address || '',
+        city: selected.city || '',
+        type: selected.type || selected.point_type || ''
+      } : { id: pointId, name: '', address: '', city: '', type: '' };
+      setFivePostPointValue(pointId);
+      clearFivePostFormError();
+      return;
+    }
 
     if (input.matches('[data-condition]')) {
       var index = state.conditions.indexOf(input.value);
@@ -2562,6 +3352,9 @@
     // Каталог из БД: страница стартует пустой, данные приходят из API.
     // Фильтры (жанры, сохранность) — тоже из API.
     if (api) {
+      // Публичный конфиг 5Post: если флаг на сервере включён, в форме заказа
+      // появится пункт «5Post»; ошибка запроса просто скрывает его
+      loadFivePostConfig();
       // Кэш отдаёт фильтры сразу, свежие приходят вторым вызовом
       function applyFilters(filters) {
         if (filters.categories && filters.categories.length) categories = filters.categories;

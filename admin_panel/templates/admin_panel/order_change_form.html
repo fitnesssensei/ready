@@ -1,0 +1,34 @@
+{% extends "admin_panel/change_form.html" %}
+{% load i18n %}
+
+{# Кнопки управления отправлением 5Post в карточке заказа #}
+{% block object-tools-items %}
+    {% if original and original.delivery == "fivepost" and has_change_permission %}
+        {% if not original.fivepost_order_id %}
+            <li>
+                <form method="post" action="{% url 'admin:admin_panel_order_fivepost_create' original.pk %}" style="display:inline">
+                    {% csrf_token %}
+                    <button type="submit" class="button">Создать отправление 5Post</button>
+                </form>
+            </li>
+        {% else %}
+            <li>
+                <a href="{% url 'admin:admin_panel_order_fivepost_label' original.pk %}" class="historylink">Скачать этикетку 5Post</a>
+            </li>
+            <li>
+                <form method="post" action="{% url 'admin:admin_panel_order_fivepost_refresh' original.pk %}" style="display:inline">
+                    {% csrf_token %}
+                    <button type="submit" class="button">Обновить статус 5Post</button>
+                </form>
+            </li>
+            <li>
+                <form method="post" action="{% url 'admin:admin_panel_order_fivepost_cancel' original.pk %}" style="display:inline"
+                      onsubmit="return confirm('Отменить отправление 5Post? После отмены нельзя создать новое отправление с тем же senderOrderId или штрихкодом.');">
+                    {% csrf_token %}
+                    <button type="submit" class="button">Отменить отправление 5Post</button>
+                </form>
+            </li>
+        {% endif %}
+    {% endif %}
+    {{ block.super }}
+{% endblock %}

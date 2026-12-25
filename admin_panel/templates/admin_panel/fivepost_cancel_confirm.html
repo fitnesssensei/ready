@@ -1,0 +1,33 @@
+{% extends "admin/base_site.html" %}
+{% load i18n %}
+
+{% block content %}
+<div id="content-main">
+    <h1>{{ title }}</h1>
+    <form method="post" action="{% url 'admin:admin_panel_order_changelist' %}">
+        {% csrf_token %}
+        {% for pk in selected %}
+            <input type="hidden" name="{{ action_checkbox_name }}" value="{{ pk }}">
+        {% endfor %}
+        <input type="hidden" name="action" value="{{ action }}">
+        <input type="hidden" name="fivepost_cancel_confirmed" value="1">
+        <input type="hidden" name="select_across" value="0">
+        <input type="hidden" name="index" value="0">
+
+        <p>Будут отменены отправления 5Post для выбранных заказов:</p>
+        <ul>
+            {% for order in queryset %}
+                <li>{{ order.number }} — {{ order.customer_name }}</li>
+            {% endfor %}
+        </ul>
+        <p><strong>Внимание:</strong> после отмены нельзя создать новое отправление 5Post
+            с теми же senderOrderId или штрихкодом. 5Post также не отменяет заказы
+            в статусах NEW, DONE и CANCELLED.</p>
+
+        <div class="submit-row">
+            <input type="submit" value="Отменить отправления 5Post" class="default">
+            <a href="{% url 'admin:admin_panel_order_changelist' %}" class="button cancel-link">Назад</a>
+        </div>
+    </form>
+</div>
+{% endblock %}

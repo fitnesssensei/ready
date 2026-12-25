@@ -11,6 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { execFileSync } = require('child_process');
+const { minifyCss, minifyJs } = require('./minify');
 
 // Одна адаптивная страница: отдельные desktop.html и mobile.html больше не собираются
 const PAGES = ['index.html'];
@@ -74,13 +75,15 @@ function fileDataUri(file) {
 function inlineCssFile(cssFile) {
   const cssDir = path.dirname(cssFile);
   const css = fs.readFileSync(cssFile, 'utf8');
-  return css.replace(/url\('([^']+)'\)/g, (whole, rel) => {
+  const inlined = css.replace(/url\('([^']+)'\)/g, (whole, rel) => {
     if (/^(data:|https?:)/.test(rel)) return whole;
     const target = path.resolve(cssDir, rel);
     if (!fs.existsSync(target)) return whole;
     if (FONT_RE.test(target)) return "url('" + fontPublicUrl(target) + "')";
     return "url('" + fileDataUri(target) + "')";
   });
+  // В dist уходит сжатый CSS; исходники в assets/ остаются читаемыми
+  return minifyCss(inlined);
 }
 
 // Шрифты отдельными файлами: assets/fonts/*.woff2 ->
@@ -108,7 +111,9 @@ function inlineAssets(html, root) {
     '<style data-inlined="' + href + '">\n' + inlineCssFile(path.join(root, href)) + '\n</style>');
 
   result = result.replace(/<script src="([^"]+)"><\/script>/g, (whole, src) =>
-    '<script data-inlined="' + src + '">\n' + fs.readFileSync(path.join(root, src), 'utf8') + '\n</script>');
+    '<script data-inlined="' + src + '">\n' +
+      minifyJs(fs.readFileSync(path.join(root, src), 'utf8')) +
+      '\n</script>');
 
   return result;
 }

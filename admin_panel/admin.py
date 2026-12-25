@@ -1,23 +1,33 @@
+import io
 import logging
 import re
 import uuid
 
 from django.conf import settings
 from django.contrib import admin, messages
+from django.contrib.admin import helpers as admin_helpers
 from django.core.cache import cache
+from django.core.exceptions import PermissionDenied
 from django.core.files.storage import default_storage
 from django.db import transaction
 from django.db.models import BigIntegerField, Case, Count, F, Q, Value, When
 from django.db.models.functions import Cast
-from django.http import JsonResponse
-from django.shortcuts import redirect
+from django.http import FileResponse, HttpResponseNotAllowed, JsonResponse
+from django.shortcuts import get_object_or_404, redirect
+from django.template.response import TemplateResponse
 from django.urls import path, reverse
+from django.utils.html import format_html
 
 from .models import (
-    Book, Category, EksmoBook, ManualBook, Order, OrderItem, OzonBook, OzonTemplate, Subscription,
+    Book, Category, EksmoBook, ManualBook, Order, OrderItem, OzonBook, OzonTemplate,
+    RecommendationRule, Subscription,
 )
 from . import photo_zip, storage_s3  # фото: облако (S3) и распаковка .zip
 from .constants import MAX_BOOK_PHOTOS, MAX_CLOUD_PHOTO_DELETES  # лимиты фото
+from .fivepost_service import (
+    FivePostError, cancel_shipment, create_shipment,
+    fivepost_requires_attention, get_labels_data, sync_statuses, tracking_url,
+)
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin  # ← для кастомной админки пользователей
 from django.contrib.auth.models import User  # ← стандартная модель пользователя
 from .widgets import MultipleImageWidget, TagInputWidget
@@ -1188,12 +1198,26 @@ class OrderItemInline(admin.TabularInline):
 
 @admin.register(Order)
 class OrderAdmin(admin.ModelAdmin):
+    change_form_template = 'admin_panel/order_change_form.html'
     list_display = (
-        'number', 'customer_name', 'phone', 'items_count', 'total', 'delivery', 'status', 'created_at',
+        'number', 'customer_name', 'phone', 'items_count', 'total', 'delivery',
+        'fivepost_status', 'fivepost_attention', 'fivepost_barcode',
+        'status', 'created_at',
     )
-    list_filter = ('status', 'delivery', ('created_at', admin.DateFieldListFilter))
+    list_filter = (
+        'status', 'delivery', 'fivepost_status',
+        ('created_at', admin.DateFieldListFilter),
+    )
     search_fields = ('number', 'customer_name', 'phone', 'email')
-    readonly_fields = ('number', 'total', 'created_at', 'updated_at')
+    readonly_fields = (
+        'number', 'total', 'created_at', 'updated_at',
+        'fivepost_point_id', 'fivepost_point_mdm', 'fivepost_point_name',
+        'fivepost_point_address', 'fivepost_point_city', 'fivepost_point_type',
+        'fivepost_sender_order_id', 'fivepost_order_id', 'fivepost_barcode',
+        'fivepost_tracking_link', 'fivepost_status', 'fivepost_execution_status',
+        'fivepost_mile_type', 'fivepost_status_at', 'fivepost_error',
+        'delivery_cost',
+    )
     date_hierarchy = 'created_at'
     ordering = ('-created_at',)
     inlines = (OrderItemInline,)
@@ -1204,18 +1228,291 @@ class OrderAdmin(admin.ModelAdmin):
         ('Покупатель', {
             'fields': ('customer_name', 'phone', 'email'),
         }),
+        ('Доставка 5Post', {
+            'fields': (
+                'fivepost_point_name', 'fivepost_point_address',
+                'fivepost_point_city', 'fivepost_point_type', 'fivepost_point_id',
+                'fivepost_point_mdm', 'fivepost_sender_order_id',
+                'fivepost_order_id', 'fivepost_barcode', 'fivepost_tracking_link',
+                'fivepost_status', 'fivepost_execution_status',
+                'fivepost_mile_type', 'fivepost_status_at', 'fivepost_error',
+                'delivery_cost',
+            ),
+            'classes': ('collapse',),
+        }),
         ('Служебное', {
             'fields': ('created_at', 'updated_at'),
             'classes': ('collapse',),
         }),
     )
+    actions = (
+        'create_fivepost_shipment', 'refresh_fivepost_status',
+        'download_fivepost_labels', 'cancel_fivepost_shipment',
+    )
 
     def get_queryset(self, request):
         return super().get_queryset(request).prefetch_related('items')
 
+    def get_actions(self, request):
+        """Скрываем действия 5Post от staff без права change_order."""
+        actions = super().get_actions(request)
+        if not self._fivepost_change_allowed(request):
+            for name in self.actions:
+                actions.pop(name, None)
+        return actions
+
     @admin.display(description='Позиций')
     def items_count(self, obj):
         return sum(item.qty for item in obj.items.all())
+
+    @admin.display(description='5Post требует внимания')
+    def fivepost_attention(self, obj):
+        """REJECTED/UNCLAIMED/PROBLEM не меняют статус, но видны в списке."""
+        if fivepost_requires_attention(obj.fivepost_status):
+            return 'Требует внимания'
+        return ''
+
+    @admin.display(description='Отслеживание 5Post')
+    def fivepost_tracking_link(self, obj):
+        """Ссылка на tracking 5Post по clientOrderId (номер заказа)."""
+        url = tracking_url(obj)
+        if obj.delivery != 'fivepost' or not url:
+            return '—'
+        return format_html(
+            '<a href="{}" target="_blank" rel="noopener">{}</a>', url, url,
+        )
+
+    def _fivepost_change_allowed(self, request):
+        """Права staff + change_order (суперпользователь проходит всегда)."""
+        user = request.user
+        return bool(
+            user and user.is_active and user.is_staff
+            and (user.is_superuser or user.has_perm('admin_panel.change_order'))
+        )
+
+    def _fivepost_deny_message(self, request):
+        self.message_user(
+            request, 'Недостаточно прав для управления отправлениями 5Post.',
+            messages.ERROR,
+        )
+
+
+    @admin.action(description='Создать отправление 5Post')
+    def create_fivepost_shipment(self, request, queryset):
+        """Создать отправления 5Post для выбранных заказов (идемпотентно)."""
+        if not self._fivepost_change_allowed(request):
+            self._fivepost_deny_message(request)
+            return None
+        created = 0
+        errors = 0
+        for order in queryset:
+            if order.delivery != 'fivepost':
+                continue
+            try:
+                create_shipment(order)
+                created += 1
+            except FivePostError as exc:
+                errors += 1
+                self.message_user(
+                    request, f'Заказ {order.number}: {exc}', messages.ERROR,
+                )
+        if errors and not created:
+            return None
+        if created:
+            self.message_user(
+                request, f'Отправления 5Post созданы: {created}',
+                messages.SUCCESS,
+            )
+        if not created and not errors:
+            self.message_user(
+                request, 'Среди выбранных заказов нет заказов с доставкой 5Post.',
+                messages.WARNING,
+            )
+        return None
+
+    @admin.action(description='Обновить статус 5Post')
+    def refresh_fivepost_status(self, request, queryset):
+        """Обновить статусы 5Post (лимит 1 раз в час на заказ)."""
+        if not self._fivepost_change_allowed(request):
+            self._fivepost_deny_message(request)
+            return None
+        stats = sync_statuses(queryset, force=False)
+        summary = (
+            f"Статусы 5Post: проверено {stats['checked']}, "
+            f"обновлено {stats['updated']}, пропущено {stats['skipped']}"
+        )
+        if stats['errors']:
+            first = (stats.get('error_messages') or [''])[0]
+            self.message_user(
+                request, f'{summary}; ошибок: {stats["errors"]}. {first}',
+                messages.ERROR,
+            )
+        elif stats['updated']:
+            self.message_user(request, summary, messages.SUCCESS)
+        else:
+            self.message_user(
+                request,
+                f'{summary}. Заказы моложе лимита 1 час или уже завершены.',
+                messages.WARNING,
+            )
+        return None
+
+    @admin.action(description='Скачать этикетку 5Post')
+    def download_fivepost_labels(self, request, queryset):
+        """Скачать PDF/ZIP этикетки для выбранных отправлений."""
+        if not self._fivepost_change_allowed(request):
+            self._fivepost_deny_message(request)
+            return None
+        try:
+            body, content_type, filename = get_labels_data(queryset)
+        except FivePostError as exc:
+            self.message_user(request, f'5Post: {exc}', messages.ERROR)
+            return None
+        return FileResponse(
+            io.BytesIO(body), content_type=content_type,
+            as_attachment=True, filename=filename,
+        )
+
+    def get_urls(self):
+        urls = super().get_urls()
+        custom = [
+            path(
+                'fivepost/label/<int:order_id>/',
+                self.admin_site.admin_view(self.fivepost_label_view),
+                name='admin_panel_order_fivepost_label',
+            ),
+            path(
+                'fivepost/create/<int:order_id>/',
+                self.admin_site.admin_view(self.fivepost_create_view),
+                name='admin_panel_order_fivepost_create',
+            ),
+            path(
+                'fivepost/refresh/<int:order_id>/',
+                self.admin_site.admin_view(self.fivepost_refresh_view),
+                name='admin_panel_order_fivepost_refresh',
+            ),
+            path(
+                'fivepost/cancel/<int:order_id>/',
+                self.admin_site.admin_view(self.fivepost_cancel_view),
+                name='admin_panel_order_fivepost_cancel',
+            ),
+        ]
+        return custom + urls
+
+    def fivepost_label_view(self, request, order_id):
+        """Скачать этикетку одного заказа из карточки админки."""
+        if not self._fivepost_change_allowed(request):
+            raise PermissionDenied
+        order = get_object_or_404(Order, pk=order_id)
+        try:
+            body, content_type, filename = get_labels_data([order])
+        except FivePostError as exc:
+            self.message_user(request, f'5Post: {exc}', messages.ERROR)
+            return redirect('admin:admin_panel_order_change', order.pk)
+        return FileResponse(
+            io.BytesIO(body), content_type=content_type,
+            as_attachment=True, filename=filename,
+        )
+
+
+    @admin.action(description='Отменить отправление 5Post')
+    def cancel_fivepost_shipment(self, request, queryset):
+        """Отмена с промежуточной страницей подтверждения."""
+        if not self._fivepost_change_allowed(request):
+            self._fivepost_deny_message(request)
+            return None
+        if request.POST.get('fivepost_cancel_confirmed') != '1':
+            selected = [str(pk) for pk in queryset.values_list('pk', flat=True)]
+            context = {
+                **self.admin_site.each_context(request),
+                'title': 'Отмена отправлений 5Post',
+                'queryset': queryset,
+                'selected': selected,
+                'action_checkbox_name': admin_helpers.ACTION_CHECKBOX_NAME,
+                'opts': self.model._meta,
+                'action': 'cancel_fivepost_shipment',
+            }
+            return TemplateResponse(
+                request, 'admin_panel/fivepost_cancel_confirm.html', context,
+            )
+        cancelled = 0
+        errors = 0
+        for order in queryset:
+            if order.delivery != 'fivepost':
+                continue
+            try:
+                cancel_shipment(order)
+                cancelled += 1
+            except FivePostError as exc:
+                errors += 1
+                self.message_user(
+                    request, f'Заказ {order.number}: {exc}', messages.ERROR,
+                )
+        if cancelled:
+            self.message_user(
+                request, f'Отправления 5Post отменены: {cancelled}',
+                messages.SUCCESS,
+            )
+        if not cancelled and not errors:
+            self.message_user(
+                request, 'Среди выбранных заказов нет заказов с доставкой 5Post.',
+                messages.WARNING,
+            )
+        return None
+
+    def fivepost_create_view(self, request, order_id):
+        if request.method != 'POST':
+            return HttpResponseNotAllowed(['POST'])
+        if not self._fivepost_change_allowed(request):
+            raise PermissionDenied
+        order = get_object_or_404(Order, pk=order_id)
+        try:
+            create_shipment(order)
+            self.message_user(
+                request, f'Отправление 5Post создано: {order.fivepost_order_id}',
+                messages.SUCCESS,
+            )
+        except FivePostError as exc:
+            self.message_user(request, f'5Post: {exc}', messages.ERROR)
+        return redirect('admin:admin_panel_order_change', order.pk)
+
+    def fivepost_refresh_view(self, request, order_id):
+        if request.method != 'POST':
+            return HttpResponseNotAllowed(['POST'])
+        if not self._fivepost_change_allowed(request):
+            raise PermissionDenied
+        order = get_object_or_404(Order, pk=order_id)
+        stats = sync_statuses([order], force=False)
+        if stats['errors']:
+            first = (stats.get('error_messages') or [''])[0]
+            self.message_user(request, f'5Post: {first}', messages.ERROR)
+        elif stats['updated']:
+            self.message_user(
+                request, f'Статус 5Post обновлён: {order.fivepost_status}',
+                messages.SUCCESS,
+            )
+        else:
+            self.message_user(
+                request,
+                'Статус не обновлён: лимит 1 раз в час или заказ завершён.',
+                messages.WARNING,
+            )
+        return redirect('admin:admin_panel_order_change', order.pk)
+
+    def fivepost_cancel_view(self, request, order_id):
+        if request.method != 'POST':
+            return HttpResponseNotAllowed(['POST'])
+        if not self._fivepost_change_allowed(request):
+            raise PermissionDenied
+        order = get_object_or_404(Order, pk=order_id)
+        try:
+            cancel_shipment(order)
+            self.message_user(
+                request, 'Отправление 5Post отменено.', messages.SUCCESS,
+            )
+        except FivePostError as exc:
+            self.message_user(request, f'5Post: {exc}', messages.ERROR)
+        return redirect('admin:admin_panel_order_change', order.pk)
 
 
 @admin.register(Subscription)
@@ -1224,6 +1521,71 @@ class SubscriptionAdmin(admin.ModelAdmin):
     list_filter = ('is_active', ('created_at', admin.DateFieldListFilter))
     search_fields = ('email',)
     ordering = ('-created_at',)
+
+
+# ──────────────────────────────────────────────
+# «Рекомендации» в группе «Магазин»: правило подбора «Похожих книг»
+# ──────────────────────────────────────────────
+
+@admin.register(RecommendationRule)
+class RecommendationRuleAdmin(admin.ModelAdmin):
+    """Единственная запись-правило: чекбоксы признаков + «Сохранить».
+
+    Списка записей нет: changelist сразу ведёт на форму правила (запись
+    создаётся с дефолтами при первом открытии). Добавлять и удалять правило
+    нельзя — оно одно на сайт (singleton, pk=1).
+    """
+
+    # Порядок полей формы: все признаки-галочки из модели + допуск цены.
+    # Один список FEATURE_FIELDS — и для модели, и для алгоритма, и для формы.
+    fieldsets = (
+        ('Признаки похожести книг', {
+            'fields': RecommendationRule.FEATURE_FIELDS,
+            'description': 'Отметьте один, несколько или все признаки — '
+                           'по ним витрина подбирает «Похожие книги». '
+                           'После выбора нажмите «Сохранить».',
+        }),
+        ('Цена', {
+            'fields': ('price_percent',),
+            'description': 'Допуск цены с шагом 10%: похожими считаются книги '
+                           'в пределах ±N%. «Не учитывать» — цена не важна.',
+        }),
+    )
+
+    def has_add_permission(self, request):
+        # Правило одно: кнопки «Добавить» нет
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        # Удалить правило нельзя — его можно только менять
+        return False
+
+    def changelist_view(self, request, extra_context=None):
+        """Список записей не нужен: сразу открываем форму единственного правила.
+
+        Права проверяем до всего: без прав на модель — 403, как в обычной
+        админке. Запись pk=1 создаётся миграцией 0105, поэтому GET ничего
+        не пишет в БД (get_active — только страховка, если запись удалили).
+        """
+        if not self.has_view_or_change_permission(request):
+            raise PermissionDenied
+        rule = RecommendationRule.get_active()
+        return redirect(reverse('admin:admin_panel_recommendationrule_change', args=[rule.pk]))
+
+    def change_view(self, request, object_id, form_url='', extra_context=None):
+        """Форма правила; если запись удалили руками — восстанавливаем при открытии.
+
+        Создание только для тех, у кого есть права на просмотр/правку: иначе
+        чужой staff-пользователь мог бы писать в БД одним GET-запросом.
+        """
+        if str(object_id) == '1' and self.has_view_or_change_permission(request):
+            if not RecommendationRule.objects.filter(pk=1).exists():
+                RecommendationRule.get_active()
+        return super().change_view(request, object_id, form_url, extra_context)
+
+    class Media:
+        # Крупные галочки, подписи и список цены — только для этой страницы
+        css = {'all': ('admin_panel/css/recommendation_rule.css',)}
 
 
 # =============================================================================

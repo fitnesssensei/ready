@@ -5,9 +5,13 @@ JSON API витрины «Горы книг» (без DRF — только ``Jso
 
     GET  /api/books/           каталог: пагинация, поиск, фильтры, сортировка
     GET  /api/books/<id>/      одна книга
+    GET  /api/books/<id>/recommendations/   похожие книги для карточки
+    GET  /api/books/recommendations/?ids=   похожие книги для корзины
     GET  /api/categories/      жанры с количеством книг
     GET  /api/authors/         авторы с количеством книг
     GET  /api/conditions/      варианты сохранности с количеством книг
+    GET  /api/delivery/fivepost/config/   публичные настройки виджета 5Post
+    GET  /api/delivery/fivepost/points/   активные точки 5Post из справочника
     POST /api/orders/          заказ: сумма и остатки считаются на сервере
     POST /api/subscribe/       подписка на письма
 
@@ -29,6 +33,7 @@ import hashlib
 import json
 import logging
 import re
+import uuid
 
 from django.conf import settings
 from django.core.cache import cache
@@ -42,9 +47,17 @@ from django.utils.cache import get_conditional_response, patch_cache_control
 from django.views.decorators.http import require_GET, require_POST
 
 from admin_panel import constants
-from admin_panel.models import Book, Order, OrderItem, Subscription
+from admin_panel.models import Book, FivePostPoint, Order, OrderItem, Subscription
 
 from .serializers import CONDITION_LABELS, GENRE_LABELS, book_to_dict
+from .recommendations import (
+    CARD_FIELDS,
+    RECOMMEND_LIMIT_DEFAULT,
+    clean_ids,
+    clean_limit,
+    recommend_for_ids,
+    rule_signature,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -59,15 +72,14 @@ CATALOG_CACHE_TTL = getattr(settings, 'STOREFRONT_CATALOG_CACHE_TTL', 300)
 # воркера свой), остальные ждут этот TTL; queryset.update() ждёт его целиком.
 FINGERPRINT_TTL = getattr(settings, 'STOREFRONT_FINGERPRINT_TTL', 30)
 ORDER_RATE_LIMIT = getattr(settings, 'STOREFRONT_ORDER_RATE_LIMIT', 5)
+# Рекомендации: набор id корзины задаёт клиент, поэтому ограничиваем частоту,
+# чтобы перебором ids нельзя было нагрузить Django и раздуть кэш
+RECS_RATE_LIMIT = getattr(settings, 'STOREFRONT_RECS_RATE_LIMIT', 120)
 RATE_WINDOW = 60
 RARE_YEAR_MAX = 1955
 
-# Поля, которые реально уходят в JSON (никаких SELECT *).
-CARD_FIELDS = (
-    'id', 'sku', 'title', 'author', 'isbn', 'publication_year', 'publisher', 'pages',
-    'cover_type', 'condition', 'genre', 'book_type', 'price', 'old_price',
-    'description', 'photos', 'stock', 'category',
-)
+# CARD_FIELDS (поля карточки в JSON) живёт в recommendations.py — один
+# список и для каталога, и для рекомендаций (импорт выше).
 
 SORTING = {
     'popular': ('-id',),  # поля popularity в модели нет: «популярные» = новые
@@ -135,9 +147,20 @@ def _int_param(request, name, default, minimum=None, maximum=None):
 
 
 def _client_ip(request):
+    """IP клиента для ограничения частоты запросов.
+
+    X-Real-IP фронтовой nginx перезаписывает адресом настоящего клиента
+    (deploy/nginx-ready-varnish.conf.example), поэтому он надёжнее
+    X-Forwarded-For: первый элемент XFF клиент может подделать и обойти лимит.
+    Если X-Real-IP нет (локальный runserver) — берём последний элемент XFF
+    (его дописал прокси) или REMOTE_ADDR.
+    """
+    real = (request.META.get('HTTP_X_REAL_IP') or '').strip()
+    if real:
+        return real
     forwarded = request.META.get('HTTP_X_FORWARDED_FOR', '')
     if forwarded:
-        return forwarded.split(',')[0].strip()
+        return forwarded.split(',')[-1].strip()
     return request.META.get('REMOTE_ADDR', '') or 'unknown'
 
 
@@ -355,6 +378,115 @@ def _book_payload(pk):
     return book_to_dict(book, detailed=True) if book is not None else None
 
 
+# ──────────────────────────────────────────────
+# Рекомендации: похожие книги для карточки и корзины
+# ──────────────────────────────────────────────
+
+def _recommendations_limit(request):
+    """limit из запроса: 1..15; мусор и выход за границы — как у clean_limit()."""
+    return clean_limit(request.GET.get('limit'))
+
+
+def _recommendations_stamp():
+    """База ключей кэша и ETag рекомендаций: отпечаток каталога + правило.
+
+    Правило подбора («Магазин → Рекомендации») поменяли — подпись другая,
+    ответы рекомендаций считаются заново, не дожидаясь TTL кэша.
+    """
+    return _catalog_fingerprint() + ':' + rule_signature()
+
+
+@require_GET
+def book_recommendations(request, pk):
+    """Похожие книги для карточки ``/api/books/<pk>/recommendations/``.
+
+    Книги нет на витрине (скрыта, без цены, несуществующая) — 404, как у
+    ``/api/books/<pk>/``. Кэш свой на книгу, лимит, каталог и правило подбора.
+    """
+    if _rate_limited('recs', RECS_RATE_LIMIT, request):
+        return error('rate_limited', 'Слишком много запросов рекомендаций. Попробуйте через минуту.', status=429)
+    limit = _recommendations_limit(request)
+    stamp = _recommendations_stamp()
+    response = _cached_json(
+        request,
+        cache_key=_recommendations_cache_key(pk, stamp, limit),
+        etag=_response_etag(stamp, 'recs-book', str(pk), str(limit)),
+        builder=lambda: _book_recommendations_payload(pk, limit),
+    )
+    if response is None:
+        return error('not_found', 'Книга не найдена или снята с витрины.', status=404)
+    return response
+
+
+def _recommendations_cache_key(pk, stamp, limit):
+    """Ключ django-кэша для карточки книги: общий у API и страницы /book/<id>/."""
+    return 'storefront:recs:book:' + stamp + ':' + str(pk) + ':' + str(limit)
+
+
+def recommendations_payload(pk, limit=RECOMMEND_LIMIT_DEFAULT):
+    """Карточки похожих книг для книги: из django-кэша или заново.
+
+    Используется и JSON API, и серверной страницей ``/book/<id>/``, чтобы
+    страница книги не делала полный проход по каталогу на каждый рендер.
+    ``None`` — книги нет на витрине (API отдаст 404, страница и так 404).
+    """
+    limit = clean_limit(limit)
+    cache_key = _recommendations_cache_key(pk, _recommendations_stamp(), limit)
+    payload = _cache_get(cache_key)
+    if payload is None:
+        payload = _book_recommendations_payload(pk, limit)
+        if payload is not None:
+            _cache_set(cache_key, payload, CATALOG_CACHE_TTL)
+    return payload
+
+
+def _book_recommendations_payload(pk, limit):
+    # Саму книгу ищем в каталоге витрины: снятая с витрины рекомендаций не имеет
+    if not catalog_books().filter(pk=pk).exists():
+        return None
+    items = recommend_for_ids([pk], limit=limit)
+    return {
+        'book': pk,
+        'count': len(items),
+        'results': [book_to_dict(book) for book in items],
+    }
+
+
+@require_GET
+def cart_recommendations(request):
+    """Похожие книги для корзины: ``/api/books/recommendations/?ids=1,2,3``.
+
+    Корзина живёт в браузере (localStorage), поэтому её книги приходят в ids.
+    Незнакомые id (книгу сняли с витрины) молча пропускаем: корзина не должна
+    ломать блок рекомендаций. Ключ кэша — отпечаток каталога + хэш набора id.
+    """
+    # clean_ids возвращает отсортированный набор: «1,2» и «2,1» — один и тот
+    # же запрос, один ключ кэша, один ETag и одинаковый ответ
+    ids = clean_ids(str(request.GET.get('ids') or '').split(','))
+    if not ids:
+        return error('bad_ids', 'Укажите id книг корзины через запятую.')
+    if _rate_limited('recs', RECS_RATE_LIMIT, request):
+        return error('rate_limited', 'Слишком много запросов рекомендаций. Попробуйте через минуту.', status=429)
+    limit = _recommendations_limit(request)
+    digest = hashlib.sha1(','.join(str(pk) for pk in ids).encode('utf-8')).hexdigest()[:16]
+    stamp = _recommendations_stamp()
+    return _cached_json(
+        request,
+        cache_key='storefront:recs:cart:' + stamp + ':' + digest + ':' + str(limit),
+        etag=_response_etag(stamp, 'recs-cart', digest, str(limit)),
+        builder=lambda: _cart_recommendations_payload(ids, limit),
+    )
+
+
+def _cart_recommendations_payload(ids, limit):
+    items = recommend_for_ids(ids, limit=limit)
+    return {
+        'ids': ids,
+        'count': len(items),
+        'results': [book_to_dict(book) for book in items],
+    }
+
+
 @require_GET
 def categories(request):
     """Жанры, которые реально есть на витрине, с количеством книг."""
@@ -540,6 +672,26 @@ def create_order(request):
         return error('phone_required', 'Укажите телефон.')
     if delivery not in dict(constants.DELIVERY_CHOICES):
         delivery = 'courier'
+    # 5Post: способ включается флагом FIVEPOST_ENABLED. Пока он выключен,
+    # заказ с delivery=fivepost отклоняется. При включённом флаге точку
+    # ищем в локальном справочнике FivePostPoint и сохраняем снимок её полей
+    # в заказе (адресу из JSON клиента не доверяем).
+    fivepost_point = None
+    if delivery == 'fivepost':
+        if not getattr(settings, 'FIVEPOST_ENABLED', False):
+            return error('delivery_unavailable', 'Доставка 5Post пока недоступна.')
+        raw_point_id = str(payload.get('fivepost_point_id') or '').strip()
+        if not raw_point_id:
+            return error('point_required', 'Выберите пункт выдачи 5Post.')
+        try:
+            point_uuid = uuid.UUID(raw_point_id)
+        except (ValueError, AttributeError):
+            return error('point_required', 'Некорректный пункт выдачи 5Post.')
+        fivepost_point = FivePostPoint.objects.filter(
+            point_id=point_uuid, is_active=True,
+        ).first()
+        if fivepost_point is None:
+            return error('point_unavailable', 'Выбранный пункт выдачи 5Post недоступен.')
     if email:
         try:
             validate_email(email)
@@ -559,6 +711,13 @@ def create_order(request):
             comment=comment,
             delivery=delivery,
             total=total,
+            # Снимок точки 5Post: серверные данные, не из JSON покупателя
+            fivepost_point_id=str(fivepost_point.point_id) if fivepost_point else '',
+            fivepost_point_mdm=fivepost_point.mdm_code if fivepost_point else '',
+            fivepost_point_name=fivepost_point.name if fivepost_point else '',
+            fivepost_point_address=fivepost_point.full_address if fivepost_point else '',
+            fivepost_point_city=fivepost_point.city if fivepost_point else '',
+            fivepost_point_type=fivepost_point.point_type if fivepost_point else '',
         )
         for book, qty in items:
             OrderItem.objects.create(
@@ -570,10 +729,115 @@ def create_order(request):
         number = order.assign_number()
 
     logger.info('Заказ витрины %s на %s (%s позиций)', number, total, len(items))
-    return JsonResponse(
-        {'number': number, 'total': float(total), 'count': len(items)},
-        status=201,
+    response_data = {'number': number, 'total': float(total), 'count': len(items)}
+    # Для 5Post возвращаем снимок точки, чтобы витрина показала её на экране
+    # «Спасибо» без второго запроса к справочнику.
+    if fivepost_point is not None:
+        response_data['delivery'] = {
+            'code': 'fivepost',
+            'point': {
+                'id': str(fivepost_point.point_id),
+                'name': fivepost_point.name,
+                'address': fivepost_point.full_address,
+                'city': fivepost_point.city,
+                'type': fivepost_point.point_type,
+            },
+        }
+        # Номер заказа — clientOrderId для отслеживания на fivepost.ru
+        # (план §4.7); витрина показывает ссылку на экране «Спасибо».
+        response_data['track'] = order.number
+    return JsonResponse(response_data, status=201)
+
+
+# ──────────────────────────────────────────────
+# 5Post: публичная конфигурация и точки выдачи
+# ──────────────────────────────────────────────
+
+def _fivepost_point_dict(point):
+    """FivePostPoint → JSON для витрины (без служебных полей)."""
+    return {
+        'id': str(point.point_id),
+        'mdm_code': point.mdm_code,
+        'name': point.name,
+        'partner_name': point.partner_name,
+        'type': point.point_type,
+        'type_label': constants.FIVEPOST_POINT_TYPE_LABELS.get(
+            point.point_type, point.point_type,
+        ),
+        'full_address': point.full_address,
+        'city': point.city,
+        'region': point.region,
+        'zip_code': point.zip_code,
+        'lat': point.lat,
+        'lon': point.lon,
+        'work_hours': point.work_hours or [],
+        'multiplace_delivery_allowed': point.multiplace_delivery_allowed,
+    }
+
+
+@require_GET
+def fivepost_config(request):
+    """Публичные настройки виджета/формы 5Post для витрины.
+
+    Секретный FIVEPOST_API_KEY сюда НЕ попадает: отдаём только клиентский
+    ключ виджета и URL его скрипта, а также общий признак включённости.
+    """
+    enabled = bool(getattr(settings, 'FIVEPOST_ENABLED', False))
+    return JsonResponse({
+        'enabled': enabled,
+        'widget_api_key': (
+            str(getattr(settings, 'FIVEPOST_WIDGET_API_KEY', '') or '')
+            if enabled else ''
+        ),
+        'widget_script_url': (
+            str(getattr(settings, 'FIVEPOST_WIDGET_SCRIPT_URL', '') or '')
+            if enabled else ''
+        ),
+        'points_url': '/api/delivery/fivepost/points/',
+    })
+
+
+@require_GET
+def fivepost_points(request):
+    """Список активных точек 5Post из локального справочника.
+
+    GET /api/delivery/fivepost/points/?city=Сочи&q=...&limit=50
+    Нужен как запасной вариант, если виджет 5Post ещё не настроен/не загрузился.
+    """
+    if not getattr(settings, 'FIVEPOST_ENABLED', False):
+        return error(
+            'delivery_unavailable', 'Доставка 5Post пока недоступна.', status=404,
+        )
+    # Публичное чтение справочника ограничиваем по частоте (60 запросов/мин на IP)
+    if _rate_limited('fivepost_points', 60, request):
+        return error('rate_limited', 'Слишком много запросов. Попробуйте позже.', status=429)
+    city = str(request.GET.get('city') or '').strip()[:120]
+    query = str(request.GET.get('q') or '').strip()[:100]
+    try:
+        limit = int(request.GET.get('limit') or 50)
+    except (TypeError, ValueError):
+        limit = 50
+    limit = max(1, min(limit, 50))
+    point_fields = (
+        'point_id', 'mdm_code', 'name', 'partner_name', 'point_type',
+        'full_address', 'city', 'region', 'zip_code', 'lat', 'lon',
+        'work_hours', 'multiplace_delivery_allowed',
     )
+    points = FivePostPoint.objects.filter(is_active=True).only(*point_fields)
+    if city:
+        points = points.filter(city__icontains=city)
+    if query:
+        points = points.filter(
+            Q(name__icontains=query)
+            | Q(full_address__icontains=query)
+            | Q(city__icontains=query)
+        )
+    total = points.order_by().count()
+    rows = points.order_by('city', 'name')[:limit]
+    return JsonResponse({
+        'count': total,
+        'results': [_fivepost_point_dict(point) for point in rows],
+    })
 
 
 @require_POST

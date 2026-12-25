@@ -1,0 +1,91 @@
+/* «Магазин → Рекомендации»: крупные галочки, подписи и список цены.
+   Файл подключается только на странице правила (RecommendationRuleAdmin.Media),
+   поэтому общий вид остальной админки не меняется. */
+
+/* Признаки — в две колонки; на узком экране колонка одна */
+fieldset.module.aligned {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(240px, 1fr));
+  column-gap: 28px;
+  row-gap: 4px;
+  padding-bottom: 14px;
+}
+/* Заголовок и пояснение — на всю ширину сетки */
+fieldset.module.aligned > h2,
+fieldset.module.aligned > .description { grid-column: 1 / -1; }
+fieldset.module.aligned > h2 { font-size: 19px; }
+fieldset.module.aligned > .description {
+  margin: 4px 0 8px;
+  font-size: 14.5px;
+  line-height: 1.45;
+}
+
+/* Строка признака: без серой полосы, крупная зона нажатия */
+fieldset.module.aligned .form-row {
+  display: block;
+  padding: 10px 12px;
+  margin: 0;
+  border: 0;
+  background: #fff;
+  border-radius: 8px;
+}
+fieldset.module.aligned .form-row > div { width: 100%; }
+fieldset.module.aligned .flex-container.checkbox-row {
+  align-items: center;
+  justify-content: flex-start;
+}
+/* Сама галочка: 26×26 вместо стандартных 13×13 */
+fieldset.module.aligned input[type="checkbox"] {
+  width: 26px;
+  height: 26px;
+  margin: 0;
+  flex: none;
+  accent-color: #5B3D8F;
+  cursor: pointer;
+}
+/* Подпись рядом с галочкой — крупно и жирно.
+   width/min-width сбрасываем: стандартный .aligned label в админке Django
+   задаёт 160px, и длинные подписи («Возрастные ограничения») переносились бы */
+fieldset.module.aligned .vCheckboxLabel {
+  display: inline-flex;
+  align-items: center;
+  width: auto;
+  min-width: 0;
+  padding: 0 0 0 6px;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.3;
+  cursor: pointer;
+}
+
+/* Цена: крупный выпадающий список */
+fieldset.module.aligned .form-row.field-price_percent label {
+  font-size: 18px;
+  font-weight: 600;
+}
+fieldset.module.aligned select#id_price_percent {
+  height: auto;
+  min-width: 280px;
+  padding: 10px 14px;
+  font-size: 20px;
+  line-height: 1.4;
+  border-radius: 8px;
+  cursor: pointer;
+}
+fieldset.module.aligned .form-row.field-price_percent .help {
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+/* Кнопка «Сохранить» на этой странице тоже крупнее */
+.submit-row input[type="submit"],
+.submit-row button[type="submit"] {
+  padding: 10px 22px;
+  font-size: 16px;
+}
+
+/* Узкий экран: одна колонка, список цены на всю ширину */
+@media (max-width: 720px) {
+  fieldset.module.aligned { grid-template-columns: 1fr; }
+  fieldset.module.aligned select#id_price_percent { min-width: 0; width: 100%; }
+}
