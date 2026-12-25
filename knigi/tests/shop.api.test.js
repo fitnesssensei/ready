@@ -619,3 +619,32 @@ test('?book=<id> без API: карточка открывается из лок
   );
 });
 
+/* ---------- Полное описание в карточке ---------- */
+
+test('карточка: длинное описание показывается целиком без ограничения знаков', async () => {
+  // Сервер больше не режет описание до 400 знаков: витрина получает его
+  // целиком из каталога и не ходит за детальной книгой
+  const full = 'Очень длинное описание книги. '.repeat(40).trim();
+  const book = {
+    id: '101',
+    title: 'Книга с длинным описанием',
+    author: 'Автор',
+    price: 42000,
+    oldPrice: 0,
+    category: 'Поэзия',
+    genreCode: 'poetry',
+    year: 1899,
+    condition: 'Отличная',
+    desc: full,
+  };
+  const api = makeApi({ books: [book] });
+  const env = createApiEnv(api, {}, {}, '?book=101');
+  await flush();
+  await flush();
+
+  const html = env.nodes['[data-modal-content]'][0].innerHTML;
+  assert.ok(full.length > 400, 'тестовое описание должно быть длиннее прежнего лимита 400');
+  assert.ok(html.includes(full), 'описание в карточке обрезано');
+  assert.strictEqual(api.calls.single.length, 0, 'лишний запрос детальной книги');
+});
+

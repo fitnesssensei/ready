@@ -84,10 +84,16 @@
 
   // v2 (2026-12-23): в карточку добавлен stock — старые записи кэша без него
   // показывали бы проданные книги «в наличии» до истечения TTL
-  var CACHE_VERSION = 'v2';
-  var CACHE_PREFIX = 'gory-knig:cache:' + CACHE_VERSION + ':';
+  // v3 (2026-12-25): описания в каталоге больше не обрезаются — в старом кэше
+  // лежали укороченные тексты до 400 знаков
+  var CACHE_VERSION = 'v3';
+  // Общий корень всех версий кэша: clearCache убирает и устаревшие v1/v2
+  var CACHE_ROOT = 'gory-knig:cache:';
+  var CACHE_PREFIX = CACHE_ROOT + CACHE_VERSION + ':';
   var CACHE_TTL = 10 * 60 * 1000;      // 10 минут: старше — не показываем вовсе
-  var CACHE_MAX_CHARS = 300 * 1024;    // localStorage не резиновый (5 МБ)
+  // localStorage не резиновый (5 МБ), но описания книг теперь приходят целиком:
+  // 700 КБ хватает странице каталога с длинными аннотациями
+  var CACHE_MAX_CHARS = 700 * 1024;
 
   function storage() {
     try {
@@ -132,7 +138,7 @@
       var total = typeof store.length === 'number' ? store.length : 0;
       for (var index = 0; index < total; index += 1) {
         var key = store.key(index);
-        if (key && key.indexOf(CACHE_PREFIX) === 0) keys.push(key);
+        if (key && key.indexOf(CACHE_ROOT) === 0) keys.push(key);
       }
       keys.forEach(function (key) { store.removeItem(key); });
     } catch (e) {

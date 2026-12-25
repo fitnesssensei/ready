@@ -162,12 +162,13 @@ def is_rare(book):
 
 
 def book_to_dict(book, detailed=False):
-    """Карточка каталога. ``detailed=True`` — то же плюс полное описание."""
+    """Карточка каталога. Описание всегда отдаётся целиком, без обрезки."""
     year = book.publication_year or ''
     pages = book.pages or ''
     genre_label = GENRE_LABELS.get(book.genre, book.genre or '')
     condition_label = CONDITION_LABELS.get(book.condition, book.condition or '')
     book_type_label = BOOK_TYPE_LABELS.get(book.book_type, '')
+    full_desc = (book.description or '').strip()
 
     data = {
         'id': book.pk,
@@ -188,7 +189,7 @@ def book_to_dict(book, detailed=False):
         'price': _number(book.price),
         'old_price': _number(book.old_price),
         'popularity': 0,
-        'desc': (book.description or '').strip()[:400],
+        'desc': full_desc,
         'photo_url': _first_photo(book),
         'photos': _photo_urls(book),
         'thumbs': _photo_thumbs(book),
@@ -197,6 +198,5 @@ def book_to_dict(book, detailed=False):
         'cover': cover_for(book),
     }
     if detailed:
-        data['desc'] = (book.description or '').strip()
         data['category'] = book.category.name if book.category_id else ''
     return data

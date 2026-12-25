@@ -415,10 +415,11 @@ Accept: 'application/json',
 body: JSON.stringify(payload)
 });
 }
-var CACHE_VERSION = 'v2';
-var CACHE_PREFIX = 'gory-knig:cache:' + CACHE_VERSION + ':';
+var CACHE_VERSION = 'v3';
+var CACHE_ROOT = 'gory-knig:cache:';
+var CACHE_PREFIX = CACHE_ROOT + CACHE_VERSION + ':';
 var CACHE_TTL = 10 * 60 * 1000;
-var CACHE_MAX_CHARS = 300 * 1024;
+var CACHE_MAX_CHARS = 700 * 1024;
 function storage() {
 try {
 return window.localStorage || null;
@@ -458,7 +459,7 @@ var keys = [];
 var total = typeof store.length === 'number' ? store.length : 0;
 for (var index = 0; index < total; index += 1) {
 var key = store.key(index);
-if (key && key.indexOf(CACHE_PREFIX) === 0) keys.push(key);
+if (key && key.indexOf(CACHE_ROOT) === 0) keys.push(key);
 }
 keys.forEach(function (key) { store.removeItem(key); });
 } catch (e) {

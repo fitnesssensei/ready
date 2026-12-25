@@ -13,7 +13,7 @@ const path = require('path');
 const vm = require('vm');
 
 const API_JS = path.join(__dirname, '..', 'assets', 'js', 'api.js');
-const PREFIX = 'gory-knig:cache:v2:';
+const PREFIX = 'gory-knig:cache:v3:';
 
 // Простое хранилище с тем же набором методов, что у localStorage
 function createStorage(initial = {}) {
@@ -229,9 +229,31 @@ test('кэш: старый кэш фильтров без авторов не л
   assert.ok(updated && updated.authors[1].value === 'Лев Толстой', 'свежие авторы не пришли вторым вызовом');
 });
 
+test('кэш: длинные описания влезают в лимит, слишком большой ответ не пишется', async () => {
+  // Описания книг приходят целиком (без обрезки до 400 знаков), поэтому лимит
+  // записи в localStorage поднят; совсем огромный ответ по-прежнему не пишем
+  const longDesc = 'Очень длинное описание книги. '.repeat(12000);  // ~360 КБ
+  const fits = loadApi({
+    answer: () => ({ body: { count: 1, page: 1, pages: 1, results: [{ id: 5, title: 'Книга', price: 100, desc: longDesc }] } }),
+  });
+  await fits.api.loadBooks(STATE, 1, 30);
+  assert.strictEqual(booksKeys(fits.storage).length, 1,
+    'длинное описание в пределах лимита не попало в localStorage');
+
+  const hugeDesc = 'Очень длинное описание книги. '.repeat(30000);  // ~900 КБ
+  const huge = loadApi({
+    answer: () => ({ body: { count: 1, page: 1, pages: 1, results: [{ id: 5, title: 'Книга', price: 100, desc: hugeDesc }] } }),
+  });
+  await huge.api.loadBooks(STATE, 1, 30);
+  assert.strictEqual(booksKeys(huge.storage).length, 0,
+    'ответ больше лимита записан в localStorage');
+});
+
 test('кэш: clearCache чистит только свои ключи', async () => {
   const storage = createStorage();
   storage.setItem('gory-knig:cart:v1', '{"items":[]}');
+  // Ключ старой версии кэша: после подъёма CACHE_VERSION он тоже мусор
+  storage.setItem('gory-knig:cache:v2:books:/api/books/', '{"ts":1,"data":{}}');
   const { api } = loadApi({ storage, answer: () => catalogAnswer(100) });
   await api.loadBooks(STATE, 1, 60);
   assert.strictEqual(booksKeys(storage).length, 1);
@@ -239,5 +261,7 @@ test('кэш: clearCache чистит только свои ключи', async (
   api.clearCache();
 
   assert.strictEqual(booksKeys(storage).length, 0, 'кэш каталога не очистился');
+  assert.strictEqual(storage.getItem('gory-knig:cache:v2:books:/api/books/'), null,
+    'старая версия кэша не очистилась');
   assert.ok(storage.getItem('gory-knig:cart:v1'), 'clearCache снёс корзину');
 });

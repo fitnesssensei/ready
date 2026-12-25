@@ -189,6 +189,27 @@ class CatalogApiTests(TestCase):
         self.assertEqual(card['old_price'], 0)
         self.assertEqual(card['desc'], '')
 
+    def test_long_description_is_full_in_card_and_detail(self):
+        """Описание не режется по количеству знаков: каталог, детальная книга и страница книги — целиком."""
+        full = ('Очень длинное описание книги. ' * 40).strip()
+        book = make_book(description=full)
+
+        card = self.client.get('/api/books/').json()['results'][0]
+
+        self.assertGreater(len(full), 400, 'тестовое описание должно быть длиннее прежнего лимита 400')
+        self.assertEqual(card['desc'], full, 'каталог обрезал описание книги')
+        self.assertNotIn('desc_truncated', card, 'флаг обрезки больше не нужен')
+
+        detail = self.client.get('/api/books/' + str(book.pk) + '/').json()
+
+        self.assertEqual(detail['desc'], full, 'детальная книга потеряла часть описания')
+        self.assertNotIn('desc_truncated', detail, 'флаг обрезки больше не нужен и в детальной книге')
+
+        # Страница книги /book/<pk>/ тоже показывает описание целиком
+        page = self.client.get('/book/' + str(book.pk) + '/')
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, full, msg_prefix='страница книги обрезала описание')
+
     def test_pagination_second_page_differs(self):
         for index in range(5):
             make_book(title='Книга ' + str(index))
