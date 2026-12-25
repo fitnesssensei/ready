@@ -351,7 +351,6 @@ section[id], footer[id] { scroll-margin-top: 132px; }
 .rec-card__title { font-size: 12.5px; }
 .recs--cart { padding-top: 12px; }
 .cart-item { grid-template-columns: 50px minmax(0, 1fr); }
-.cart-item__cover .cover > * { display: none; }
 .cart-item__price { grid-column: 2; font-size: 12.5px; }
 .toast-stack { bottom: calc(76px + env(safe-area-inset-bottom)); }
 

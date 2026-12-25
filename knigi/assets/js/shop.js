@@ -732,6 +732,24 @@
     return /^(https?:\/\/|\/)[^\s]*$/i.test(src) ? src : '';
   }
 
+  // Первое пригодное фото для маленького превью (рекомендации, корзина,
+  // избранное): миниатюра, затем одиночное поле photo, затем первый оригинал.
+  // Кандидаты перебираем по очереди: бракованная ссылка (javascript:, data:)
+  // не должна отменять следующие — cleanPhoto вернёт '' и пойдём дальше.
+  function previewPhoto(book) {
+    if (!book) return '';
+    var candidates = [
+      book.thumbs && book.thumbs[0],
+      book.photo,
+      book.photos && book.photos[0]
+    ];
+    for (var index = 0; index < candidates.length; index += 1) {
+      var src = cleanPhoto(candidates[index]);
+      if (src) return src;
+    }
+    return '';
+  }
+
   // Слайды карусели: оригинал (full) и превью (preview, только в карточке).
   // photos и thumbs выровнены по индексу; бракованная ссылка photos пропускается
   // вместе со своим превью, чтобы не показать под ней чужую картинку.
@@ -1024,9 +1042,27 @@
       '</div>';
   }
 
+  // Превью книги в корзине и избранном: миниатюра фото, а если фото нет —
+  // типографская обложка. Класс book-photo даёт те же пропорции и рамку,
+  // что в каталоге, а data-full — фолбэк на оригинал при ошибке загрузки
+  // (подмену делает общий обработчик onPhotoError).
+  function cartItemCoverMarkup(book) {
+    var photo = previewPhoto(book);
+    if (!photo) return coverMarkup(book);
+    // data-full — только для случая «превью = первая миниатюра первого снимка»:
+    // поле photo (photo_url) может относиться к другой фотографии, и подмена
+    // на photos[0] показала бы чужой снимок
+    var thumb = cleanPhoto(book.thumbs && book.thumbs[0]);
+    var first = cleanPhoto(book.photos && book.photos[0]);
+    var fallback = thumb && thumb === photo && first && first !== photo
+      ? ' data-full="' + esc(first) + '"' : '';
+    return '<img class="book-photo" src="' + esc(photo) + '"' +
+        fallback + ' alt="" loading="lazy" decoding="async">';
+  }
+
   function cartItemMarkup(book) {
     return '<article class="cart-item">' +
-        '<div class="cart-item__cover">' + coverMarkup(book) + '</div>' +
+        '<div class="cart-item__cover">' + cartItemCoverMarkup(book) + '</div>' +
         '<div>' +
           '<p class="cart-item__author">' + esc(book.author) + '</p>' +
           '<p class="cart-item__title">' + esc(book.title) + '</p>' +
@@ -1043,7 +1079,7 @@
   function favItemMarkup(book) {
     var added = inCart(book.id);
     return '<article class="cart-item">' +
-        '<div class="cart-item__cover">' + coverMarkup(book) + '</div>' +
+        '<div class="cart-item__cover">' + cartItemCoverMarkup(book) + '</div>' +
         '<div>' +
           '<p class="cart-item__author">' + esc(book.author) + '</p>' +
           '<p class="cart-item__title">' + esc(book.title) + '</p>' +
@@ -1992,9 +2028,7 @@
   // допустимы только строчные элементы, <div> там был бы невалидным HTML.
   function recCardMarkup(book) {
     var sold = isSold(book);
-    var photo = cleanPhoto(
-      (book.thumbs && book.thumbs[0]) || book.photo || (book.photos && book.photos[0])
-    );
+    var photo = previewPhoto(book);
     var cover = book.cover || {};
     var coverHtml = '<span class="cover cover--' + esc(cover.pattern || 'frame') + '" ' +
         'style="--cover-bg:' + esc(cover.bg || '#3B2F55') + ';' +

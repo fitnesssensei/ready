@@ -10,6 +10,10 @@ const assert = require('node:assert');
 
 const { makeElement, createSandbox } = require('./helpers/dom');
 
+// Ключи localStorage корзины и избранного — как в assets/js/shop.js
+const CART_KEY = 'gory-knig:cart:v1';
+const FAVS_KEY = 'gory-knig:favs:v1';
+
 const CLOUD = 'https://storage.yandexcloud.net/magaz-prod-2026/book_photos/id-729901/';
 const PHOTOS = [CLOUD + 'a.jpg', CLOUD + 'b.jpg', CLOUD + 'c.jpg'];
 const THUMBS = [CLOUD + 'thumbs/a.webp', CLOUD + 'thumbs/b.webp', CLOUD + 'thumbs/c.webp'];
@@ -41,7 +45,7 @@ function makeBook(overrides = {}) {
   }, overrides);
 }
 
-function createCatalogEnv(books, extraNodes = {}) {
+function createCatalogEnv(books, extraNodes = {}, storage = {}) {
   const nodes = {
     '[data-catalog]': [makeElement()],
     '[data-count]': [makeElement()],
@@ -55,7 +59,7 @@ function createCatalogEnv(books, extraNodes = {}) {
     '[data-sort]': [makeElement()],
     ...extraNodes,
   };
-  return createSandbox({ nodes, catalogBooks: books });
+  return createSandbox({ nodes, catalogBooks: books, storage });
 }
 
 const catalogHtml = (env) => env.nodes['[data-catalog]'][0].innerHTML;
@@ -371,5 +375,89 @@ test('ошибка фото без classList: класс читается из �
 
   env.error(img);
   assert.strictEqual(img.getAttribute('src'), PHOTOS[0], 'фолбэк по атрибуту class не сработал');
+});
+
+test('корзина: превью книги — миниатюра фото, оригинал лежит в data-full', () => {
+  // В корзине раньше выводилась только типографская обложка (а CSS скрывал
+  // её содержимое), поэтому фотография книги не была видна
+  const book = makeBook({ photos: PHOTOS, thumbs: THUMBS });
+  const env = createCatalogEnv([book], {}, { [CART_KEY]: JSON.stringify([book.id]) });
+  const body = env.nodes['[data-cart-body]'][0].innerHTML;
+
+  assert.ok(body.includes('src="' + THUMBS[0] + '"'), 'в корзине не показано превью фото');
+  assert.ok(body.includes('class="book-photo"'), 'нет класса для фолбэка onPhotoError');
+  assert.ok(body.includes('data-full="' + PHOTOS[0] + '"'), 'нет ссылки на оригинал для фолбэка');
+  assert.ok(!body.includes('class="cover'), 'в корзине осталась типографская обложка');
+});
+
+test('избранное: превью книги тоже миниатюра фото', () => {
+  // Панель избранного использует тот же шаблон, что и корзина
+  const book = makeBook({ photos: PHOTOS, thumbs: THUMBS });
+  const env = createCatalogEnv([book], {}, { [FAVS_KEY]: JSON.stringify([book.id]) });
+  const body = env.nodes['[data-fav-body]'][0].innerHTML;
+
+  assert.ok(body.includes('src="' + THUMBS[0] + '"'), 'в избранном не показано превью фото');
+  assert.ok(!body.includes('class="cover'), 'в избранном осталась типографская обложка');
+});
+
+test('корзина без фото: остаётся типографская обложка', () => {
+  const book = makeBook();
+  const env = createCatalogEnv([book], {}, { [CART_KEY]: JSON.stringify([book.id]) });
+  const body = env.nodes['[data-cart-body]'][0].innerHTML;
+
+  assert.ok(body.includes('class="cover'), 'нет запасной обложки без фото');
+  // В обложке-заглушке должно быть название: CSS больше не скрывает всё содержимое
+  assert.ok(body.includes('cover__title'), 'в обложке корзины нет названия книги');
+  assert.ok(!body.includes('<img'), 'появилась картинка без фото');
+});
+
+test('корзина: опасные ссылки в фото отбрасываются — остаётся обложка', () => {
+  const book = makeBook({
+    photos: ['javascript:alert(1)'],
+    thumbs: ['data:image/png;base64,AAAA'],
+    photo: 'javascript:alert(1)',
+  });
+  const env = createCatalogEnv([book], {}, { [CART_KEY]: JSON.stringify([book.id]) });
+  const body = env.nodes['[data-cart-body]'][0].innerHTML;
+
+  assert.ok(!body.includes('javascript:'), 'опасный src попал в корзину');
+  assert.ok(!body.includes('data:image'), 'data:-ссылка попала в корзину');
+  assert.ok(body.includes('class="cover'), 'нет фолбэка на обложку');
+});
+
+test('корзина: без миниатюр превью берётся из поля photo, data-full не нужен', () => {
+  // Одиночное поле photo (photo_url из API) — последний кандидат перед обложкой
+  const book = makeBook({ photo: PHOTOS[0], photos: [], thumbs: [] });
+  const env = createCatalogEnv([book], {}, { [CART_KEY]: JSON.stringify([book.id]) });
+  const body = env.nodes['[data-cart-body]'][0].innerHTML;
+
+  assert.ok(body.includes('src="' + PHOTOS[0] + '"'), 'превью из photo не попало в корзину');
+  assert.ok(!body.includes('data-full='), 'data-full не нужен для фото без миниатюры');
+});
+
+test('корзина: бракованная миниатюра — берётся годный оригинал', () => {
+  // cleanPhoto отбрасывает опасную ссылку, но не отменяет следующий кандидат
+  const book = makeBook({ photos: [PHOTOS[0]], thumbs: ['javascript:alert(1)'] });
+  const env = createCatalogEnv([book], {}, { [CART_KEY]: JSON.stringify([book.id]) });
+  const body = env.nodes['[data-cart-body]'][0].innerHTML;
+
+  assert.ok(!body.includes('javascript:'), 'опасная миниатюра попала в корзину');
+  assert.ok(body.includes('src="' + PHOTOS[0] + '"'), 'годный оригинал потерялся');
+});
+
+test('корзина: ошибка загрузки миниатюры подменяется на оригинал', () => {
+  // Проверяем связку разметки корзины с общим обработчиком onPhotoError
+  const book = makeBook({ photos: PHOTOS, thumbs: THUMBS });
+  const env = createCatalogEnv([book], {}, { [CART_KEY]: JSON.stringify([book.id]) });
+  const body = env.nodes['[data-cart-body]'][0].innerHTML;
+  assert.ok(body.includes('class="book-photo"') && body.includes('data-full="' + PHOTOS[0] + '"'),
+    'в разметке корзины нет данных для фолбэка');
+
+  const img = makeElement({
+    attrs: { class: 'book-photo', src: THUMBS[0], 'data-full': PHOTOS[0] },
+    classes: ['book-photo'],
+  });
+  env.error(img);
+  assert.strictEqual(img.getAttribute('src'), PHOTOS[0], 'оригинал не подставился');
 });
 

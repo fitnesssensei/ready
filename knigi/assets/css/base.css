@@ -861,8 +861,11 @@ body.is-cookies-open { padding-bottom: calc(16px + var(--cookies-h, 92px)); }
 /* ---------- Корзина ---------- */
 
 .cart-item { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
-.cart-item__cover .cover { padding: 10% 8%; }
-.cart-item__cover .cover > * { display: none; }
+/* Маленькая обложка-заглушка без фото: подписи автора и года в 58px
+   не влезают, оставляем только название — по нему книгу можно узнать */
+.cart-item__cover .cover { --cover-title: 9px; --cover-gap: 3px; padding: 8%; }
+.cart-item__cover .cover__author,
+.cart-item__cover .cover__mark { display: none; }
 .cart-item__author { font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
 .cart-item__title { font-family: var(--font-serif); font-size: 1rem; line-height: 1.25; }
 .cart-item__meta { font-size: 11.5px; color: var(--muted); }
