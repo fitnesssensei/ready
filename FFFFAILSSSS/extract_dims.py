@@ -14,8 +14,8 @@
     }
 
 Использование:
-    python extract_dims.py
-    python extract_dims.py --input vBaze/exmo_books.json --output vBaze/dims_only.json
+    python FFFFAILSSSS/extract_dims.py
+    python FFFFAILSSSS/extract_dims.py --input vBaze/exmo_books.json --output vBaze/dims_only.json
 """
 
 import json

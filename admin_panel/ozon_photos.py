@@ -11,7 +11,7 @@
 лишь у части книг (75 из 832 на проверке 18.12.2026).
 Чужие источники скрипт не трогает: ищет только `source='ozon'`.
 
-CLI — `attach_ozon_photos.py` в корне проекта, тесты — `tests_attach_ozon_photos.py`.
+CLI — `FFFFAILSSSS/attach_ozon_photos.py`, тесты — `tests_attach_ozon_photos.py`.
 """
 
 import json

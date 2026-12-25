@@ -5,7 +5,7 @@
 в таблицу admin_panel_book с источником 'eksmo'.
 
 Использование:
-    python import_books.py
+    python FFFFAILSSSS/import_books.py
 
 Особенности:
     - Батчевая вставка по 500 книг для оптимизации производительности
@@ -96,6 +96,12 @@ CATEGORY_TO_GENRE = {
     'Энциклопедия, справочник': 'encyclopedia_reference',
     'Эпос и фольклор': 'epic_folklore',
 }
+
+# Скрипт лежит в FFFFAILSSSS/, проект — в корне: добавляем корень в sys.path,
+# иначе django.setup() не найдёт shop_admin.settings.
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
 
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'shop_admin.settings')
 django.setup()

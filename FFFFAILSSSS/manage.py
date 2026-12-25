@@ -3,6 +3,13 @@
 import os
 import sys
 
+# manage.py лежит в FFFFAILSSSS/, а Django-проект (shop_admin) — в корне.
+# Корень проекта добавляем в sys.path, чтобы настройки находились при любом
+# запуске: python FFFFAILSSSS/manage.py check
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
+
 
 def main():
     """Run administrative tasks."""

@@ -13,9 +13,9 @@
 Старую строку `dimensions` («длинаXширинаXтолщина») скрипт тоже понимает.
 
 Использование:
-    python report_book_dims.py
-    python report_book_dims.py --examples 20
-    python report_book_dims.py --out /tmp/dims_report.json
+    python FFFFAILSSSS/report_book_dims.py
+    python FFFFAILSSSS/report_book_dims.py --examples 20
+    python FFFFAILSSSS/report_book_dims.py --out /tmp/dims_report.json
 """
 
 import argparse

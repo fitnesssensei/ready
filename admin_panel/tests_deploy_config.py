@@ -13,7 +13,7 @@
 * TTL кэша API в VCL совпадает с дефолтом `STOREFRONT_CATALOG_CACHE_TTL`.
 
 Тесты статические: сеть, БД и сам Varnish не нужны. Запуск:
-    venv/bin/python manage.py test admin_panel.tests_deploy_config
+    venv/bin/python FFFFAILSSSS/manage.py test admin_panel.tests_deploy_config
 """
 
 import re

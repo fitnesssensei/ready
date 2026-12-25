@@ -10,9 +10,9 @@
 каталог приходит из ``/api/books/``. Команда нужна, чтобы локальная база
 не была пустой до импорта Ozon (PLANSmd/planOzon.md).
 
-    python manage.py seed_demo_books --dry-run
-    python manage.py seed_demo_books
-    python manage.py seed_demo_books --purge   # удалить демо-лоты
+    python FFFFAILSSSS/manage.py seed_demo_books --dry-run
+    python FFFFAILSSSS/manage.py seed_demo_books
+    python FFFFAILSSSS/manage.py seed_demo_books --purge   # удалить демо-лоты
 """
 
 import json

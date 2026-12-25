@@ -3,8 +3,8 @@ Management-команда для заполнения поля isbn_digits у к
 но isbn_digits пустой.
 
 Запуск:
-    python manage.py fill_isbn_digits
-    python manage.py fill_isbn_digits --dry-run  # только показать сколько книг будет обновлено
+    python FFFFAILSSSS/manage.py fill_isbn_digits
+    python FFFFAILSSSS/manage.py fill_isbn_digits --dry-run  # только показать сколько книг будет обновлено
 """
 from django.core.management.base import BaseCommand
 from admin_panel.models import Book

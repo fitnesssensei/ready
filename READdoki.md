@@ -21,7 +21,7 @@ deepcode
 
 ## объединение всех JSON в один
 
-python merge_json.py --input JSON --output merged_books.json
+python FFFFAILSSSS/merge_json.py --input JSON --output merged_books.json
 
 ## ssh semen@v3144166.hosted-by-vdsina.ru
 
@@ -62,11 +62,11 @@ git pull origin main
 ## Активировать venv и применить миграции (если есть изменения в БД)
 
 source venv/bin/activate
-python manage.py migrate --noinput
+python FFFFAILSSSS/manage.py migrate --noinput
 
 ## Собрать статику (если были изменения)
 
-python manage.py collectstatic --noinput
+python FFFFAILSSSS/manage.py collectstatic --noinput
 
 ## Перезапустить Gunicorn
 
@@ -89,22 +89,22 @@ cd /home/semen/ready
 
 git pull origin main
 source venv/bin/activate
-python manage.py migrate --noinput
-python manage.py collectstatic --noinput
+python FFFFAILSSSS/manage.py migrate --noinput
+python FFFFAILSSSS/manage.py collectstatic --noinput
 sudo systemctl restart gunicorn
 
 ## добавление книг АСТ на сервер
 
-cat /Users/rustamismagilov/Desktop/ready/JSONSS/13664del.json | ssh semen@v3144166.hosted-by-vdsina.ru "cd /home/semen/ready && source venv/bin/activate && python import_ast.py --stdin"
+cat /Users/rustamismagilov/Desktop/ready/JSONSS/13664del.json | ssh semen@v3144166.hosted-by-vdsina.ru "cd /home/semen/ready && source venv/bin/activate && python FFFFAILSSSS/import_ast.py --stdin"
 
 ## добавление книг Либекс на сервер
 
-cat /Users/rustamismagilov/Desktop/ready/JSON_libex/52000_clean.json | ssh semen@v3144166.hosted-by-vdsina.ru "cd /home/semen/ready && source venv/bin/activate && python import_books.py --stdin"
+cat /Users/rustamismagilov/Desktop/ready/JSON_libex/52000_clean.json | ssh semen@v3144166.hosted-by-vdsina.ru "cd /home/semen/ready && source venv/bin/activate && python FFFFAILSSSS/import_books.py --stdin"
 
 ## миграции
 
 source venv/bin/activate
-python manage.py migrate
+python FFFFAILSSSS/manage.py migrate
 И перезапусти сервис:
 sudo systemctl restart gunicorn
 
@@ -131,8 +131,8 @@ cd /home/semen/ready
 
 git pull origin main
 source venv/bin/activate
-python manage.py migrate --noinput
-python manage.py collectstatic --noinput
+python FFFFAILSSSS/manage.py migrate --noinput
+python FFFFAILSSSS/manage.py collectstatic --noinput
 sudo systemctl restart gunicorn
 
 1. Подтянуть изменения с GitHub
@@ -148,10 +148,10 @@ git cherry-pick <хеш-коммита>
 source venv/bin/activate
 
 5. Применить миграции (если были изменения в моделях БД)
-python manage.py migrate --noinput
+python FFFFAILSSSS/manage.py migrate --noinput
 
 6. Собрать статику (если менялись CSS/JS/картинки)
-python manage.py collectstatic --noinput
+python FFFFAILSSSS/manage.py collectstatic --noinput
 
 7. Перезапустить Gunicorn
 sudo systemctl restart gunicorn
@@ -175,8 +175,8 @@ git merge origin/main
 git add .
 git merge --continue
 source venv/bin/activate
-python manage.py migrate --noinput
-python manage.py collectstatic --noinput
+python FFFFAILSSSS/manage.py migrate --noinput
+python FFFFAILSSSS/manage.py collectstatic --noinput
 sudo systemctl restart gunicorn
 
 ## ⚠️ Нюанс: merge притянет все коммиты из main, включая те, которые вы в прошлый раз не захотели деплоить. Если вы их уже откатили в main через git revert — то при merge приедет и реверт, и сами изменения (они скомпенсируют друг друга).

@@ -13,7 +13,7 @@
 * сертификат один на три имени, cert-name остался от старого адреса.
 
 Тесты статические: сеть, БД и nginx не нужны. Запуск:
-    venv/bin/python manage.py test admin_panel.tests_deploy_nginx
+    venv/bin/python FFFFAILSSSS/manage.py test admin_panel.tests_deploy_nginx
 """
 
 from pathlib import Path

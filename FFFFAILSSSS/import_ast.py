@@ -5,7 +5,7 @@
 в таблицу admin_panel_book с источником 'ast'.
 
 Использование:
-    python import_ast.py
+    python FFFFAILSSSS/import_ast.py
 
 Особенности:
     - Батчевая вставка по 500 книг для оптимизации производительности
@@ -29,6 +29,12 @@ import re
 import sys
 from decimal import Decimal
 import django
+
+# Скрипт лежит в FFFFAILSSSS/, проект — в корне: добавляем корень в sys.path,
+# иначе django.setup() не найдёт shop_admin.settings.
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
 
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'shop_admin.settings')
 django.setup()

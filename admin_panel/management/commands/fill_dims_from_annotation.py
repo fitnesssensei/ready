@@ -8,11 +8,11 @@
   - «Размер: 297x226x12 мм»
 
 Запуск:
-    python manage.py fill_dims_from_annotation
-    python manage.py fill_dims_from_annotation --source eksmo
-    python manage.py fill_dims_from_annotation --source manual
-    python manage.py fill_dims_from_annotation --all
-    python manage.py fill_dims_from_annotation --dry-run
+    python FFFFAILSSSS/manage.py fill_dims_from_annotation
+    python FFFFAILSSSS/manage.py fill_dims_from_annotation --source eksmo
+    python FFFFAILSSSS/manage.py fill_dims_from_annotation --source manual
+    python FFFFAILSSSS/manage.py fill_dims_from_annotation --all
+    python FFFFAILSSSS/manage.py fill_dims_from_annotation --dry-run
 """
 
 import re

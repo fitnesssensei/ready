@@ -14,7 +14,7 @@
 * в sitemap попадают все книги каталога (и проданные) с `<lastmod>`.
 
 Запуск:
-    venv/bin/python manage.py test storefront.tests_book_page
+    venv/bin/python FFFFAILSSSS/manage.py test storefront.tests_book_page
 """
 
 import json

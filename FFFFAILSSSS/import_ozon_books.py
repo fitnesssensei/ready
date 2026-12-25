@@ -2,10 +2,10 @@
 """Импорт книг из выгрузки Ozon в раздел «Книги из Ozon» (source='ozon').
 
 Запуск (см. PLANSmd/planOzon.md §6):
-    python import_ozon_books.py --dry-run                 # отчёт по маппингу, БД не трогаем
-    python import_ozon_books.py --limit 5                 # пробная партия
-    python import_ozon_books.py --file JSONSS/books.json   # боевой прогон
-    python import_ozon_books.py --force                    # повторный прогон
+    python FFFFAILSSSS/import_ozon_books.py --dry-run                 # отчёт по маппингу, БД не трогаем
+    python FFFFAILSSSS/import_ozon_books.py --limit 5                 # пробная партия
+    python FFFFAILSSSS/import_ozon_books.py --file JSONSS/books.json   # боевой прогон
+    python FFFFAILSSSS/import_ozon_books.py --force                    # повторный прогон
 """
 
 import argparse
@@ -13,6 +13,12 @@ import os
 import sys
 
 import django
+
+# Скрипт лежит в FFFFAILSSSS/, проект — в корне: добавляем корень в sys.path,
+# иначе django.setup() не найдёт shop_admin.settings.
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
 
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'shop_admin.settings')
 django.setup()

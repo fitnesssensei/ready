@@ -2,10 +2,10 @@
 Скрипт импорта каталога Эксмо из JSON в таблицу Book (source=eksmo).
 
 Использование:
-    python import_eksmo_books.py
-    python import_eksmo_books.py --update
-    python import_eksmo_books.py --dry-run
-    python import_eksmo_books.py --file /путь/к/файлу.json
+    python FFFFAILSSSS/import_eksmo_books.py
+    python FFFFAILSSSS/import_eksmo_books.py --update
+    python FFFFAILSSSS/import_eksmo_books.py --dry-run
+    python FFFFAILSSSS/import_eksmo_books.py --file /путь/к/файлу.json
 """
 
 import argparse
@@ -18,6 +18,12 @@ from pathlib import Path
 
 import django
 
+# Скрипт лежит в FFFFAILSSSS/, проект — в корне: добавляем корень в sys.path,
+# иначе django.setup() не найдёт shop_admin.settings.
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'shop_admin.settings')
 django.setup()
 
@@ -25,8 +31,9 @@ from django.db import transaction
 from admin_panel.models import Book
 
 
-# Путь к JSON по умолчанию (корень проекта / parsing / …)
-DEFAULT_JSON = Path(__file__).resolve().parent / 'parsing' / 'eksmo_books_mt_deduped.json'
+# Путь к JSON по умолчанию (корень проекта / parsing / …);
+# скрипт лежит на уровень ниже (FFFFAILSSSS/), поэтому поднимаемся на два уровня.
+DEFAULT_JSON = PROJECT_ROOT / 'parsing' / 'eksmo_books_mt_deduped.json'
 
 # Сколько записей писать в БД за один запрос bulk_create / bulk_update
 BATCH_SIZE = 500

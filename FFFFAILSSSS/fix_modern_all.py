@@ -1,4 +1,11 @@
 import os, re, sys
+
+# Скрипт лежит в FFFFAILSSSS/, проект — в корне: добавляем корень в sys.path,
+# иначе django.setup() не найдёт shop_admin.settings.
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
+
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'shop_admin.settings')
 import django
 django.setup()

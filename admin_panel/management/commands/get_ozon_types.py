@@ -4,7 +4,7 @@
 ⚠️ Закомментировано — часть интеграции с Ozon Seller API.
 
 Запуск (если раскомментировать):
-    python manage.py get_ozon_types --category-id 2345346
+    python FFFFAILSSSS/manage.py get_ozon_types --category-id 2345346
 """
 
 # import json

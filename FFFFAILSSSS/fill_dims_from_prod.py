@@ -18,9 +18,9 @@ ISBN-10 пересчитывается в ISBN-13). Неоднозначные �
 и попадают в отчёт.
 
 Использование:
-    python3 fill_dims_from_prod.py                      # только отчёт (dry-run)
-    python3 fill_dims_from_prod.py --examples 20
-    python3 fill_dims_from_prod.py --apply              # записать books.json
+    python3 FFFFAILSSSS/fill_dims_from_prod.py                      # только отчёт (dry-run)
+    python3 FFFFAILSSSS/fill_dims_from_prod.py --examples 20
+    python3 FFFFAILSSSS/fill_dims_from_prod.py --apply              # записать books.json
 """
 
 import argparse

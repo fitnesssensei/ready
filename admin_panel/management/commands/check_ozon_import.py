@@ -4,7 +4,7 @@
 ⚠️ Закомментировано — часть интеграции с Ozon Seller API.
 
 Запуск (если раскомментировать):
-    python manage.py check_ozon_import --task-id 123456789
+    python FFFFAILSSSS/manage.py check_ozon_import --task-id 123456789
 """
 
 # from django.core.management.base import BaseCommand

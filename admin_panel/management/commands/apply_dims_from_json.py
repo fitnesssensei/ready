@@ -6,10 +6,10 @@ Management-команда: заполняет размеры книг из compa
 в БД, у которых эти поля пустые.
 
 Запуск:
-    python manage.py apply_dims_from_json
-    python manage.py apply_dims_from_json --file vBaze/dims_only.json
-    python manage.py apply_dims_from_json --dry-run
-    python manage.py apply_dims_from_json --force
+    python FFFFAILSSSS/manage.py apply_dims_from_json
+    python FFFFAILSSSS/manage.py apply_dims_from_json --file vBaze/dims_only.json
+    python FFFFAILSSSS/manage.py apply_dims_from_json --dry-run
+    python FFFFAILSSSS/manage.py apply_dims_from_json --force
 """
 
 import json

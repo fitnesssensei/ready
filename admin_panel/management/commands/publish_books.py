@@ -9,9 +9,9 @@
 
 Примеры:
 
-    python manage.py publish_books --source ozon --limit 500
-    python manage.py publish_books --genre classic --limit 100 --dry-run
-    python manage.py publish_books --source ast --unpublish --limit 50
+    python FFFFAILSSSS/manage.py publish_books --source ozon --limit 500
+    python FFFFAILSSSS/manage.py publish_books --genre classic --limit 100 --dry-run
+    python FFFFAILSSSS/manage.py publish_books --source ast --unpublish --limit 50
 """
 
 from django.core.management.base import BaseCommand, CommandError

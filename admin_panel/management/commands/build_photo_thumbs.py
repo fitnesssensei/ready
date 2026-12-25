@@ -13,10 +13,10 @@
 делается только для объектов нашего бакета (их и отдаёт API).
 
 Запуск (5190 фото ≈ 15–30 мин по сети — фоном):
-    nohup python manage.py build_photo_thumbs > thumb.log 2>&1 &
-    python manage.py build_photo_thumbs --dry-run
-    python manage.py build_photo_thumbs --limit 20
-    python manage.py build_photo_thumbs --sku 978-5-04-123456-7 --force
+    nohup python FFFFAILSSSS/manage.py build_photo_thumbs > thumb.log 2>&1 &
+    python FFFFAILSSSS/manage.py build_photo_thumbs --dry-run
+    python FFFFAILSSSS/manage.py build_photo_thumbs --limit 20
+    python FFFFAILSSSS/manage.py build_photo_thumbs --sku 978-5-04-123456-7 --force
 """
 
 from concurrent.futures import ThreadPoolExecutor

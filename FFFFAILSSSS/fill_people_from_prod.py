@@ -18,9 +18,9 @@
 ISBN-13). Неоднозначные совпадения пропускаются и попадают в отчёт.
 
 Использование:
-    python3 fill_people_from_prod.py                    # только отчёт (dry-run)
-    python3 fill_people_from_prod.py --examples 20
-    python3 fill_people_from_prod.py --apply            # записать books.json
+    python3 FFFFAILSSSS/fill_people_from_prod.py                    # только отчёт (dry-run)
+    python3 FFFFAILSSSS/fill_people_from_prod.py --examples 20
+    python3 FFFFAILSSSS/fill_people_from_prod.py --apply            # записать books.json
 """
 
 import argparse

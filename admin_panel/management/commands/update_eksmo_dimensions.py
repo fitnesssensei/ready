@@ -7,10 +7,10 @@
     thickness="18 мм"       → height=18 (мм)
 
 Запуск:
-    python manage.py update_eksmo_dimensions
-    python manage.py update_eksmo_dimensions --file vBaze/exmo_books.json
-    python manage.py update_eksmo_dimensions --dry-run
-    python manage.py update_eksmo_dimensions --force
+    python FFFFAILSSSS/manage.py update_eksmo_dimensions
+    python FFFFAILSSSS/manage.py update_eksmo_dimensions --file vBaze/exmo_books.json
+    python FFFFAILSSSS/manage.py update_eksmo_dimensions --dry-run
+    python FFFFAILSSSS/manage.py update_eksmo_dimensions --force
 """
 
 import json

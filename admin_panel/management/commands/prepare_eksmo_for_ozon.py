@@ -4,9 +4,9 @@
 ⚠️ Закомментировано — часть интеграции с Ozon Seller API.
 
 Запуск (если раскомментировать):
-    python manage.py prepare_eksmo_for_ozon
-    python manage.py prepare_eksmo_for_ozon --price 500
-    python manage.py prepare_eksmo_for_ozon --category-id 2345346
+    python FFFFAILSSSS/manage.py prepare_eksmo_for_ozon
+    python FFFFAILSSSS/manage.py prepare_eksmo_for_ozon --price 500
+    python FFFFAILSSSS/manage.py prepare_eksmo_for_ozon --category-id 2345346
 """
 
 # from decimal import Decimal

@@ -4,8 +4,9 @@
 временные файлы. Проверяется главное обещание скрипта: books.json он
 только читает.
 
-Запуск:
-    python -m unittest tests_book_dims -v
+Запуск (из корня проекта):
+    python FFFFAILSSSS/tests_book_dims.py -v
+    python -m unittest FFFFAILSSSS.tests_book_dims -v
 """
 
 import hashlib
@@ -16,9 +17,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import report_book_dims as report
-
+# Тест лежит рядом со скриптом в FFFFAILSSSS/: добавляем свою папку в sys.path,
+# чтобы `python -m unittest FFFFAILSSSS.tests_book_dims` работал из корня.
 ROOT = Path(__file__).resolve().parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+import report_book_dims as report  # noqa: E402
+
 SCRIPT = ROOT / 'report_book_dims.py'
 
 

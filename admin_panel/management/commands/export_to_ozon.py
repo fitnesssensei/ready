@@ -4,10 +4,10 @@
 ⚠️ Закомментировано — часть интеграции с Ozon Seller API.
 
 Запуск (если раскомментировать):
-    python manage.py export_to_ozon
-    python manage.py export_to_ozon --source eksmo
-    python manage.py export_to_ozon --limit 100
-    python manage.py export_to_ozon --dry-run
+    python FFFFAILSSSS/manage.py export_to_ozon
+    python FFFFAILSSSS/manage.py export_to_ozon --source eksmo
+    python FFFFAILSSSS/manage.py export_to_ozon --limit 100
+    python FFFFAILSSSS/manage.py export_to_ozon --dry-run
 """
 
 # from django.core.management.base import BaseCommand
@@ -110,7 +110,7 @@
 #                 self.style.SUCCESS(
 #                     f'\\nГотово! Отправлено {total_sent} товаров.\\n'
 #                     f'Task IDs для проверки статуса: {\", \".join(map(str, task_ids))}\\n'
-#                     f'Проверить статус: python manage.py check_ozon_import --task-id <ID>'
+#                     f'Проверить статус: python FFFFAILSSSS/manage.py check_ozon_import --task-id <ID>'
 #                 )
 #             )
 #

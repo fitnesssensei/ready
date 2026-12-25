@@ -376,7 +376,7 @@ sudo nginx -t && sudo systemctl reload nginx
 
 ```bash
 cd ~/Desktop/ready
-venv/bin/python manage.py test admin_panel.tests_deploy_config
+venv/bin/python FFFFAILSSSS/manage.py test admin_panel.tests_deploy_config
 ```
 
 Тест сверяет: порты между VCL и конфигами nginx, правила pass, guard `bereq.uncacheable`

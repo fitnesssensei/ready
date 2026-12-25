@@ -13,8 +13,8 @@
 Меняется только написание, сами числа не правятся.
 
 Использование:
-    python3 split_dimensions_fields.py            # dry-run, только отчёт
-    python3 split_dimensions_fields.py --apply    # записать books.json
+    python3 FFFFAILSSSS/split_dimensions_fields.py            # dry-run, только отчёт
+    python3 FFFFAILSSSS/split_dimensions_fields.py --apply    # записать books.json
 """
 
 import argparse

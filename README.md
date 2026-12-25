@@ -37,10 +37,26 @@ openpyxl==3.1.2
 
 ```txt
 ready/
-├── manage.py                         # Django CLI
+├── FFFFAILSSSS/                      # скрипты и manage.py, перенесённые из корня
+│   ├── manage.py                     # Django CLI: python FFFFAILSSSS/manage.py <команда>
+│   ├── import_books.py               # legacy-скрипт импорта книг (source='eksmo')
+│   ├── import_ast.py                 # импорт книг издательства АСТ (source='ast')
+│   ├── import_eksmo_books.py         # импорт книг Эксмо (source='eksmo')
+│   ├── import_ozon_books.py          # импорт книг Ozon (source='ozon') в «Книги из Ozon»
+│   ├── attach_ozon_photos.py         # массовая привязка фото из shops/ к книгам Ozon
+│   ├── merge_json.py                 # объединение JSON-файлов
+│   ├── extract_dims.py               # извлечение размеров из JSON
+│   ├── split_dimensions_fields.py    # строка dimensions → length/width/height в books.json
+│   ├── fill_dims_from_prod.py        # перенос размеров/веса из продовой БД в books.json
+│   ├── fill_people_from_prod.py      # перенос переводчика/иллюстратора в books.json
+│   ├── report_book_dims.py           # отчёт покрытия книг размерами/весом
+│   ├── fix_modern_all.py             # правка жанра modern (legacy-варианты)
+│   ├── fix_modern_books.py           # правка жанра modern (legacy-вариант)
+│   ├── fix_modern_fast.py            # правка жанра modern (legacy-вариант)
+│   └── tests_book_dims.py            # unittest для report_book_dims.py
 ├── requirements.txt                  # зависимости
 ├── .env.example                      # пример переменных окружения
-├── доки.md                           # старые заметки по деплою/импорту
+├── READdoki.md                       # старые заметки по деплою/импорту
 ├── shop_admin/                       # основной Django-проект
 │   ├── settings.py                   # настройки Django
 │   ├── urls.py                       # маршруты проекта
@@ -57,19 +73,21 @@ ready/
 │   ├── ozon_import.py                # логика импорта Ozon: маппинг books.json → Book
 │   ├── management/commands/          # Django-команды импорта/обработки
 │   └── templates/admin_panel/        # шаблоны админки и демо-страниц
-├── import_books.py                   # legacy-скрипт импорта книг (source='eksmo')
-├── import_ast.py                     # импорт книг издательства АСТ (source='ast')
-├── import_eksmo_books.py             # импорт книг Эксмо (source='eksmo')
-├── import_ozon_books.py              # импорт книг Ozon (source='ozon') в «Книги из Ozon»
-├── attach_ozon_photos.py             # массовая привязка фото из shops/ к книгам Ozon
-├── merge_json.py                     # объединение JSON-файлов
-├── extract_dims.py                   # извлечение размеров из JSON
 ├── deploy/                           # скрипты оптимизации и замеров прода (см. раздел 19)
 │   ├── optimize_A.sh                 # тюнинг сервера: DEBUG=False, PostgreSQL, gunicorn, индекс
 │   └── measure_admin.py              # замеры страниц админки «до/после»
 ├── vBaze/                            # большие JSON-каталоги
 └── media/                            # media-файлы и шаблоны Ozon
 ```
+
+---
+
+> Все `.py`-файлы из корня (`manage.py`, импортёры, отчёты, unittest) перенесены
+> в `FFFFAILSSSS/`. Запускать их нужно из корня проекта и указывать путь:
+> `python FFFFAILSSSS/manage.py check`, `python FFFFAILSSSS/import_ozon_books.py --dry-run`.
+> Скрипты с `django.setup()` сами добавляют корень проекта в `sys.path`, а пути
+> к `JSONSS/`, `JSON/`, `vBaze/`, `shops/` внутри скриптов относительные —
+> считаются от текущего каталога, поэтому запуск из корня обязателен.
 
 ---
 
@@ -142,13 +160,13 @@ pip install -r requirements.txt
 ### Миграции
 
 ```bash
-python manage.py migrate
+python FFFFAILSSSS/manage.py migrate
 ```
 
 ### Запуск локального сервера
 
 ```bash
-python manage.py runserver
+python FFFFAILSSSS/manage.py runserver
 ```
 
 Главная страница `/` перенаправляет в `/admin/`.
@@ -397,13 +415,13 @@ curl -s -o /dev/null -w '%{http_code}\n' 'https://storage.yandexcloud.net/gory-k
 
 ```bash
 # посчитать, ничего не меняя
-python manage.py upload_book_photos --dry-run
+python FFFFAILSSSS/manage.py upload_book_photos --dry-run
 # пробная партия из 10 книг
-python manage.py upload_book_photos --limit 10
+python FFFFAILSSSS/manage.py upload_book_photos --limit 10
 # только конкретные артикулы
-python manage.py upload_book_photos --sku 978-5-04-123456-7
+python FFFFAILSSSS/manage.py upload_book_photos --sku 978-5-04-123456-7
 # полный перенос
-python manage.py upload_book_photos
+python FFFFAILSSSS/manage.py upload_book_photos
 ```
 
 Ключ при переносе детерминированный (`book_photos/<папка>/<имя файла>`), поэтому
@@ -605,10 +623,10 @@ Legacy-скрипт для импорта книг из `JSON/13000_libex.json`.
 из `constants.py`, карта `category → genre` — там же).
 
 ```bash
-python import_ozon_books.py --dry-run                  # отчёт по маппингу, БД не трогаем
-python import_ozon_books.py --limit 5                  # пробная партия
-python import_ozon_books.py --file JSONSS/books.json   # боевой прогон
-python import_ozon_books.py --force                    # повторный прогон
+python FFFFAILSSSS/import_ozon_books.py --dry-run                  # отчёт по маппингу, БД не трогаем
+python FFFFAILSSSS/import_ozon_books.py --limit 5                  # пробная партия
+python FFFFAILSSSS/import_ozon_books.py --file JSONSS/books.json   # боевой прогон
+python FFFFAILSSSS/import_ozon_books.py --force                    # повторный прогон
 ```
 
 Особенности:
@@ -632,9 +650,9 @@ python import_ozon_books.py --force                    # повторный пр
 Книга ищется по названию из `info.json` среди `source='ozon'`, поэтому импорт должен быть уже сделан.
 
 ```bash
-python attach_ozon_photos.py --dry-run     # посчитать, ничего не заливая
-python attach_ozon_photos.py --limit 3     # пробная партия
-python attach_ozon_photos.py               # все найденные папки
+python FFFFAILSSSS/attach_ozon_photos.py --dry-run     # посчитать, ничего не заливая
+python FFFFAILSSSS/attach_ozon_photos.py --limit 3     # пробная партия
+python FFFFAILSSSS/attach_ozon_photos.py               # все найденные папки
 ```
 
 Повторный запуск перезаписывает те же объекты (`book_photos/<папка книги>/<имя файла>`),
@@ -648,10 +666,10 @@ python attach_ozon_photos.py               # все найденные папк�
 
 ```bash
 
-python import_eksmo_books.py
-python import_eksmo_books.py --update
-python import_eksmo_books.py --dry-run
-python import_eksmo_books.py --file /path/to/file.json
+python FFFFAILSSSS/import_eksmo_books.py
+python FFFFAILSSSS/import_eksmo_books.py --update
+python FFFFAILSSSS/import_eksmo_books.py --dry-run
+python FFFFAILSSSS/import_eksmo_books.py --file /path/to/file.json
 
 ```
 
@@ -678,8 +696,8 @@ Django-команда для заполнения поля `isbn_digits` у кн
 Запуск:
 
 ```bash
-python manage.py fill_isbn_digits
-python manage.py fill_isbn_digits --dry-run
+python FFFFAILSSSS/manage.py fill_isbn_digits
+python FFFFAILSSSS/manage.py fill_isbn_digits --dry-run
 ```
 
 ### `extract_dims.py`
@@ -698,7 +716,7 @@ python manage.py fill_isbn_digits --dry-run
 
 ```bash
 
-python extract_dims.py --input vBaze/exmo_books.json --output vBaze/dims_only.json
+python FFFFAILSSSS/extract_dims.py --input vBaze/exmo_books.json --output vBaze/dims_only.json
 ```
 
 ### `apply_dims_from_json.py`
@@ -707,9 +725,9 @@ python extract_dims.py --input vBaze/exmo_books.json --output vBaze/dims_only.js
 Запуск:
 
 ```bash
-python manage.py apply_dims_from_json
-python manage.py apply_dims_from_json --dry-run
-python manage.py apply_dims_from_json --force
+python FFFFAILSSSS/manage.py apply_dims_from_json
+python FFFFAILSSSS/manage.py apply_dims_from_json --dry-run
+python FFFFAILSSSS/manage.py apply_dims_from_json --force
 ```
 
 Обновляет только пустые поля `width`, `length`, `height`, если не указан `--force`.
@@ -720,9 +738,9 @@ python manage.py apply_dims_from_json --force
 Запуск:
 
 ```bash
-python manage.py update_eksmo_dimensions
-python manage.py update_eksmo_dimensions --dry-run
-python manage.py update_eksmo_dimensions --force
+python FFFFAILSSSS/manage.py update_eksmo_dimensions
+python FFFFAILSSSS/manage.py update_eksmo_dimensions --dry-run
+python FFFFAILSSSS/manage.py update_eksmo_dimensions --force
 ```
 
 ### `convert_dims_to_mm.py`
@@ -731,8 +749,8 @@ python manage.py update_eksmo_dimensions --force
 Запуск:
 
 ```bash
-python manage.py convert_dims_to_mm
-python manage.py convert_dims_to_mm --dry-run
+python FFFFAILSSSS/manage.py convert_dims_to_mm
+python FFFFAILSSSS/manage.py convert_dims_to_mm --dry-run
 ```
 
 ### `fill_dims_from_annotation.py`
@@ -746,11 +764,11 @@ python manage.py convert_dims_to_mm --dry-run
 Запуск:
 
 ```bash
-python manage.py fill_dims_from_annotation
-python manage.py fill_dims_from_annotation --source eksmo
-python manage.py fill_dims_from_annotation --source manual
-python manage.py fill_dims_from_annotation --all
-python manage.py fill_dims_from_annotation --dry-run
+python FFFFAILSSSS/manage.py fill_dims_from_annotation
+python FFFFAILSSSS/manage.py fill_dims_from_annotation --source eksmo
+python FFFFAILSSSS/manage.py fill_dims_from_annotation --source manual
+python FFFFAILSSSS/manage.py fill_dims_from_annotation --all
+python FFFFAILSSSS/manage.py fill_dims_from_annotation --dry-run
 ```
 
 ### `merge_json.py`
@@ -759,9 +777,9 @@ python manage.py fill_dims_from_annotation --dry-run
 Запуск:
 
 ```bash
-python merge_json.py --input JSON --output merged_books.json
-python merge_json.py -i JSON -o merged_books.json
-python merge_json.py -i JSON -o merged_books.json --no-recursive
+python FFFFAILSSSS/merge_json.py --input JSON --output merged_books.json
+python FFFFAILSSSS/merge_json.py -i JSON -o merged_books.json
+python FFFFAILSSSS/merge_json.py -i JSON -o merged_books.json --no-recursive
 ```
 
 ---
@@ -952,9 +970,9 @@ ls -la media/ozon_templates/
 cd /home/semen/ready
 git pull origin main               # ожидаем cb3df2d
 source venv/bin/activate
-python manage.py check             # System check identified no issues
-python manage.py migrate --noinput # No migrations to apply
-python manage.py collectstatic --noinput
+python FFFFAILSSSS/manage.py check             # System check identified no issues
+python FFFFAILSSSS/manage.py migrate --noinput # No migrations to apply
+python FFFFAILSSSS/manage.py collectstatic --noinput
 sudo systemctl restart gunicorn
 ```
 
@@ -987,7 +1005,7 @@ sudo systemctl status gunicorn --no-pager | head -5
 sudo journalctl -u gunicorn -n 30 --no-pager
 
 # в активном шаблоне новая колонка цены распознаётся
-python manage.py shell -c "
+python FFFFAILSSSS/manage.py shell -c "
 from django.conf import settings
 from openpyxl import load_workbook
 from admin_panel.models import OzonTemplate
@@ -1004,7 +1022,7 @@ print('колонка 4:', cols.get(4), '| маппинг:', 4 in res)
 выбрать 1–2 книги → экспорт в Ozon → в файле заполнены колонки **D «Предельная цена, руб.»**
 и **E «Зачёркнутая цена»**.
 
-Тесты (быстрые, БД не поднимают): `python manage.py test admin_panel -v 1` → `Ran 30 tests ... OK`.
+Тесты (быстрые, БД не поднимают): `python FFFFAILSSSS/manage.py test admin_panel -v 1` → `Ran 30 tests ... OK`.
 
 ### 15.8. Откат
 
@@ -1027,7 +1045,7 @@ source venv/bin/activate && sudo systemctl restart gunicorn
 | 502, админка не открывается | gunicorn не поднялся | `sudo journalctl -u gunicorn -n 50 --no-pager`, исправить, `restart` |
 | Цена в выгрузке пустая | активен старый шаблон или новый не загружен | повторить 15.6, проверить 15.7 |
 | В выгрузке у первой книги «Ускоренный сбор отзывов = Да» | строка-пример нового шаблона не перезаписывается (известная проблема, отдельная задача) | пока чистить колонку H в xlsx перед загрузкой в Ozon |
-| Статика «поехала» | не выполнен `collectstatic` | `python manage.py collectstatic --noinput` + рестарт |
+| Статика «поехала» | не выполнен `collectstatic` | `python FFFFAILSSSS/manage.py collectstatic --noinput` + рестарт |
 | Фото 404 | нет прав на `media/` | сверить владельца/права с остальными файлами |
 
 ### 15.10. Чек-лист релиза
@@ -1057,7 +1075,7 @@ sudo -u postgres psql -d shop_admin_db -c "SELECT COUNT(*) FROM admin_panel_book
 3. **`dashboard.html` содержит устаревшую строку про Django 6.0.3.**  
    В `requirements.txt` и проекте используется Django 5.1.4.
 4. **`import_books.py` — legacy-скрипт (source='eksmo').**  
-   Более актуальный скрипт — `python import_eksmo_books.py`.
+   Более актуальный скрипт — `python FFFFAILSSSS/import_eksmo_books.py`.
 5. **`import_ast.py` — импорт книг издательства АСТ (source='ast').**  
     Скрипт для импорта книг из JSON-файла издательства АСТ (\`JSON/dnevnikiAST.json\`). Поддерживает:
     - Парсинг размеров из поля format ("145, 207" → width/length)
@@ -1066,7 +1084,7 @@ sudo -u postgres psql -d shop_admin_db -c "SELECT COUNT(*) FROM admin_panel_book
     - Автоматическое создание категорий по строковому названию
     - Пропуск дубликатов по ISBN + source
     - Режим --stdin для передачи JSON через пайп (без копирования на сервер)
-    Использование: \`python import_ast.py\` или \`cat books.json | python import_ast.py --stdin\`.
+    Использование: \`python FFFFAILSSSS/import_ast.py\` или \`cat books.json | python FFFFAILSSSS/import_ast.py --stdin\`.
 
 6. **Размеры хранятся в мм.**  
    Для старых данных есть команда `convert_dims_to_mm`.
@@ -1105,49 +1123,49 @@ sudo -u postgres psql -d shop_admin_db -c "SELECT COUNT(*) FROM admin_panel_book
 
 ```bash
 # Проверка Django
-python manage.py check
+python FFFFAILSSSS/manage.py check
 # Применить миграции
-python manage.py migrate
+python FFFFAILSSSS/manage.py migrate
 # Импортировать книги Эксмо (самостоятельный скрипт)
-python import_eksmo_books.py --dry-run
+python FFFFAILSSSS/import_eksmo_books.py --dry-run
 # Импортировать книги АСТ из JSON
-python import_ast.py
+python FFFFAILSSSS/import_ast.py
 # Импортировать книги АСТ через пайп (без сохранения JSON на сервере)
-cat books.json | python import_ast.py --stdin
+cat books.json | python FFFFAILSSSS/import_ast.py --stdin
 # Обновить существующие книги Эксмо
-python import_eksmo_books.py --update
+python FFFFAILSSSS/import_eksmo_books.py --update
 # Извлечь размеры из большого JSON
-python extract_dims.py --input vBaze/exmo_books.json --output vBaze/dims_only.json
+python FFFFAILSSSS/extract_dims.py --input vBaze/exmo_books.json --output vBaze/dims_only.json
 # Заполнить размеры из compact JSON
-python manage.py apply_dims_from_json --dry-run
+python FFFFAILSSSS/manage.py apply_dims_from_json --dry-run
 # Заполнить размеры из аннотаций
-python manage.py fill_dims_from_annotation --source eksmo --dry-run
+python FFFFAILSSSS/manage.py fill_dims_from_annotation --source eksmo --dry-run
 # Конвертировать см в мм
-python manage.py convert_dims_to_mm --dry-run
+python FFFFAILSSSS/manage.py convert_dims_to_mm --dry-run
 # Заполнить isbn_digits для книг с ISBN (если поле пустое)
-python manage.py fill_isbn_digits
+python FFFFAILSSSS/manage.py fill_isbn_digits
 # Перенести локальные фото книг в Яндекс Object Storage (сначала dry-run)
-python manage.py upload_book_photos --dry-run
-python manage.py upload_book_photos --limit 10
-python manage.py upload_book_photos
+python FFFFAILSSSS/manage.py upload_book_photos --dry-run
+python FFFFAILSSSS/manage.py upload_book_photos --limit 10
+python FFFFAILSSSS/manage.py upload_book_photos
 # Собрать статику
-python manage.py collectstatic --noinput
+python FFFFAILSSSS/manage.py collectstatic --noinput
 # Замеры страниц админки «до/после» (запускать на сервере из корня проекта)
 python deploy/measure_admin.py
 # Тюнинг сервера: DEBUG=False, PostgreSQL, gunicorn, составной индекс (сначала dry-run)
 bash deploy/optimize_A.sh --dry-run
 
 # Витрина «Горы книг»: что показывать в каталоге (флаг is_published)
-python manage.py publish_books --source ozon --limit 500 --dry-run
-python manage.py publish_books --source ozon --limit 500
-python manage.py publish_books --genre classic --unpublish --limit 100
+python FFFFAILSSSS/manage.py publish_books --source ozon --limit 500 --dry-run
+python FFFFAILSSSS/manage.py publish_books --source ozon --limit 500
+python FFFFAILSSSS/manage.py publish_books --genre classic --unpublish --limit 100
 # Демо-каталог для локальной проверки (14 лотов из knigi/tests/fixtures/catalog.js, нужен node)
-python manage.py seed_demo_books
-python manage.py seed_demo_books --purge
+python FFFFAILSSSS/manage.py seed_demo_books
+python FFFFAILSSSS/manage.py seed_demo_books --purge
 # Пересобрать статическую витрину (нужен node + системный zip)
 cd knigi && node scripts/build-site.js && node --test && cd ..
 # Тесты витрины и API
-python manage.py test storefront
+python FFFFAILSSSS/manage.py test storefront
 ```
 
 ---
@@ -1241,11 +1259,11 @@ ssh semen@v3144166.hosted-by-vdsina.ru
 cd /home/semen/ready
 git pull origin main
 source venv/bin/activate
-python manage.py collectstatic --noinput
+python FFFFAILSSSS/manage.py collectstatic --noinput
 sudo systemctl restart gunicorn
 ```
 
-Миграции не нужны — модели не менялись. `python manage.py check` проходит без замечаний.
+Миграции не нужны — модели не менялись. `python FFFFAILSSSS/manage.py check` проходит без замечаний.
 
 > Учтите: локальная ветка `main` сейчас **на 2 коммита впереди `origin/main`**
 > (`6a8c3e4` про tnved_code и `3f3b39b` про READdoki.md). `git push origin main`
@@ -1369,7 +1387,7 @@ book_category_idx    book_condition_idx   book_cover_type_idx
 book_book_type_idx
 ```
 
-**`python manage.py migrate` это не починит** — Django считает, что они уже созданы. Судя по
+**`python FFFFAILSSSS/manage.py migrate` это не починит** — Django считает, что они уже созданы. Судя по
 всему, таблицу когда-то пересоздавали, а `django_migrations` сохранился.
 
 Хорошая новость: на текущую скорость они не влияют (фильтры по этим полям идут через `choices`
@@ -1562,8 +1580,8 @@ CREATE INDEX CONCURRENTLY book_title_trgm
 Проверка:
 
 ```bash
-python manage.py check                # System check identified no issues (0 silenced).
-python manage.py test admin_panel -v2 # Ran 25 tests ... OK
+python FFFFAILSSSS/manage.py check                # System check identified no issues (0 silenced).
+python FFFFAILSSSS/manage.py test admin_panel -v2 # Ran 25 tests ... OK
 ```
 
 Тесты не трогают PostgreSQL: `SimpleTestCase` не требует БД, раннер пишет
@@ -1623,8 +1641,8 @@ python manage.py test admin_panel -v2 # Ran 25 tests ... OK
 Проверка:
 
 ```bash
-python manage.py check                # System check identified no issues (0 silenced).
-python manage.py test admin_panel -v2 # Ran 25 tests ... OK (БД не поднимается)
+python FFFFAILSSSS/manage.py check                # System check identified no issues (0 silenced).
+python FFFFAILSSSS/manage.py test admin_panel -v2 # Ran 25 tests ... OK (БД не поднимается)
 ```
 
 Ограничения: список авторов кэшируется 6 ч и не сбрасывается при сохранении книги
@@ -1671,7 +1689,7 @@ python manage.py test admin_panel -v2 # Ran 25 tests ... OK (БД не подн�
 Только книги с `is_published=True`, `stock > 0` и заполненной ценой. По умолчанию
 флаг выключен: 726 тыс. служебных лотов на витрину не выводятся. Включается
 в админке (действия «Показать на витрине» / «Убрать с витрины») или командой
-`python manage.py publish_books`.
+`python FFFFAILSSSS/manage.py publish_books`.
 
 ### Заказы
 
@@ -1721,9 +1739,9 @@ STOREFRONT_ORDER_RATE_LIMIT  # 5 заказов с одного IP в минут
 ### Локальная проверка
 
 ```bash
-DB_USER=<локальный пользователь> python manage.py migrate
-DB_USER=<локальный пользователь> python manage.py seed_demo_books   # 14 демо-книг
-DB_USER=<локальный пользователь> python manage.py runserver
+DB_USER=<локальный пользователь> python FFFFAILSSSS/manage.py migrate
+DB_USER=<локальный пользователь> python FFFFAILSSSS/manage.py seed_demo_books   # 14 демо-книг
+DB_USER=<локальный пользователь> python FFFFAILSSSS/manage.py runserver
 # /            — витрина
 # /api/books/  — каталог из БД
 # /admin/      — заказы витрины, подписки, флаг «На витрине»

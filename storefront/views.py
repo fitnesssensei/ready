@@ -304,7 +304,7 @@ def book_page(request, pk):
     return render(request, 'storefront/book_page.html', context)
 
 
-# Файл подтверждения Яндекс.Вебмастера: лежит в корне проекта (рядом с manage.py).
+# Файл подтверждения Яндекс.Вебмастера: лежит в корне проекта (manage.py — в FFFFAILSSSS/).
 # nginx с диска отдаёт только /, /index.html, /static/ и /media/, поэтому
 # корневой файл доступен только через этот маршрут (и в схеме с Varnish — pass).
 YANDEX_VERIFICATION_FILE = 'yandex_014a40fa5f742a07.html'

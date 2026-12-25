@@ -10,10 +10,10 @@ Management-команда переноса локальных фото книг 
    и оставляет как есть — команда не падает из-за одного битого пути.
 
 Запуск:
-    python manage.py upload_book_photos --dry-run      # посчитать, ничего не меняя
-    python manage.py upload_book_photos --limit 10     # пробная партия
-    python manage.py upload_book_photos                # полный перенос
-    python manage.py upload_book_photos --sku 978-5-04-123456-7
+    python FFFFAILSSSS/manage.py upload_book_photos --dry-run      # посчитать, ничего не меняя
+    python FFFFAILSSSS/manage.py upload_book_photos --limit 10     # пробная партия
+    python FFFFAILSSSS/manage.py upload_book_photos                # полный перенос
+    python FFFFAILSSSS/manage.py upload_book_photos --sku 978-5-04-123456-7
 """
 import os
 

@@ -7,10 +7,10 @@
 `import_ozon_books.py`.
 
 Запуск:
-    python attach_ozon_photos.py --dry-run      # что будет залито, без загрузки
-    python attach_ozon_photos.py --limit 3      # пробная партия
-    python attach_ozon_photos.py                # все найденные папки
-    python attach_ozon_photos.py --shops shops  # другая папка выгрузки
+    python FFFFAILSSSS/attach_ozon_photos.py --dry-run      # что будет залито, без загрузки
+    python FFFFAILSSSS/attach_ozon_photos.py --limit 3      # пробная партия
+    python FFFFAILSSSS/attach_ozon_photos.py                # все найденные папки
+    python FFFFAILSSSS/attach_ozon_photos.py --shops shops  # другая папка выгрузки
 """
 
 import argparse
@@ -18,6 +18,12 @@ import os
 import sys
 
 import django
+
+# Скрипт лежит в FFFFAILSSSS/, проект — в корне: добавляем корень в sys.path,
+# иначе django.setup() не найдёт shop_admin.settings.
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
 
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'shop_admin.settings')
 django.setup()

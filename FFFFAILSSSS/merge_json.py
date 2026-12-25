@@ -6,9 +6,9 @@
 в итоговый список.
 
 Примеры использования:
-    python merge_json.py --input JSON --output merged_books.json
-    python merge_json.py -i JSON -o merged_books.json
-    python merge_json.py -i JSON -o merged_books.json --no-recursive
+    python FFFFAILSSSS/merge_json.py --input JSON --output merged_books.json
+    python FFFFAILSSSS/merge_json.py -i JSON -o merged_books.json
+    python FFFFAILSSSS/merge_json.py -i JSON -o merged_books.json --no-recursive
 """
 
 import argparse
