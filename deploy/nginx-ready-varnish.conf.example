@@ -21,7 +21,10 @@
 #     дальше Varnish идёт по http;
 #   * методы кроме GET/HEAD/POST режутся здесь же (return 405) — иначе
 #     внешний клиент мог бы послать PURGE/BAN в Varnish через этот прокси
-#     (client.ip для Varnish — всегда 127.0.0.1).
+#     (client.ip для Varnish — всегда 127.0.0.1);
+#   * HTTP/2 включён на клиентском плече (listen ... ssl http2): браузер
+#     подключается к nginx по h2; к Varnish идёт HTTP/1.1, к gunicorn —
+#     HTTP/1.0, как и было: nginx не умеет h2 в upstream.
 #
 # Сертификат Let's Encrypt один на три имени, cert-name остался от старого
 # адреса: /etc/letsencrypt/live/v3144166.hosted-by-vdsina.ru/.
@@ -62,8 +65,8 @@ server {
 
 # ── HTTPS: основной сервер ───────────────────────────────────────────────────
 server {
-    listen 443 ssl;
-    listen [::]:443 ssl;
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
     server_name goraknig.ru;
 
     # Сертификат Let's Encrypt — один на три имени: cert-name остался от
@@ -129,8 +132,8 @@ server {
 
 # ── HTTPS: www и старый технический адрес → 301 на канонический домен ───────
 server {
-    listen 443 ssl;
-    listen [::]:443 ssl;
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
     server_name www.goraknig.ru;
 
     ssl_certificate /etc/letsencrypt/live/v3144166.hosted-by-vdsina.ru/fullchain.pem;
@@ -145,8 +148,8 @@ server {
 # Редирект внутри location, а не на уровне server: иначе certbot при
 # автопродлении не вставит свой location проверки acme-challenge.
 server {
-    listen 443 ssl;
-    listen [::]:443 ssl;
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
     server_name v3144166.hosted-by-vdsina.ru;
 
     ssl_certificate /etc/letsencrypt/live/v3144166.hosted-by-vdsina.ru/fullchain.pem;

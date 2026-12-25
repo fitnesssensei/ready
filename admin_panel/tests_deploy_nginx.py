@@ -70,7 +70,7 @@ class DirectNginxSampleTests(SimpleTestCase):
         self.assertIn('types { font/woff2 woff2; }', block)
         self.assertNotIn('expires 1y;', block, 'expires дал бы второй заголовок Cache-Control')
         # Блок шрифтов — в HTTPS-сервере канонического домена, а не в редиректе
-        https_at = self.conf.index('listen 443 ssl;')
+        https_at = self.conf.index('listen 443 ssl http2;')
         main_at = self.conf.index('server_name goraknig.ru;', https_at)
         www_at = self.conf.index('server_name www.goraknig.ru;', main_at)
         self.assertLess(https_at, start)

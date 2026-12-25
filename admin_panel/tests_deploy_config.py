@@ -331,7 +331,7 @@ class NginxSamplesTests(SimpleTestCase):
 
     def test_front_nginx_keeps_tls(self):
         conf = without_comments(read(FRONT_NGINX))
-        self.assertIn('listen 443 ssl;', conf)
+        self.assertIn('listen 443 ssl http2;', conf)
         self.assertIn('return 301 https://goraknig.ru$request_uri;', conf)
         self.assertIn('ssl_certificate /etc/letsencrypt/live/', conf)
 
@@ -346,6 +346,66 @@ class NginxSamplesTests(SimpleTestCase):
         block = brace_block(conf, 'location /book/')
         self.assertIn(f'proxy_pass http://{GUNICORN_SOCKET};', block)
         self.assertIn('proxy_set_header Host $host;', block)
+
+
+class NginxHttp2Tests(SimpleTestCase):
+    """HTTP/2 только на клиентском TLS-плече; внутренние плечи не меняются."""
+
+    def _https_listens(self, conf):
+        """Все строки `listen` с портом 443 (IPv4 и IPv6) из конфига без комментариев."""
+        return [
+            line.strip() for line in conf.splitlines()
+            if line.strip().startswith('listen ') and '443' in line
+        ]
+
+    def _assert_all_https_listens_http2(self, conf):
+        """Каждый TLS-listen должен включать http2; иначе часть имён останется без h2."""
+        lines = self._https_listens(conf)
+        self.assertEqual(
+            len(lines), 6,
+            f'ожидали 6 TLS-listen (IPv4+IPv6 в трёх блоках), получили: {lines}',
+        )
+        for line in lines:
+            self.assertIn('http2', line)
+
+    def test_both_samples_have_http2_on_every_https_listen(self):
+        """Оба образца nginx включают HTTP/2 во всех 443-блоках, а не в одном."""
+        for path in (FRONT_NGINX, DIRECT_NGINX):
+            self._assert_all_https_listens_http2(without_comments(read(path)))
+
+    def test_mutation_without_http2_is_caught(self):
+        """Мутация: убрали http2 из одного listen → проверка обязана упасть."""
+        conf = without_comments(read(FRONT_NGINX))
+        lines = conf.splitlines()
+        index = next(
+            i for i, line in enumerate(lines)
+            if line.strip().startswith('listen ') and '443' in line
+        )
+        lines[index] = lines[index].replace(' http2', '')
+        with self.assertRaises(AssertionError):
+            self._assert_all_https_listens_http2('\n'.join(lines))
+
+    def test_http_port_80_has_no_http2(self):
+        """HTTP/2 не включаем на порту 80: h2 работает только по TLS/ALPN."""
+        for path in (FRONT_NGINX, DIRECT_NGINX):
+            conf = without_comments(read(path))
+            # Именно listen на 80 (IPv4 или IPv6), а не любые не-443 listen.
+            port_80 = [
+                line.strip() for line in conf.splitlines()
+                if re.match(r'^listen\s+(?:\[::\]:)?80(?:\s|;)', line.strip())
+            ]
+            self.assertGreaterEqual(
+                len(port_80), 3,
+                f'{path.name}: не найдены listen-строки порта 80',
+            )
+            for line in port_80:
+                self.assertNotIn('http2', line)
+
+    def test_inner_nginx_has_no_http2_and_no_proxy_http_version(self):
+        """Внутренний nginx :8080 остаётся HTTP/1.0 к gunicorn: h2 вверх не нужен."""
+        conf = without_comments(read(BACKEND_NGINX))
+        self.assertNotIn('http2', conf)
+        self.assertNotIn('proxy_http_version', conf)
 
 
 class FrontNginxDomainTests(SimpleTestCase):
@@ -386,8 +446,10 @@ class FrontNginxDomainTests(SimpleTestCase):
 
     def test_proxy_to_varnish_only_in_canonical_https_block(self):
         block = server_block(self.conf, 'server_name goraknig.ru;')
-        self.assertIn('listen 443 ssl;', block)
+        self.assertIn('listen 443 ssl http2;', block)
         self.assertIn('proxy_pass http://127.0.0.1:6081;', block)
+        # nginx не умеет h2 в upstream: к Varnish остаётся HTTP/1.1
+        self.assertIn('proxy_http_version 1.1;', block)
         # Фильтр методов — на уровне server, до location
         self.assertIn('if ($request_method !~ ^(GET|HEAD|POST)$)', block)
         self.assertLess(block.index('if ($request_method'), block.index('location /static/'))
