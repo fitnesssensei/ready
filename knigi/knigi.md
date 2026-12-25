@@ -1551,3 +1551,64 @@ admin_panel.tests_deploy_config admin_panel.tests_deploy_nginx` — 87 тест�
   node 240 pass (после исправлений кодревью: права в админке, запись правила
   миграцией 0105, CSS-подписи `width:auto`, убран мёртвый потолок порога).
 
+
+## 33. Журнал работ: превью фото в корзине и избранном (25 декабря 2026)
+
+В корзине и избранном вместо пустого цветного прямоугольника теперь
+показывается фото книги (миниатюра), а при его отсутствии — обложка с названием.
+
+- Причина: `cartItemMarkup()` и `favItemMarkup()` строили превью через
+  `coverMarkup(book)`, а CSS `.cart-item__cover .cover > * { display: none; }`
+  скрывал все её элементы — фото не выводилось вообще.
+- Решение: в `assets/js/shop.js` добавлен `previewPhoto(book)` (перебор
+  `thumbs[0]` → `photo` → `photos[0]`, опасные ссылки отбрасывает
+  `cleanPhoto`) и `cartItemCoverMarkup(book)`. Фото рисуется как
+  `<img class="book-photo" ...>` с `data-full` на оригинал (только когда
+  превью — первая миниатюра первого снимка); при ошибке загрузки общий
+  `onPhotoError` подменяет его оригиналом. `recCardMarkup()` переведён на тот
+  же `previewPhoto`.
+- Стили: в `assets/css/base.css` обложка-заглушка в корзине показывает
+  название (`--cover-title: 9px`), скрыты только автор и год; правило
+  `display: none` для всех детей убрано в `base.css` и `mobile.css`.
+- Тесты: `tests/shop.photos.test.js` +7 (миниатюра в корзине и избранном,
+  фолбэк `photo`, бракованная миниатюра, ошибка загрузки → оригинал, опасные
+  ссылки, обложка без фото) — `node --test` → 269 pass; Django — 565 OK.
+- Коммит `6814977`; прод выкачен 25.12.2026 (`git pull`, Varnish `ban` для `/`
+  и `/index.html`): проверено `https://goraknig.ru/` 200 и наличие
+  `previewPhoto`/нового CSS в HTML.
+
+Проверка локали: `cd knigi && node scripts/build-site.js` → `dist` пересобран;
+`node --test` → 269/269; `venv/bin/python FFFFAILSSSS/manage.py test --noinput`
+→ 565 OK.
+
+## 34. Журнал работ: полное описание книги без обрезки (25 декабря 2026)
+
+Описание книги в карточке (и везде на витрине) отдаётся и отображается
+целиком, без ограничения по количеству знаков.
+
+- Причина: `storefront/serializers.py::book_to_dict()` отдавал
+  `desc = description[:400]`, а карточка книги на витрине открывается из
+  данных каталога (`byId`), поэтому текст обрывался на 400 знаках.
+- Решение: обрезка убрана, `desc` всегда равен полному `full_desc` (каталог,
+  рекомендации, детальная книга `/api/books/<id>/`, страница `/book/<id>/`);
+  поле `desc_truncated` не вводится.
+- Кэш браузера (`assets/js/api.js`): `CACHE_VERSION` поднят до `v3`
+  (`gory-knig:cache:v3:*`), чтобы старый кэш с обрезанными текстами не
+  показывался после обновления; `CACHE_MAX_CHARS` — 700 КБ; `clearCache()`
+  чистит все версии `gory-knig:cache:*` (`CACHE_ROOT`). Документация
+  (`knigi/knigi.md`, `deploy/VARNISH.md`) обновлена на v3.
+- Тесты: Django `storefront.tests.CatalogApiTests.test_long_description_is_full_in_card_and_detail`
+  (каталог, детальная книга, `/book/<pk>/`, отсутствие `desc_truncated`),
+  всего Django 566 OK; Node `tests/api.cache.test.js` (ответ ~360 КБ пишется,
+  ~900 КБ — нет; очистка старого v2-ключа), `tests/shop.api.test.js`
+  (длинное описание в карточке) — `node --test` → 271 pass.
+- Коммит `90a30e4`; прод выкачен 25.12.2026: бэкап БД
+  `~/backup_shop_admin_db_2026-12-25_90a30e4.sql.gz` (241M, `gzip -t` OK),
+  `git pull --ff-only`, `manage.py check`, `systemctl restart gunicorn`,
+  Varnish `ban` для `^/api/`, `/`, `/index.html`. Проверка прода:
+  `/api/books/?page_size=60` → 200, 355 902 Б, `max_desc = 1801`,
+  54 книги с описанием >400, поля `desc_truncated` нет; главная 200, в сборке
+  `CACHE_VERSION = 'v3'` и `CACHE_MAX_CHARS = 700 * 1024`; в логах gunicorn
+  0 ошибок. Откат: `git revert 90a30e4` → push `main` → на сервере
+  `git pull` → рестарт gunicorn → те же `ban` (БД не менялась).
+
