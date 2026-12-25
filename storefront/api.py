@@ -12,6 +12,9 @@ JSON API витрины «Горы книг» (без DRF — только ``Jso
     GET  /api/conditions/      варианты сохранности с количеством книг
     GET  /api/delivery/fivepost/config/   публичные настройки виджета 5Post
     GET  /api/delivery/fivepost/points/   активные точки 5Post из справочника
+    GET  /api/reservations/    список активных броней книг из корзин
+    POST /api/reservations/    забронировать книгу на 1 час (заголовок X-Client-Token)
+    DELETE /api/reservations/<id>/  снять свою бронь (заголовок X-Client-Token)
     POST /api/orders/          заказ: сумма и остатки считаются на сервере
     POST /api/subscribe/       подписка на письма
 
@@ -34,20 +37,24 @@ import json
 import logging
 import re
 import uuid
+from datetime import timedelta
 
 from django.conf import settings
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Count, Max, Q, Sum
 from django.db.models.functions import Trim
 from django.http import JsonResponse
+from django.utils import timezone
 from django.utils.cache import get_conditional_response, patch_cache_control
-from django.views.decorators.http import require_GET, require_POST
+from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from admin_panel import constants
-from admin_panel.models import Book, FivePostPoint, Order, OrderItem, Subscription
+from admin_panel.models import (
+    Book, BookReservation, FivePostPoint, Order, OrderItem, Subscription,
+)
 
 from .serializers import CONDITION_LABELS, GENRE_LABELS, book_to_dict
 from .recommendations import (
@@ -75,6 +82,23 @@ ORDER_RATE_LIMIT = getattr(settings, 'STOREFRONT_ORDER_RATE_LIMIT', 5)
 # Рекомендации: набор id корзины задаёт клиент, поэтому ограничиваем частоту,
 # чтобы перебором ids нельзя было нагрузить Django и раздуть кэш
 RECS_RATE_LIMIT = getattr(settings, 'STOREFRONT_RECS_RATE_LIMIT', 120)
+# Бронь книги при добавлении в корзину: живёт ровно 1 час (решение человека
+# 2026-12-25). Чужая активная бронь блокирует заказ и рисует «Зарезервирована».
+RESERVATION_TTL_SECONDS = getattr(settings, 'STOREFRONT_RESERVATION_TTL', 60 * 60)
+RESERVATION_RATE_LIMIT = getattr(settings, 'STOREFRONT_RESERVATION_RATE_LIMIT', 60)
+# Сколько активных броней может держать один браузер: защита от скупки
+# всего каталога анонимными токенами (у каждого токена своя корзина)
+RESERVATION_MAX_PER_TOKEN = getattr(settings, 'STOREFRONT_RESERVATION_MAX_ACTIVE', 30)
+# Общий кап активных броней с одного IP: токен клиент придумывает сам,
+# а IP сменить в рамках одного подключения нельзя
+RESERVATION_MAX_PER_IP = getattr(settings, 'STOREFRONT_RESERVATION_MAX_ACTIVE_PER_IP', 60)
+# GET статусов вызывается на каждый focus/возврат вкладки, но всё равно
+# ограничиваем частоту и размер выдачи
+RESERVATION_STATUS_RATE_LIMIT = getattr(settings, 'STOREFRONT_RESERVATION_STATUS_RATE_LIMIT', 240)
+RESERVATION_STATUS_LIMIT = 1000
+# Токен браузера: uuid или случайная строка; слишком короткие не принимаем,
+# чтобы чужой токен нельзя было угадать перебором
+CLIENT_TOKEN_RE = re.compile(r'^[A-Za-z0-9._-]{8,64}$')
 RATE_WINDOW = 60
 RARE_YEAR_MAX = 1955
 
@@ -586,10 +610,233 @@ def _conditions_payload():
 
 
 # ──────────────────────────────────────────────
+# Брони книг из корзин (1 час)
+# ──────────────────────────────────────────────
+
+def _client_token(request):
+    """Токен браузера из заголовка ``X-Client-Token`` (или пустая строка).
+
+    Серверной авторизации на витрине нет, поэтому владельца брони отличаем
+    по анонимному идентификатору из localStorage. Некорректный/короткий
+    токен считаем отсутствующим.
+    """
+    raw = (request.META.get('HTTP_X_CLIENT_TOKEN') or '').strip()
+    return raw if CLIENT_TOKEN_RE.match(raw) else ''
+
+
+def _reservation_dict(reservation, token):
+    """Бронь → JSON для витрины. Токен владельца наружу не отдаём.
+
+    ``expires_in`` — секунд до конца брони по часам сервера: витрина считает
+    срок от него, поэтому расхождение часов браузера и сервера не сокращает
+    и не продлевает бронь.
+    """
+    expires_in = int((reservation.expires_at - timezone.now()).total_seconds())
+    return {
+        'book_id': reservation.book_id,
+        'reserved': True,
+        # mine — только для запроса с тем же токеном; остальным false
+        'mine': bool(token) and reservation.client_token == token,
+        'expires_at': reservation.expires_at.isoformat(),
+        'expires_in': max(0, expires_in),
+    }
+
+
+def _no_store_json(data, status=200):
+    """JSON броней не кэшируется ни браузером, ни Varnish."""
+    response = JsonResponse(data, status=status)
+    response['Cache-Control'] = 'no-store'
+    return response
+
+
+def _reservation_error(code, detail, status=400):
+    """Ошибка броней тоже без кэша: 409/429 не должны залипать в прокси."""
+    return _no_store_json({'error': code, 'detail': detail}, status=status)
+
+
+@require_http_methods(['GET', 'POST'])
+def reservations(request):
+    """GET — активные брони, POST — забронировать книгу на 1 час."""
+    if request.method == 'POST':
+        return _reserve_book(request)
+    return _reservations_status(request)
+
+
+def _reserve_book(request):
+    """Забронировать книгу на 1 час. Срок не продлевается: ровно час.
+
+    Книга блокируется ``select_for_update``: параллельные запросы двух
+    браузеров не смогут одновременно занять одну книгу. Строка брони
+    одна на книгу (book — PK), истёкшую перезаписываем новой бронью.
+    Бронь имеет смысл только для единственного экземпляра (stock=1):
+    при нескольких копиях остальные могут купить другую, поэтому
+    многоэкземплярные лоты не бронируются.
+    """
+    if _rate_limited('reservation', RESERVATION_RATE_LIMIT, request):
+        return _reservation_error(
+            'rate_limited', 'Слишком много запросов. Попробуйте через минуту.',
+            status=429,
+        )
+    payload = _json_body(request)
+    if payload is None:
+        return _reservation_error('bad_json', 'Ожидается JSON-объект.')
+    token = _client_token(request)
+    if not token:
+        return _reservation_error(
+            'client_token_required',
+            'Не удалось определить браузер для брони. Обновите страницу.',
+        )
+    try:
+        book_id = int(payload.get('book_id'))
+    except (TypeError, ValueError):
+        return _reservation_error('bad_book', 'Некорректный идентификатор книги.')
+    if book_id <= 0:
+        return _reservation_error('bad_book', 'Некорректный идентификатор книги.')
+
+    now = timezone.now()
+    expires_at = now + timedelta(seconds=RESERVATION_TTL_SECONDS)
+    client_ip = _client_ip(request)[:45]
+    created = False
+    try:
+        with transaction.atomic():
+            # Бронировать можно только доступную к покупке книгу: проданная
+            # (stock=0) и снятая с витрины получают book_unavailable
+            book = (
+                visible_books().select_related(None).select_for_update()
+                .filter(pk=book_id).first()
+            )
+            if book is None:
+                return _reservation_error('book_unavailable', 'Книга недоступна для бронирования.')
+            if book.stock > 1:
+                # Остальных копий хватает другим покупателям — не блокируем лот
+                return _reservation_error(
+                    'reservation_single_only',
+                    'Бронь доступна только для книги в единственном экземпляре.',
+                )
+            reservation = (
+                BookReservation.objects.select_for_update()
+                .filter(book_id=book.pk).first()
+            )
+            if reservation is not None and reservation.expires_at > now:
+                if reservation.client_token != token:
+                    return _reservation_error(
+                        'book_reserved',
+                        'Книга уже зарезервирована другим покупателем.',
+                        status=409,
+                    )
+                # Своя активная бронь: срок не продлеваем, иначе книгу можно
+                # держать бесконечно (решение по кодревью 2026-12-25)
+                data = _reservation_dict(reservation, token)
+            else:
+                # Новая бронь или истёкшая строка: проверяем лимиты на браузер и IP
+                active_token = BookReservation.objects.filter(
+                    client_token=token, expires_at__gt=now,
+                ).count()
+                active_ip = 0
+                if client_ip:
+                    active_ip = BookReservation.objects.filter(
+                        client_ip=client_ip, expires_at__gt=now,
+                    ).count()
+                if active_token >= RESERVATION_MAX_PER_TOKEN or active_ip >= RESERVATION_MAX_PER_IP:
+                    return _reservation_error(
+                        'too_many_reservations',
+                        'Слишком много книг в брони. Оформите или уберите часть.',
+                        status=409,
+                    )
+                if reservation is None:
+                    reservation = BookReservation.objects.create(
+                        book=book, client_token=token, client_ip=client_ip,
+                        expires_at=expires_at,
+                    )
+                else:
+                    # Истёкшую строку перезаписываем новым владельцем
+                    reservation.client_token = token
+                    reservation.client_ip = client_ip
+                    reservation.expires_at = expires_at
+                    reservation.save(
+                        update_fields=['client_token', 'client_ip', 'expires_at'],
+                    )
+                created = True
+                data = _reservation_dict(reservation, token)
+    except IntegrityError:
+        # Гонка на уровне БД: строку на книгу успел создать другой запрос
+        return _reservation_error(
+            'book_reserved', 'Книга уже зарезервирована другим покупателем.',
+            status=409,
+        )
+    return _no_store_json(data, status=201 if created else 200)
+
+
+@require_http_methods(['DELETE'])
+def release_reservation(request, book_id):
+    """Снять бронь при удалении книги из корзины. Идемпотентно.
+
+    Чужую активную бронь не трогаем (отвечаем 200, но строка остаётся):
+    иначе любой мог бы освободить чужую книгу.
+    """
+    if _rate_limited('reservation_release', RESERVATION_RATE_LIMIT, request):
+        return _reservation_error(
+            'rate_limited', 'Слишком много запросов. Попробуйте через минуту.',
+            status=429,
+        )
+    token = _client_token(request)
+    if not token:
+        return _reservation_error(
+            'client_token_required',
+            'Не удалось определить браузер для снятия брони.',
+        )
+    now = timezone.now()
+    released = False
+    with transaction.atomic():
+        reservation = (
+            BookReservation.objects.select_for_update()
+            .filter(book_id=book_id).first()
+        )
+        if reservation is not None and (
+            reservation.client_token == token or reservation.expires_at <= now
+        ):
+            reservation.delete()
+            released = True
+    return _no_store_json({'book_id': book_id, 'released': released})
+
+
+def _reservations_status(request):
+    """Все активные брони: витрина рисует по ним плашку «Зарезервирована».
+
+    Отдаём одним запросом (обычно броней единицы), чтобы не зависеть от
+    кэша каталога: в /api/books/ статус брони не входит, иначе Varnish
+    отдавал бы устаревшую плашку до 5 минут после брони или её истечения.
+    Истёкшие строки подчищаем здесь же — отдельной фоновой задачи нет.
+    """
+    if _rate_limited('reservation_status', RESERVATION_STATUS_RATE_LIMIT, request):
+        return _reservation_error(
+            'rate_limited', 'Слишком много запросов. Попробуйте через минуту.',
+            status=429,
+        )
+    token = _client_token(request)
+    now = timezone.now()
+    # Ленивая чистка: бронь истекла — строка больше не нужна
+    BookReservation.objects.filter(expires_at__lte=now).delete()
+    rows = list(
+        BookReservation.objects
+        .filter(expires_at__gt=now)
+        .only('book_id', 'client_token', 'expires_at')
+        .order_by('book_id')[:RESERVATION_STATUS_LIMIT + 1]
+    )
+    truncated = len(rows) > RESERVATION_STATUS_LIMIT
+    if truncated:
+        rows = rows[:RESERVATION_STATUS_LIMIT]
+    return _no_store_json({
+        'results': [_reservation_dict(row, token) for row in rows],
+        'truncated': truncated,
+    })
+
+
+# ──────────────────────────────────────────────
 # Заказы и подписки
 # ──────────────────────────────────────────────
 
-def _parse_items(payload):
+def _parse_items(payload, client_token=''):
     """Корзина из localStorage → [(Book, qty)]; возвращает (items, ошибка)."""
     raw_items = payload.get('items')
     if not isinstance(raw_items, list) or not raw_items:
@@ -631,9 +878,29 @@ def _parse_items(payload):
             'Книга недоступна: ' + ', '.join(str(pk) for pk in missing),
         )
 
+    # Активные брони этих книг: чужую бронь купить нельзя. Свою (токен
+    # совпал) разрешаем — при оформлении она списывается вместе с остатком.
+    now = timezone.now()
+    reservations = {
+        row.book_id: row
+        for row in BookReservation.objects.filter(
+            book_id__in=books_map.keys(), expires_at__gt=now,
+        )
+    }
+
     items = []
     for book_id, qty in wanted.items():
         book = books_map[book_id]
+        reservation = reservations.get(book_id)
+        # Бронь блокирует заказ только у однокопийного лота (stock=1):
+        # при нескольких экземплярах остальные могут купить другой
+        if (reservation is not None and book.stock <= 1
+                and reservation.client_token != client_token):
+            return None, error(
+                'book_reserved',
+                '«' + book.title + '» зарезервирована другим покупателем.',
+                status=409,
+            )
         if qty > book.stock:
             return None, error(
                 'not_enough_stock',
@@ -660,6 +927,9 @@ def create_order(request):
     if str(payload.get('website') or '').strip():
         return error('spam', 'Заявка отклонена.')
 
+    # Токен браузера: по нему проверяем, что книга забронирована этим же
+    # покупателем, а не другим. Без токена чужая бронь тоже блокирует заказ.
+    client_token = _client_token(request)
     name = str(payload.get('name') or '').strip()
     phone = str(payload.get('phone') or '').strip()
     email = str(payload.get('email') or '').strip()
@@ -699,7 +969,7 @@ def create_order(request):
             return error('bad_email', 'Некорректный email.')
 
     with transaction.atomic():
-        items, failure = _parse_items(payload)
+        items, failure = _parse_items(payload, client_token)
         if failure is not None:
             return failure
 
@@ -725,6 +995,12 @@ def create_order(request):
             )
             book.stock = book.stock - qty
             book.save(update_fields=['stock', 'updated_at'])
+
+        # Заказ выкуплен: брони этих книг больше не нужны (истёкшие тоже
+        # подчищаем — отдельной фоновой задачи нет)
+        BookReservation.objects.filter(
+            book_id__in=[book.pk for book, _qty in items],
+        ).delete()
 
         number = order.assign_number()
 

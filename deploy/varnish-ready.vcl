@@ -67,6 +67,7 @@ acl purgers {
 # Не кэшируем никогда:
 #            /admin/, /shop/                    — сессии, CSRF, формы
 #            POST /api/orders/, /api/subscribe/ — меняют остатки, нужен CSRF
+#            /api/reservations/ (GET/POST/DELETE) — живые брони книг, не кэшируем
 #            /api/delivery/                     — 5Post: конфиг виджета и точки
 #            любые не-GET/HEAD, запросы с Authorization или sessionid
 #            / и /index.html без cookie csrftoken — иначе браузер не получит
@@ -91,6 +92,11 @@ sub vcl_recv {
     }
     # Заказ и подписка: POST, меняют остатки, требуют CSRF-cookie
     if (req.url ~ "^/api/(orders|subscribe)/") {
+        return (pass);
+    }
+    # Брони книг: GET отдаёт живые статусы (истекают через час), POST/DELETE
+    # меняют бронь; кэшировать нельзя ни один метод
+    if (req.url ~ "^/api/reservations/") {
         return (pass);
     }
     # 5Post: конфиг виджета и запасной список точек — динамические,

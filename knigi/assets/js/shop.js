@@ -43,9 +43,19 @@
     // Запомненные имя и телефон по почте: переживают выход из профиля,
     // чтобы при следующем входе контакты подставлялись (2026-12-23)
     contacts: 'gory-knig:contacts:v1',
+    // Наши брони книг: { id: expiresAt (мс) } — нужно, чтобы отличить
+    // истёкшую бронь от старой корзины и убрать книгу с уведомлением
+    reservations: 'gory-knig:reservations:v1',
     // Флаг «плашку про куки уже закрыли»: показываем её один раз
     cookies: 'gory-knig:cookies:v1'
   };
+
+  // Метаданные своих броней из localStorage (включая истёкшие — по ним
+  // понимаем, что бронь именно истекла, а не пропала из-за сбоя)
+  var localReservationMeta = readLocalReservationMeta();
+  // Срок брони — 1 час; дублирует ttl сервера только как запасной вариант,
+  // если в ответе API нет expires_in
+  var RESERVATION_TTL_MS = 60 * 60 * 1000;
 
   var byId = {};
   books.forEach(function (book) { byId[book.id] = book; });
@@ -70,6 +80,9 @@
     query: '',
     cart: readJSON(STORAGE.cart, []),
     favs: readJSON(STORAGE.favs, []),
+    // Активные брони: id книги -> { mine: bool, expiresAt: мс }.
+    // mine=true — бронь этого браузера; false — книгу занял другой.
+    reservations: localReservationsFromMeta(),
     checkout: false,
     // Профиль: кто вошёл (null — никто) и открытая вкладка формы
     user: readUser(),
@@ -141,6 +154,389 @@
     } catch (error) {
       /* приватный режим — просто не сохраняем */
     }
+  }
+
+  /* ---------- Брони книг (1 час) ---------- */
+
+  // Читает метаданные своих броней из localStorage: { id: expiresAt мс }.
+  // Испорченная запись не должна ронять витрину — просто пустой объект.
+  function readLocalReservationMeta() {
+    var result = {};
+    try {
+      var raw = window.localStorage.getItem(STORAGE.reservations);
+      var value = raw ? JSON.parse(raw) : null;
+      if (!value || typeof value !== 'object' || Array.isArray(value)) return result;
+      Object.keys(value).forEach(function (id) {
+        var expires = Number(value[id]);
+        if (id && isFinite(expires)) result[String(id)] = expires;
+      });
+    } catch (error) {
+      return {};
+    }
+    return result;
+  }
+
+  function saveLocalReservationMeta() {
+    try {
+      window.localStorage.setItem(STORAGE.reservations, JSON.stringify(localReservationMeta));
+    } catch (error) {
+      /* приватный режим — бронь проживёт до перезагрузки */
+    }
+  }
+
+  // Активные локальные брони для начального state (истёкшие не показываем,
+  // но оставляем в localReservationMeta, чтобы потом убрать книгу из корзины)
+  function localReservationsFromMeta() {
+    var result = {};
+    var now = Date.now();
+    Object.keys(localReservationMeta).forEach(function (id) {
+      var expires = Number(localReservationMeta[id]);
+      if (isFinite(expires) && expires > now) {
+        result[id] = { mine: true, expiresAt: expires };
+      }
+    });
+    return result;
+  }
+
+  // Запомнить свою бронь (после успешного POST) — и в state, и в localStorage
+  function rememberLocalReservation(id, expiresAt) {
+    var cleanId = String(id);
+    var ms = Number(expiresAt);
+    if (!isFinite(ms) || ms <= 0) ms = Date.now() + RESERVATION_TTL_MS;
+    localReservationMeta[cleanId] = ms;
+    saveLocalReservationMeta();
+    state.reservations[cleanId] = { mine: true, expiresAt: ms };
+  }
+
+  // Забыть свою бронь (сняли книгу, истекла, заказ выкуплен)
+  function forgetLocalReservation(id) {
+    var cleanId = String(id);
+    delete localReservationMeta[cleanId];
+    saveLocalReservationMeta();
+    delete state.reservations[cleanId];
+  }
+
+  // Бронь книги: истёкшая по времени считается отсутствующей (и своя, и чужая)
+  function reservationOf(id) {
+    var entry = state.reservations[String(id)];
+    if (!entry) return null;
+    if (entry.expiresAt && entry.expiresAt <= Date.now()) return null;
+    return entry;
+  }
+
+  function isReservedByOther(book) {
+    if (!book) return false;
+    // Лот в нескольких экземплярах бронь не блокирует: остальных копий хватает
+    if (Number(book.stock) > 1) return false;
+    var entry = reservationOf(book.id);
+    return Boolean(entry && !entry.mine);
+  }
+
+  function isReservedByMe(book) {
+    if (!book) return false;
+    // Если остаток вырос до нескольких копий, бронь больше не нужна
+    if (Number(book.stock) > 1) return false;
+    var entry = reservationOf(book.id);
+    return Boolean(entry && entry.mine);
+  }
+
+  // API броней есть только в реальном API-режиме (в тестах-заглушках и
+  // локальной фикстуре его нет — тогда корзина работает как раньше)
+  function reservationApiEnabled() {
+    return Boolean(api && dataSource === 'api' &&
+      typeof api.loadReservations === 'function' &&
+      typeof api.reserveBook === 'function');
+  }
+
+  function removeCartItemLocal(id) {
+    var index = state.cart.indexOf(id);
+    if (index === -1) return false;
+    state.cart.splice(index, 1);
+    saveJSON(STORAGE.cart, state.cart);
+    if (!state.cart.length) {
+      state.checkout = false;
+      state.order = null;
+    }
+    return true;
+  }
+
+  // Номер последнего запроса статусов броней: ответ на старый запрос не
+  // должен перетирать свежий (аналогично catalogRequestId)
+  var reservationsRequestId = 0;
+  // Брони в пути: id -> true, пока POST не ответил (защита от двойного клика)
+  var reservationPending = {};
+  // Позиции, которые уже пробовали занять при сверке и получили отказ
+  // (многоэкземплярный лот, сеть/лимит): повторно не долбим сервер на каждый
+  // focus/возврат вкладки, иначе ловим 429 и мусорим в логах
+  var reservationSkip = {};
+  // Открытая сейчас карточка книги (для перерисовки после статусов броней)
+  var currentBookId = '';
+
+  // Сигнатура статусов для сравнения «изменилось ли что-то»: без абсолютного
+  // срока, иначе каждый GET сдвигал бы expiresAt на доли секунды и вызывал
+  // полную перерисовку витрины на каждый focus/возврат вкладки
+  function reservationSignature() {
+    return Object.keys(state.reservations).sort().map(function (id) {
+      var entry = state.reservations[id];
+      return id + ':' + (entry.mine ? '1' : '0');
+    }).join('|');
+  }
+
+  // Запросить у сервера активные брони. Вызывается после загрузки каталога,
+  // открытия корзины/избранного/карточки и при возврате на вкладку.
+  function refreshReservations() {
+    if (!reservationApiEnabled() || typeof api.loadReservations !== 'function') return;
+    var requestId = ++reservationsRequestId;
+    api.loadReservations().then(function (rows) {
+      if (requestId !== reservationsRequestId) return;
+      applyReservations(rows || []);
+    }).catch(function () {
+      /* сеть недоступна — остаёмся на локальных данных, бронь истечёт сама */
+    });
+  }
+
+  // Применить статусы броней с сервера и согласовать с корзиной:
+  // чужие и истёкшие брони убираем из корзины с уведомлением, старые
+  // позиции без брони (корзина до появления броней) занимаем один раз.
+  function applyReservations(rows) {
+    var before = reservationSignature();
+    var cartBefore = state.cart.join(',');
+    var now = Date.now();
+    var map = {};
+
+    (Array.isArray(rows) ? rows : []).forEach(function (row) {
+      if (!row || row.book_id === null || row.book_id === undefined) return;
+      var id = String(row.book_id);
+      // expires_in (секунды по часам сервера) главнее expires_at: часы
+      // браузера могут отставать или убегать
+      var seconds = Number(row.expires_in);
+      var parsed = Date.parse(row.expires_at || '');
+      var ms;
+      // 0 — «истекла сейчас», не подменяем сроком из часов браузера
+      if (isFinite(seconds) && seconds >= 0) ms = now + seconds * 1000;
+      else if (isFinite(parsed) && parsed > 0) ms = parsed;
+      else ms = now + RESERVATION_TTL_MS;
+      map[id] = { mine: Boolean(row.mine), expiresAt: ms };
+      if (row.mine) localReservationMeta[id] = ms;
+    });
+
+    // Свои активные брони, которые сервер ещё не подтвердил (только что
+    // отправленный POST), не теряем — они моложе ответа GET
+    Object.keys(localReservationMeta).forEach(function (id) {
+      var expires = Number(localReservationMeta[id]);
+      if (!map[id] && expires > now && state.cart.indexOf(id) !== -1) {
+        map[id] = { mine: true, expiresAt: expires };
+      }
+    });
+
+    state.reservations = map;
+    reconcileCartReservations();
+
+    // Метаданные вне корзины и уже не активные брони больше не нужны
+    Object.keys(localReservationMeta).forEach(function (id) {
+      if (!map[id] && state.cart.indexOf(id) === -1) delete localReservationMeta[id];
+    });
+    saveLocalReservationMeta();
+
+    var changed = before !== reservationSignature() || cartBefore !== state.cart.join(',');
+    if (changed) updateReservationViews();
+  }
+
+  // Сверка корзины с бронями. Возвращает true, если что-то убрали.
+  function reconcileCartReservations() {
+    var expiredTitles = [];
+    var otherTitles = [];
+    var adoptIds = [];
+
+    state.cart.slice().forEach(function (id) {
+      // Книги может не быть в byId (корзина со страницы 2+ или из-под фильтра):
+      // статусы и сроки броней всё равно надо сверять по id
+      var book = byId[id];
+      var title = book ? book.title : '';
+      var status = state.reservations[id];
+      // Многоэкземплярный лот не бронируется и чужие брони его не блокируют
+      var multiCopy = Boolean(book) && Number(book.stock) > 1;
+
+      if (status && status.mine) return;
+      if (multiCopy) return;
+
+      if (status && !status.mine) {
+        // Книгу занял другой браузер (наша бронь истекла) — из корзины убираем
+        removeCartItemLocal(id);
+        delete localReservationMeta[id];
+        otherTitles.push(title);
+        return;
+      }
+
+      if (Object.prototype.hasOwnProperty.call(localReservationMeta, id)) {
+        // Бронь была нашей, но сервер её уже не отдаёт — истекла
+        removeCartItemLocal(id);
+        delete localReservationMeta[id];
+        expiredTitles.push(title);
+        return;
+      }
+
+      // Старая корзина до появления броней: попробуем занять книгу сейчас.
+      // У неизвестной книги (нет в byId) бронируем по числовому id, но
+      // только один раз за сессию (см. reservationSkip).
+      if (reservationApiEnabled() && /^[0-9]+$/.test(String(id)) &&
+          !reservationSkip[String(id)]) {
+        adoptIds.push(id);
+      }
+    });
+
+    if (expiredTitles.length) {
+      var expiredNames = expiredTitles.filter(Boolean);
+      toast(expiredNames.length
+        ? 'Бронь на «' + expiredNames.join('», «') + '» истекла — книга снова в продаже'
+        : 'Бронь истекла — книга снова в продаже');
+    }
+    if (otherTitles.length) {
+      var otherNames = otherTitles.filter(Boolean);
+      toast(otherNames.length
+        ? 'Книга «' + otherNames.join('», «') + '» уже зарезервирована другим покупателем'
+        : 'Книга из корзины уже зарезервирована другим покупателем');
+    }
+    adoptIds.forEach(function (id) {
+      reserveAndAddToCart(id, { adopt: true, silent: true });
+    });
+    return Boolean(expiredTitles.length || otherTitles.length);
+  }
+
+  // Забронировать книгу и положить её в корзину (только API-режим:
+  // локальный режим добавляет книгу в корзину сам, в toggleCart/addAllFavorites).
+  function reserveAndAddToCart(id, options) {
+    var opts = options || {};
+    var book = byId[id];
+    // Для старой корзины книга может быть не загружена на страницу, но id
+    // числовой — бронь по нему всё равно оформим (title для тостов запасной)
+    var title = book ? book.title : 'Книга';
+    if (!book && !opts.adopt) return Promise.resolve(false);
+
+    // Лот в нескольких экземплярах не бронируем: остальных копий хватает
+    // другим покупателям, бронь и плашка «Зарезервирована» тут не нужны
+    if (book && Number(book.stock) > 1) {
+      if (state.cart.indexOf(id) === -1) {
+        state.cart.push(id);
+        saveJSON(STORAGE.cart, state.cart);
+      }
+      if (!opts.adopt && !opts.silent) {
+        toast('«' + title + '» — в корзине');
+        syncBookButtons(id);
+        renderBadges();
+        renderCart();
+        if (document.querySelector('[data-panel="favorites"].is-open')) renderFavorites();
+      }
+      return Promise.resolve(true);
+    }
+
+    var current = reservationOf(id);
+    if (current && !current.mine) {
+      if (!opts.adopt && !opts.silent) {
+        toast('Книга «' + title + '» уже зарезервирована другим покупателем');
+      }
+      removeCartItemLocal(id);
+      forgetLocalReservation(id);
+      updateReservationViews();
+      return Promise.resolve(false);
+    }
+    if (reservationPending[id]) return Promise.resolve(false);
+    reservationPending[id] = true;
+
+    return api.reserveBook(id).then(function (result) {
+      delete reservationPending[id];
+      if (state.cart.indexOf(id) === -1) {
+        state.cart.push(id);
+        saveJSON(STORAGE.cart, state.cart);
+      }
+      // Срок считаем от expires_in сервера (если пришёл), иначе по дате
+      var expiresIn = result ? Number(result.expires_in) : NaN;
+      var parsed = result && result.expires_at ? Date.parse(result.expires_at) : NaN;
+      var expiresMs;
+      if (isFinite(expiresIn) && expiresIn >= 0) expiresMs = Date.now() + expiresIn * 1000;
+      else if (isFinite(parsed) && parsed > 0) expiresMs = parsed;
+      else expiresMs = Date.now() + RESERVATION_TTL_MS;
+      rememberLocalReservation(id, expiresMs);
+      if (!opts.adopt && !opts.silent) {
+        toast('«' + title + '» — в корзине. Книга зарезервирована за вами на 1 час');
+      }
+      updateReservationViews();
+      return true;
+    }).catch(function (error) {
+      delete reservationPending[id];
+      var code = error && error.code;
+      if (code === 'book_reserved') {
+        // Пока шёл запрос, книгу занял другой браузер
+        removeCartItemLocal(id);
+        forgetLocalReservation(id);
+        // Срок чужой брони неизвестен — не дольше часа, чтобы плашка
+        // не залипла навсегда, если сеть потом пропадёт
+        state.reservations[String(id)] = {
+          mine: false,
+          expiresAt: Date.now() + RESERVATION_TTL_MS
+        };
+        if (!opts.adopt && !opts.silent) {
+          toast('Книга «' + title + '» уже зарезервирована другим покупателем');
+        }
+        updateReservationViews();
+        return false;
+      }
+      if (code === 'reservation_single_only') {
+        // В кэше каталога был stock=1, а на сервере уже несколько копий:
+        // бронь не нужна, просто кладём книгу в корзину и больше не просим
+        reservationSkip[String(id)] = true;
+        if (book) book.stock = 2;
+        if (state.cart.indexOf(id) === -1) {
+          state.cart.push(id);
+          saveJSON(STORAGE.cart, state.cart);
+        }
+        if (!opts.adopt && !opts.silent) {
+          toast('«' + title + '» — в корзине');
+        }
+        updateReservationViews();
+        return true;
+      }
+      if (code === 'book_unavailable') {
+        // Проданную или снятую с витрины книгу в корзину не кладём
+        removeCartItemLocal(id);
+        forgetLocalReservation(id);
+        if (!opts.adopt && !opts.silent) {
+          toast((error && error.message) || 'Книга недоступна для бронирования.');
+        }
+        updateReservationViews();
+        return false;
+      }
+      // Сеть/лимит: при сверке старой корзины не повторяем POST на каждый
+      // focus — одна попытка за сессию, иначе копим 429
+      if (opts.adopt) reservationSkip[String(id)] = true;
+      if (!opts.adopt && !opts.silent) {
+        toast((error && error.message) || 'Не удалось зарезервировать книгу. Попробуйте ещё раз.');
+      }
+      return false;
+    });
+  }
+
+  // Обновить всё, что зависит от броней: карточки, корзину, избранное и
+  // открытую карточку книги. Форму заказа не перерисовываем, чтобы не
+  // потерять введённые данные при фоновом обновлении статусов.
+  function updateReservationViews() {
+    renderBadges();
+    renderCatalog();
+    renderFavorites();
+    if (!state.checkout) renderCart();
+    rerenderOpenBook();
+  }
+
+  // Перерисовать открытую карточку книги после смены статуса брони
+  function rerenderOpenBook() {
+    if (!currentBookId) return;
+    var modal = document.querySelector('[data-modal]');
+    var content = document.querySelector('[data-modal-content]');
+    if (!modal || !content || !modal.classList.contains('is-open')) return;
+    var book = byId[currentBookId];
+    if (!book) return;
+    content.innerHTML = bookDetailMarkup(book);
+    loadBookRecommendations(book.id);
   }
 
   // Профиль хранится объектом, а не массивом, поэтому readJSON тут не подходит.
@@ -260,12 +656,20 @@
     return '<span class="sold-badge">Продано</span>';
   }
 
+  // Жёлтая плашка «Зарезервирована» вместо кнопки «Купить»: книгу на час
+  // занял другой покупатель (бронь из его корзины)
+  function reservedMarkup() {
+    return '<span class="reserved-badge">Зарезервирована</span>';
+  }
+
   // Кнопка действия с книгой: в каталоге и избранном — маленькая .add-btn,
   // в окне книги — крупная .btn.btn--primary с подписью [data-add-label].
-  // Проданная книга в любом месте получает плашку «Продано».
+  // Проданная книга в любом месте получает плашку «Продано», а занятая
+  // чужим браузером — жёлтую плашку «Зарезервирована».
   // Разметка, классы, aria-label и data-add остаются байт в байт прежними.
   function bookActionsMarkup(book, added, options) {
     if (isSold(book)) return soldMarkup();
+    if (isReservedByOther(book)) return reservedMarkup();
 
     var opts = options || {};
     var className = opts.className || 'add-btn';
@@ -534,6 +938,9 @@
       // вычищаем их из localStorage до отрисовки счётчиков и корзины
       pruneSoldFromCart();
       renderAll();
+      // Статусы броней не входят в кэш каталога: запрашиваем отдельно,
+      // чтобы чужие брони рисовались жёлтой плашкой сразу после загрузки
+      refreshReservations();
       // Прямая ссылка ?book=<id> со страницы книги: карточку открываем после
       // первого ответа каталога — до него byId ещё пуст
       if (!deepLinkDone) {
@@ -990,8 +1397,15 @@
   function pruneSoldFromCart() {
     var kept = state.cart.filter(function (id) { return !isSold(byId[id]); });
     if (kept.length === state.cart.length) return;
+    var removed = state.cart.filter(function (id) { return kept.indexOf(id) === -1; });
     state.cart = kept;
     saveJSON(STORAGE.cart, state.cart);
+    // Проданная книга не может быть забронирована: чистим и метаданные
+    removed.forEach(function (id) {
+      delete localReservationMeta[String(id)];
+      delete state.reservations[String(id)];
+    });
+    saveLocalReservationMeta();
     if (!state.cart.length) {
       state.checkout = false;
       state.order = null;
@@ -1067,6 +1481,9 @@
           '<p class="cart-item__author">' + esc(book.author) + '</p>' +
           '<p class="cart-item__title">' + esc(book.title) + '</p>' +
           '<p class="cart-item__meta">' + esc(book.year) + ' · ' + esc(book.condition) + ' · 1 экз.</p>' +
+          (isReservedByMe(book)
+            ? '<p class="cart-item__reserved">Книга зарезервирована за вами на 1 час</p>'
+            : '') +
           '<div class="cart-item__row">' +
             '<button class="cart-item__remove" type="button" data-remove="' + esc(book.id) + '">Убрать</button>' +
             '<button class="cart-item__remove" type="button" data-open-book="' + esc(book.id) + '">Подробнее</button>' +
@@ -1084,6 +1501,9 @@
           '<p class="cart-item__author">' + esc(book.author) + '</p>' +
           '<p class="cart-item__title">' + esc(book.title) + '</p>' +
           '<p class="cart-item__meta">' + esc(book.year) + ' · ' + esc(book.condition) + '</p>' +
+          (isReservedByMe(book)
+            ? '<p class="cart-item__reserved">Книга зарезервирована за вами на 1 час</p>'
+            : '') +
           '<div class="cart-item__row">' +
             '<button class="cart-item__remove" type="button" data-remove-fav="' + esc(book.id) + '">Убрать</button>' +
             bookActionsMarkup(book, added) +
@@ -1649,16 +2069,23 @@
     }
 
     body.innerHTML = items.map(favItemMarkup).join('');
-    // Проданные книги в корзину не переносим: доступны только те, что не в
-    // корзине и ещё есть в наличии. Если доступных нет — кнопка неактивна
-    var available = items.filter(function (book) { return !inCart(book.id) && !isSold(book); }).length;
+    // Проданные и занятые чужим браузером книги в корзину не переносим:
+    // доступны только те, что не в корзине и ещё есть в наличии.
+    var availableBooks = items.filter(function (book) {
+      return !inCart(book.id) && !isSold(book) && !isReservedByOther(book);
+    });
+    var available = availableBooks.length;
     var hasSold = items.some(isSold);
+    var hasReserved = items.some(isReservedByOther);
+    var hasMine = items.some(isReservedByMe);
     foot.innerHTML = '' +
       '<div class="cart-foot__action"><button class="btn btn--primary btn--block" type="button" ' +
         'data-add-all' + (available ? '' : ' disabled') + '>' +
-        (available ? 'Добавить всё в корзину' : (hasSold ? 'Проданные книги недоступны' : 'Всё уже в корзине')) + '</button></div>' +
-      '<p class="checkout__note cart-foot__note">Каждый экземпляр существует в единственном числе — ' +
-        'мы придержим его за вами на 24 часа.</p>';
+        (available ? 'Добавить всё в корзину'
+          : (hasSold ? 'Проданные книги недоступны'
+            : (hasReserved ? 'Зарезервированные книги недоступны' : 'Всё уже в корзине'))) + '</button></div>' +
+      '<p class="checkout__note cart-foot__note">Каждый экземпляр существует в единственном числе' +
+        (hasMine ? ' — книга зарезервирована за вами на 1 час.' : '.') + '</p>';
   }
 
   /* ---------- Вход и регистрация ---------- */
@@ -1921,11 +2348,15 @@
   function cookiesInfoMarkup() {
     return '<h2 class="book-detail__title" id="modal-title">Куки и память браузера</h2>' +
         '<p class="book-detail__desc">Сайт не ставит рекламных и аналитических куки. Всё, что ' +
-          'нужно для работы витрины, лежит в localStorage этого браузера. На сервер уходит ' +
-          'только оформленный заказ — имя, телефон и состав корзины, которые вы ввели сами.</p>' +
+          'нужно для работы витрины, лежит в localStorage этого браузера. На сервер уходят ' +
+          'оформленный заказ (имя, телефон и состав корзины) и бронь книги в корзине ' +
+          '(номер книги и анонимный идентификатор этого браузера).</p>' +
         '<dl class="specs">' +
           specMarkup('Корзина', 'gory-knig:cart:v1') +
           specMarkup('Избранное', 'gory-knig:favs:v1') +
+          // Брони книг на 1 час и анонимный ключ браузера для них
+          specMarkup('Брони', 'gory-knig:reservations:v1 — до какого времени книги заняты') +
+          specMarkup('Токен браузера', 'gory-knig:client:v1 — анонимный номер для брони') +
           specMarkup('Вход', 'gory-knig:user:v1 — имя и почта, пароль не хранится') +
           // ОТКЛЮЧЕНО 2026-12-22: ключ gory-knig:hints:v1 больше не используется
           // specMarkup('Подсказки', 'gory-knig:hints:v1 — что окно уже показали') +
@@ -1950,6 +2381,8 @@
     var fav = isFav(book.id);
     var added = inCart(book.id);
     var sold = isSold(book);
+    var reservedMine = isReservedByMe(book);
+    var reservedOther = isReservedByOther(book);
     return '<div class="book-detail">' +
         '<div class="book-detail__media">' + carouselMarkup(book, { detail: true }) + '</div>' +
         '<div class="book-detail__info">' +
@@ -1980,10 +2413,15 @@
               'aria-pressed="' + fav + '">' + icons.heart +
               '<span data-fav-label>' + (fav ? 'В избранном' : 'В избранное') + '</span></button>' +
           '</div>' +
+          (reservedMine
+            ? '<p class="book-detail__reserved">Книга зарезервирована за вами на 1 час</p>'
+            : '') +
           '<p class="book-detail__note">' + icons.check +
             (sold
               ? 'Экземпляр уже продан — он был единственным.'
-              : 'Единственный экземпляр. Упаковка, доставка и страховка — за наш счёт.') + '</p>' +
+              : (reservedOther
+                ? 'Книгу зарезервировал другой покупатель — она освободится через час.'
+                : 'Единственный экземпляр. Упаковка, доставка и страховка — за наш счёт.')) + '</p>' +
         '</div>' +
         // Рекомендации внизу карточки: пустой слот, наполняет loadBookRecommendations()
         '<section class="recs recs--detail" data-recommendations="' + esc(book.id) + '" hidden></section>' +
@@ -2028,6 +2466,7 @@
   // допустимы только строчные элементы, <div> там был бы невалидным HTML.
   function recCardMarkup(book) {
     var sold = isSold(book);
+    var reservedOther = isReservedByOther(book);
     var photo = previewPhoto(book);
     var cover = book.cover || {};
     var coverHtml = '<span class="cover cover--' + esc(cover.pattern || 'frame') + '" ' +
@@ -2052,7 +2491,9 @@
           (sold
             // Проданная книга остаётся в ленте, но с плашкой вместо цены
             ? '<span class="rec-card__sold">Продано</span>'
-            : '<span class="rec-card__price">' + money(book.price) + '</span>') +
+            : (reservedOther
+              ? '<span class="rec-card__reserved">Зарезервирована</span>'
+              : '<span class="rec-card__price">' + money(book.price) + '</span>')) +
         '</div>' +
       '</li>';
   }
@@ -2527,6 +2968,8 @@
       renderCart();
     }
     if (name === 'favorites') renderFavorites();
+    // Открыли корзину или избранное — уточняем брони у сервера
+    refreshReservations();
 
     panel.classList.add('is-open');
     panel.setAttribute('aria-hidden', 'false');
@@ -2573,6 +3016,8 @@
 
     closePanels(true);
     state.lastFocus = document.activeElement;
+    // Любое окно могло заменить карточку книги (например, окно про куки)
+    currentBookId = '';
     content.innerHTML = markup;
     modal.classList.add('is-open');
     modal.setAttribute('aria-hidden', 'false');
@@ -2607,8 +3052,13 @@
       return;
     }
     openModal(bookDetailMarkup(book));
+    // Запоминаем открытую карточку: статусы броней могут прийти позже,
+    // и тогда её нужно перерисовать с плашкой или текстом брони
+    currentBookId = book.id;
     // Рекомендации внизу карточки грузим после показа: карточка не ждёт сеть
     loadBookRecommendations(book.id);
+    // Свежий статус брони именно этой книги (например, после возврата на вкладку)
+    refreshReservations();
   }
 
   function closeBookModal() {
@@ -2616,6 +3066,7 @@
     if (!modal || !modal.classList.contains('is-open')) return;
     modal.classList.remove('is-open');
     modal.setAttribute('aria-hidden', 'true');
+    currentBookId = '';
     unlockBody();
     restoreFocus();
   }
@@ -2649,9 +3100,21 @@
       toast('«' + book.title + '» продана — в корзину не добавить');
       return;
     }
+    // Занятую другим браузером книгу добавить нельзя: покажем плашку и тост
+    if (isReservedByOther(book)) {
+      toast('Книга «' + book.title + '» уже зарезервирована другим покупателем');
+      updateReservationViews();
+      return;
+    }
     var index = state.cart.indexOf(id);
 
     if (index === -1) {
+      // В API-режиме сначала бронь на сервере: без неё книгу может купить
+      // другой. В локальном режиме (фикстура/старая заглушка API) — как раньше.
+      if (reservationApiEnabled()) {
+        reserveAndAddToCart(id, {});
+        return;
+      }
       state.cart.push(id);
       toast('«' + book.title + '» — в корзине');
     } else {
@@ -2660,6 +3123,20 @@
       if (!state.cart.length) {
         state.checkout = false;
         state.order = null;
+      }
+      // Снятие с корзины освобождает бронь сразу (если сеть упала —
+      // сервер снимет её по истечении часа)
+      if (reservationApiEnabled() && typeof api.releaseBook === 'function') {
+        try {
+          api.releaseBook(id).catch(function () { /* бронь истечёт сама */ });
+        } catch (error) {
+          /* синхронная ошибка сети не должна ломать корзину */
+        }
+      }
+      if (Object.prototype.hasOwnProperty.call(localReservationMeta, String(id))) {
+        forgetLocalReservation(id);
+      } else {
+        delete state.reservations[String(id)];
       }
     }
 
@@ -2690,20 +3167,49 @@
   }
 
   function addAllFavorites() {
-    var added = 0;
-    state.favs.forEach(function (id) {
-      // Проданные книги из избранного в корзину не переносим
-      if (state.cart.indexOf(id) === -1 && byId[id] && !isSold(byId[id])) {
-        state.cart.push(id);
-        added += 1;
-      }
+    // Доступные для переноса: не в корзине, в наличии и не заняты другим
+    var availableIds = state.favs.filter(function (id) {
+      var book = byId[id];
+      return book && state.cart.indexOf(id) === -1 && !isSold(book) &&
+        !isReservedByOther(book);
     });
-    if (!added) {
-      // Уточняем причину: проданные книги в корзину не переносим
+
+    if (!availableIds.length) {
+      // Уточняем причину: проданные и зарезервированные не переносим
       var hasSold = state.favs.some(function (id) { return byId[id] && isSold(byId[id]); });
-      toast(hasSold ? 'Проданные книги в корзину не добавить' : 'Все книги из избранного уже в корзине');
+      var hasReserved = state.favs.some(function (id) {
+        return byId[id] && isReservedByOther(byId[id]);
+      });
+      toast(hasSold ? 'Проданные книги в корзину не добавить'
+        : (hasReserved ? 'Зарезервированные книги в корзину не добавить'
+          : 'Все книги из избранного уже в корзине'));
       return;
     }
+
+    // API-режим: каждая книга занимается на сервере (успешные попадают в корзину)
+    if (reservationApiEnabled()) {
+      Promise.all(availableIds.map(function (id) {
+        return reserveAndAddToCart(id, { silent: true });
+      })).then(function (results) {
+        var added = results.filter(Boolean).length;
+        if (added) {
+          // Перерисовываем всё: часть книг могла лечь в корзину без брони
+          // (многоэкземплярные лоты), а часть — с бронью
+          renderBadges();
+          renderCart();
+          renderCatalog();
+          renderFavorites();
+          toast('Добавили ' + added + ' ' + booksWord(added) + ' в корзину');
+        }
+      });
+      return;
+    }
+
+    var added = 0;
+    availableIds.forEach(function (id) {
+      state.cart.push(id);
+      added += 1;
+    });
     saveJSON(STORAGE.cart, state.cart);
     renderCart();
     renderBadges();
@@ -2824,9 +3330,16 @@
       // Считаем только доступные книги: проданные в корзине не участвуют
       count: cartList().length
     };
+    var orderedIds = state.cart.slice();
     state.cart = [];
     state.checkout = true;
     saveJSON(STORAGE.cart, state.cart);
+    // Заказ в локальном режиме: свои брони этих книг больше не нужны
+    orderedIds.forEach(function (id) {
+      if (Object.prototype.hasOwnProperty.call(localReservationMeta, String(id))) {
+        forgetLocalReservation(id);
+      }
+    });
 
     renderAll();
     toast('Заказ принят — ' + money(total));
@@ -2912,6 +3425,10 @@
       state.cart = [];
       state.checkout = true;
       saveJSON(STORAGE.cart, state.cart);
+      // Сервер уже списал брони заказанных книг — чистим и локальные метаданные
+      payload.items.forEach(function (item) {
+        forgetLocalReservation(String(item.id));
+      });
       // Заказ списал остатки: кэш каталога устарел, показываем свежие данные
       if (api && api.clearCache) api.clearCache();
       renderAll();
@@ -2919,6 +3436,16 @@
       toast('Заказ ' + result.number + ' принят — ' + money(result.total));
     }).catch(function (error) {
       if (button) button.disabled = false;
+      // Бронь истекла или книгу занял другой, пока заполняли форму:
+      // возвращаемся в корзину и обновляем статусы — витрина уберёт
+      // конфликтную книгу, иначе повторная отправка снова получит 409
+      if (error && error.code === 'book_reserved') {
+        state.checkout = false;
+        state.order = null;
+        renderAll();
+        refreshReservations();
+        requestCatalog('reset');
+      }
       toast((error && error.message) || 'Не удалось отправить заказ. Попробуйте ещё раз.');
     });
   }
@@ -3378,6 +3905,17 @@
     document.addEventListener('keydown', onKeydown);
     bindCarouselScroll();
     bindPhotoFallback();
+
+    // Возврат на вкладку или фокус окна — уточняем брони (могли истечь
+    // или книгу занял другой браузер, пока страница была в фоне)
+    if (typeof window.addEventListener === 'function') {
+      window.addEventListener('focus', function () { refreshReservations(); });
+    }
+    if (document.addEventListener) {
+      document.addEventListener('visibilitychange', function () {
+        if (!document.hidden) refreshReservations();
+      });
+    }
 
     document.querySelectorAll('[data-year]').forEach(function (node) {
       node.textContent = new Date().getFullYear();

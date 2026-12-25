@@ -376,6 +376,50 @@ class OzonBook(Book):
         verbose_name_plural = "Книги из Ozon"
 
 
+class BookReservation(models.Model):
+    """Бронь книги витрины на 1 час при добавлении в корзину.
+
+    Одна активная бронь на книгу: ``book`` — первичный ключ, поэтому вторая
+    строка на ту же книгу не появится даже при гонке (IntegrityError, который
+    API обрабатывает как «книга уже зарезервирована»). Истёкшие брони не
+    удаляются фоновой задачей: их просто перестаёт видеть выборка
+    ``expires_at__gt=now``, а при новой брони строка перезаписывается.
+
+    ``client_token`` — анонимный идентификатор браузера из localStorage
+    витрины (заголовок ``X-Client-Token``): серверной авторизации на витрине
+    нет, по нему отличаем владельца брони от других покупателей.
+    """
+
+    book = models.OneToOneField(
+        Book, on_delete=models.CASCADE, primary_key=True,
+        related_name='reservation', verbose_name="Книга",
+    )
+    client_token = models.CharField(
+        max_length=64, verbose_name="Токен клиента",
+        help_text="Анонимный идентификатор браузера покупателя.",
+    )
+    # IP клиента для ограничения числа активных броней с одного адреса:
+    # токен анонимный, его можно менять, а IP — нет
+    client_ip = models.CharField(
+        max_length=45, blank=True, default='', verbose_name="IP клиента",
+        help_text="Адрес покупателя для лимита активных броней.",
+    )
+    expires_at = models.DateTimeField(
+        verbose_name="Действует до", db_index=True,
+    )
+    created_at = models.DateTimeField(
+        verbose_name="Когда создана", auto_now_add=True,
+    )
+
+    class Meta:
+        verbose_name = "Бронь книги"
+        verbose_name_plural = "Брони книг"
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return 'Бронь книги #' + str(self.book_id)
+
+
 class Order(models.Model):
     """
     Заказ с витрины «Горы книг» (/api/orders/).

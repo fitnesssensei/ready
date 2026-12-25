@@ -16,6 +16,9 @@
   --danger: #B3261E;
   /* Плашка «Продано» у проданной книги: алый цвет (решение человека 2026-12-23) */
   --alarm: #D7263D;
+  /* Плашка «Зарезервирована»: жёлтый цвет (бронь книги другим браузером на 1 час) */
+  --reserve: #F6C945;
+  --reserve-ink: #4A3600;
   --radius: 3px;
   --shell: 1140px;
   --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
@@ -439,6 +442,27 @@ select { border-radius: var(--radius); }
 /* В карточке книги (модалка) плашка крупнее — на месте кнопки .btn */
 .book-detail__buy .sold-badge { padding: 11px 22px; font-size: 13px; }
 
+/* Жёлтая плашка «Зарезервирована» вместо кнопки «Купить»: книгу на час
+   занял другой покупатель (бронь из его корзины). Форма как у обычной
+   таблички: скругление как у кнопок, чтобы не путать с «Продано» */
+.reserved-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 16px;
+  background: var(--reserve);
+  color: var(--reserve-ink);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  border-radius: var(--radius);
+}
+
+/* В карточке книги (модалка) жёлтая плашка крупнее — на месте кнопки .btn */
+.book-detail__buy .reserved-badge { padding: 11px 22px; font-size: 13px; }
+
 /* ---------- Заглушки каталога на время загрузки ---------- */
 
 /* Пока /api/books/ в пути, вместо пустой сетки — карточки без фото: серые
@@ -771,6 +795,22 @@ body.is-cookies-open { padding-bottom: calc(16px + var(--cookies-h, 92px)); }
 .book-detail__price { margin-right: auto; font-family: var(--font-serif); font-size: 1.5rem; }
 .book-detail__note { display: flex; align-items: center; gap: 7px; margin-top: 16px; font-size: 12px; color: var(--muted); }
 .book-detail__note svg { flex: none; width: 15px; height: 15px; }
+/* Текст своей брони в окне книги: «Книга зарезервирована за вами на 1 час».
+   Крупно и во всю ширину правого контейнера карточки (решение человека 2026-12-25) */
+.book-detail__reserved {
+  display: block;
+  width: 100%;
+  margin-top: 12px;
+  padding: 10px 14px;
+  font-size: 20px;
+  line-height: 1.25;
+  font-weight: 600;
+  text-align: center;
+  color: var(--reserve-ink);
+  background: rgba(246, 201, 69, 0.22);
+  border: 1px solid var(--reserve);
+  border-radius: var(--radius);
+}
 
 /* ---------- Рекомендации: лента карточек (карточка книги и корзина) ---------- */
 
@@ -840,6 +880,18 @@ body.is-cookies-open { padding-bottom: calc(16px + var(--cookies-h, 92px)); }
   letter-spacing: 0.12em;
   text-transform: uppercase;
 }
+/* Жёлтая плашка «Зарезервирована» в ленте рекомендаций (вместо цены) */
+.rec-card__reserved {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--reserve);
+  color: var(--reserve-ink);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
 /* В корзине лента идёт после списка книг — отделяем линией */
 .recs--cart { margin-top: 4px; padding-top: 14px; border-top: 1px solid var(--line); }
 
@@ -869,6 +921,22 @@ body.is-cookies-open { padding-bottom: calc(16px + var(--cookies-h, 92px)); }
 .cart-item__author { font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
 .cart-item__title { font-family: var(--font-serif); font-size: 1rem; line-height: 1.25; }
 .cart-item__meta { font-size: 11.5px; color: var(--muted); }
+/* Своя бронь книги в корзине и избранном: «Книга зарезервирована за вами на 1 час».
+   Крупно и во всю ширину правой колонки карточки (решение человека 2026-12-25) */
+.cart-item__reserved {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 7px 10px;
+  font-size: 16px;
+  line-height: 1.25;
+  font-weight: 600;
+  text-align: center;
+  color: var(--reserve-ink);
+  background: rgba(246, 201, 69, 0.22);
+  border: 1px solid var(--reserve);
+  border-radius: var(--radius);
+}
 .cart-item__row { display: flex; gap: 14px; margin-top: 5px; }
 .cart-item__remove { font-size: 11.5px; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
 .cart-item__remove:hover { color: var(--violet); }

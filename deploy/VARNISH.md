@@ -54,6 +54,7 @@ Varnish не умеет TLS, поэтому «сэндвич»: TLS термин
 | `GET /robots.txt`, `/sitemap.xml` | кэш | 5 мин | статические ответы Django |
 | `GET /fonts/<имя>.<хеш>.woff2` | кэш | 30 дней | шрифты витрины: хеш содержимого в имени файла, query срезается из ключа (`regsub` в `vcl_recv`), woff2 уже сжат — `do_gzip = false`; новый шрифт — новое имя, ban не нужен |
 | `POST /api/orders/`, `/api/subscribe/` | pass | — | меняют остатки, нужен заголовок `X-CSRFToken` и cookie |
+| `GET/POST /api/reservations/`, `DELETE /api/reservations/<id>/` | pass | — | брони живут 1 час: статус и снятие должны быть актуальны сразу, без `ban` |
 | `/admin/`, `/shop/` | pass | — | сессии, CSRF, формы |
 | любые не-GET/HEAD, `Authorization`, `sessionid` | pass | — | приватное и изменяющее |
 | `GET` с ответом не 200 | не кэшируется | 0 | 404 снятой книги, 403 CSRF, 5xx |

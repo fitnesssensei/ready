@@ -19,8 +19,8 @@ from django.urls import path, reverse
 from django.utils.html import format_html
 
 from .models import (
-    Book, Category, EksmoBook, ManualBook, Order, OrderItem, OzonBook, OzonTemplate,
-    RecommendationRule, Subscription,
+    Book, BookReservation, Category, EksmoBook, ManualBook, Order, OrderItem, OzonBook,
+    OzonTemplate, RecommendationRule, Subscription,
 )
 from . import photo_zip, storage_s3  # фото: облако (S3) и распаковка .zip
 from .constants import MAX_BOOK_PHOTOS, MAX_CLOUD_PHOTO_DELETES  # лимиты фото
@@ -1521,6 +1521,33 @@ class SubscriptionAdmin(admin.ModelAdmin):
     list_filter = ('is_active', ('created_at', admin.DateFieldListFilter))
     search_fields = ('email',)
     ordering = ('-created_at',)
+
+
+@admin.register(BookReservation)
+class BookReservationAdmin(admin.ModelAdmin):
+    """Брони книг из корзин (живут 1 час): только просмотр и удаление.
+
+    Администратору может понадобиться снять бронь вручную (например,
+    покупатель позвонил и передумал). Создавать и править строки из админки
+    нельзя — токен браузера и срок ставит только API витрины.
+    """
+
+    list_display = ('book_id', 'book_title', 'client_ip', 'expires_at', 'created_at')
+    list_select_related = ('book',)
+    search_fields = ('book__title', 'book__author', 'client_ip')
+    list_filter = (('expires_at', admin.DateFieldListFilter),)
+    ordering = ('expires_at',)
+    readonly_fields = ('book', 'client_token', 'client_ip', 'expires_at', 'created_at')
+
+    @admin.display(description='Книга')
+    def book_title(self, obj):
+        return obj.book.title
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
 
 
 # ──────────────────────────────────────────────

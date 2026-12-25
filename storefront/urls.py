@@ -17,6 +17,10 @@ urlpatterns = [
     path('categories/', api.categories, name='categories'),
     path('authors/', api.authors, name='authors'),
     path('conditions/', api.conditions, name='conditions'),
+    # Брони книг из корзин: GET — активные брони, POST — занять на 1 час,
+    # DELETE — снять свою. Не кэшируются (Varnish pass: /api/reservations/)
+    path('reservations/', api.reservations, name='reservations'),
+    path('reservations/<int:book_id>/', api.release_reservation, name='reservation'),
     path('orders/', api.create_order, name='orders'),
     # 5Post: публичная конфигурация виджета и запасной список точек
     path('delivery/fivepost/config/', api.fivepost_config, name='fivepost_config'),

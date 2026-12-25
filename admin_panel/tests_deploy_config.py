@@ -118,6 +118,7 @@ class VarnishVclTests(SimpleTestCase):
         markers = (
             'if (req.url ~ "^/(admin|shop)(/|$)")',
             'if (req.url ~ "^/api/(orders|subscribe)/")',
+            'if (req.url ~ "^/api/reservations/")',
             'if (req.method != "GET" && req.method != "HEAD")',
             'if (req.http.Authorization || req.http.Cookie ~ "sessionid=")',
             'if (req.http.Cookie !~ "csrftoken=")',
@@ -278,8 +279,9 @@ class VarnishVclTests(SimpleTestCase):
         routes = [str(pattern.pattern) for pattern in storefront_urls.urlpatterns]
         self.assertTrue(routes, 'не удалось прочитать маршруты storefront')
         for route in routes:
-            url = '/api/' + route.replace('<int:pk>', '1')
-            must_pass = route.startswith(('orders/', 'subscribe/', 'delivery/'))
+            # Любой <int:...> в маршруте заменяем на число — как реальный URL
+            url = '/api/' + re.sub(r'<int:[^>]+>', '1', route)
+            must_pass = route.startswith(('orders/', 'subscribe/', 'delivery/', 'reservations/'))
             pattern = re.compile('|'.join(passed if must_pass else cached))
             self.assertTrue(
                 pattern.search(url),

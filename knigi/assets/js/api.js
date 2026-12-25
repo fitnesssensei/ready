@@ -41,6 +41,56 @@
     return match ? decodeURIComponent(match[1]) : '';
   }
 
+  /* ---------- Анонимный токен браузера для броней книг ----------
+     Серверной авторизации на витрине нет: бронь книги привязана к этому
+     идентификатору в localStorage (заголовок X-Client-Token). Он не секрет
+     и нужен только чтобы отличить владельца брони от других покупателей. */
+
+  var CLIENT_TOKEN_KEY = 'gory-knig:client:v1';
+  var CLIENT_TOKEN_RE = /^[A-Za-z0-9._-]{8,64}$/;
+  var cachedClientToken = '';
+
+  function newClientToken() {
+    if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+      return String(window.crypto.randomUUID());
+    }
+    // Запасной вариант для старых браузеров: 32 hex-символа
+    var out = '';
+    while (out.length < 32) out += Math.floor(Math.random() * 16).toString(16);
+    return out;
+  }
+
+  function clientToken() {
+    var store = storage();
+    if (store) {
+      try {
+        var saved = store.getItem(CLIENT_TOKEN_KEY);
+        if (saved && CLIENT_TOKEN_RE.test(saved)) return saved;
+      } catch (e) {
+        /* приватный режим — работаем без сохранения */
+      }
+    }
+    if (cachedClientToken) return cachedClientToken;
+    var token = newClientToken();
+    cachedClientToken = token;
+    if (store) {
+      try {
+        store.setItem(CLIENT_TOKEN_KEY, token);
+      } catch (e) {
+        /* не смогли сохранить — токен проживёт до перезагрузки страницы */
+      }
+    }
+    return token;
+  }
+
+  // Заголовки с токеном браузера (для броней и заказа)
+  function withClientToken(headers) {
+    var result = {};
+    Object.keys(headers || {}).forEach(function (key) { result[key] = headers[key]; });
+    result['X-Client-Token'] = clientToken();
+    return result;
+  }
+
   function getJSON(url, options) {
     var config = {
       credentials: 'same-origin',
@@ -66,11 +116,11 @@
   function postJSON(url, payload) {
     return getJSON(url, {
       method: 'POST',
-      headers: {
+      headers: withClientToken({
         Accept: 'application/json',
         'Content-Type': 'application/json',
         'X-CSRFToken': csrfToken()
-      },
+      }),
       body: JSON.stringify(payload)
     });
   }
@@ -257,6 +307,7 @@
     mapConditions: mapConditions,
     buildQuery: buildQuery,
     csrfToken: csrfToken,
+    clientToken: clientToken,
     // Принудительно забыть кэш каталога (например, после крупной правки данных)
     clearCache: clearCache,
 
@@ -397,9 +448,49 @@
       return getJSON(BASE + '/delivery/fivepost/points/?' + parts.join('&'));
     },
 
-    // Заказ: сервер сам пересчитывает сумму по ценам из БД
+    // Заказ: сервер сам пересчитывает сумму по ценам из БД.
+    // Токен браузера уходит в X-Client-Token: по нему сервер проверяет,
+    // что бронь книги принадлежит этому же покупателю.
     sendOrder: function (payload) {
       return postJSON(BASE + '/orders/', payload);
+    },
+
+    // Брони книг из корзин: /api/reservations/ не кэшируется (Varnish pass).
+    // GET — все активные брони (mine=true только для этого браузера).
+    loadReservations: function () {
+      return getJSON(BASE + '/reservations/', {
+        cache: 'no-store',
+        headers: withClientToken({ Accept: 'application/json' })
+      }).then(function (body) {
+        // Сервер отдал не все брони (слишком много активных): молча
+        // применять неполный список нельзя — иначе витрина сочтёт книги
+        // из корзины свободными. Пусть refreshReservations оставит как есть.
+        if (body && body.truncated) {
+          throw new Error('Слишком много активных броней — список неполный.');
+        }
+        return body && Array.isArray(body.results) ? body.results : [];
+      });
+    },
+
+    // Занять книгу на 1 час. Повторный вызов возвращает ту же бронь,
+    // срок не продлевается (ровно час с первого добавления)
+    reserveBook: function (id) {
+      var clean = String(id === null || id === undefined ? '' : id);
+      if (!/^[0-9]+$/.test(clean)) return Promise.reject(new Error('некорректный id книги'));
+      return postJSON(BASE + '/reservations/', { book_id: Number(clean) });
+    },
+
+    // Снять свою бронь при удалении книги из корзины (идемпотентно)
+    releaseBook: function (id) {
+      var clean = String(id === null || id === undefined ? '' : id);
+      if (!/^[0-9]+$/.test(clean)) return Promise.resolve({ book_id: 0, released: false });
+      return getJSON(BASE + '/reservations/' + clean + '/', {
+        method: 'DELETE',
+        headers: withClientToken({
+          Accept: 'application/json',
+          'X-CSRFToken': csrfToken()
+        })
+      });
     },
 
     subscribe: function (email) {
