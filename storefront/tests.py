@@ -19,7 +19,8 @@ from uuid import uuid4
 from django.conf import settings
 from django.core.cache import cache
 from django.db.models import Q
-from django.test import Client, TestCase, override_settings
+from django.http import Http404
+from django.test import Client, RequestFactory, TestCase, override_settings
 
 from admin_panel import constants
 from admin_panel.models import Book, FivePostPoint, Order, Subscription
@@ -944,10 +945,41 @@ class ShowcasePageTests(TestCase):
         self.assertEqual(self.client.get('/unknown.html').status_code, 404)
 
     def test_yandex_verification_file(self):
-        """Подтверждение Яндекс.Вебмастера: корневой файл доступен по URL."""
-        response = self.client.get('/yandex_014a40fa5f742a07.html')
+        """Подтверждение Яндекс.Вебмастера: корневые файлы доступны по URL."""
+        for filename, marker in (
+            ('yandex_014a40fa5f742a07.html', 'Verification: 014a40fa5f742a07'),
+            ('yandex_ed34f7f71cb99534.html', 'Verification: ed34f7f71cb99534'),
+        ):
+            response = self.client.get('/' + filename)
+            self.assertEqual(response.status_code, 200, filename)
+            self.assertIn('text/html', response['Content-Type'], filename)
+            self.assertIn(marker, response.content.decode(), filename)
+
+        # Маршруты точные: чужое имя подтверждения и лишний путь — 404.
+        for path in (
+            '/yandex_0000000000000000.html',
+            '/yandex_ed34f7f71cb99534.html/extra',
+        ):
+            self.assertEqual(self.client.get(path).status_code, 404, path)
+        # Файл подтверждения только читаем: POST не принимаем.
+        self.assertEqual(
+            self.client.post('/yandex_ed34f7f71cb99534.html').status_code,
+            405,
+        )
+
+    def test_yandex_verification_view_whitelist_and_default(self):
+        """Вью отдаёт только файлы из белого списка; вызов без filename — старый файл."""
+        from storefront.views import yandex_verification
+
+        factory = RequestFactory()
+        # Произвольное имя и попытка выйти из BASE_DIR — 404, файл с диска не читается.
+        for bad in ('../../.env', 'yandex_deadbeef.html', 'robots.txt'):
+            with self.assertRaises(Http404, msg=bad):
+                yandex_verification(factory.get('/' + bad), filename=bad)
+
+        # Обратная совместимость: вызов без filename отдаёт первый файл подтверждения.
+        response = yandex_verification(factory.get('/yandex_014a40fa5f742a07.html'))
         self.assertEqual(response.status_code, 200)
-        self.assertIn('text/html', response['Content-Type'])
         self.assertIn('Verification: 014a40fa5f742a07', response.content.decode())
 
     def test_pages_return_etag_and_answer_304(self):

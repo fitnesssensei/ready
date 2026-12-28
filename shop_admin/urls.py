@@ -37,11 +37,19 @@ urlpatterns = [
     path('book/<int:pk>/', storefront_views.book_page, name='book_page'),
     # Шрифты витрины: отдельные файлы knigi/dist/fonts, ссылки в HTML — fonts/<имя>?v=<хеш>
     path('fonts/<str:name>', storefront_views.showcase_font, name='showcase_font'),
-    # Файл подтверждения Яндекс.Вебмастера: корневой файл, nginx его не отдаёт
+    # Файлы подтверждения Яндекс.Вебмастера: корневые файлы, nginx их не отдаёт.
+    # Старый адрес оставляем без изменений, новый — для HTTPS-свойства сайта.
     path(
         'yandex_014a40fa5f742a07.html',
         storefront_views.yandex_verification,
+        {'filename': 'yandex_014a40fa5f742a07.html'},
         name='yandex_verification',
+    ),
+    path(
+        'yandex_ed34f7f71cb99534.html',
+        storefront_views.yandex_verification,
+        {'filename': 'yandex_ed34f7f71cb99534.html'},
+        name='yandex_verification_https',
     ),
     # JSON API витрины: каталог, заказы, подписки.
     path('api/', include('storefront.urls')),

@@ -304,15 +304,27 @@ def book_page(request, pk):
     return render(request, 'storefront/book_page.html', context)
 
 
-# Файл подтверждения Яндекс.Вебмастера: лежит в корне проекта (manage.py — в FFFFAILSSSS/).
+# Файлы подтверждения Яндекс.Вебмастера: лежат в корне проекта (manage.py — в FFFFAILSSSS/).
 # nginx с диска отдаёт только /, /index.html, /static/ и /media/, поэтому
-# корневой файл доступен только через этот маршрут (и в схеме с Varnish — pass).
-YANDEX_VERIFICATION_FILE = 'yandex_014a40fa5f742a07.html'
+# корневые файлы доступны только через этот маршрут (и в схеме с Varnish — pass).
+# Список — белый перечень: по произвольному имени файл с диска не отдаём.
+# Второй файл добавлен для подтверждения HTTPS-свойства https://goraknig.ru/
+# (у старого HTTP-свойства в Вебмастере был другой код).
+YANDEX_VERIFICATION_FILES = (
+    'yandex_014a40fa5f742a07.html',
+    'yandex_ed34f7f71cb99534.html',
+)
+# Первый файл оставлен значением по умолчанию для прямых вызовов вью без имени
+# файла; оба маршрута в urls.py передают filename явно.
+YANDEX_VERIFICATION_FILE = YANDEX_VERIFICATION_FILES[0]
 
 
-def yandex_verification(request):
+@require_safe
+def yandex_verification(request, filename=YANDEX_VERIFICATION_FILE):
     """Отдаёт файл подтверждения Яндекс.Вебмастера как есть."""
-    path = Path(settings.BASE_DIR) / YANDEX_VERIFICATION_FILE
+    if filename not in YANDEX_VERIFICATION_FILES:
+        raise Http404('Файл подтверждения не разрешён: ' + filename)
+    path = Path(settings.BASE_DIR) / filename
     if not path.is_file():
-        raise Http404('Нет файла подтверждения ' + YANDEX_VERIFICATION_FILE)
+        raise Http404('Нет файла подтверждения ' + filename)
     return HttpResponse(path.read_bytes(), content_type='text/html; charset=utf-8')
