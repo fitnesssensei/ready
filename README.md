@@ -185,6 +185,7 @@ python FFFFAILSSSS/manage.py runserver
 | `OzonTemplate` | Excel-шаблоны Ozon для экспорта |
 | `Order` | заказ с витрины «Горы книг»: номер, контакты, сумма, статус |
 | `OrderItem` | позиция заказа: снимок названия и цены |
+| `BookReservation` | бронь книги из корзины витрины на 1 час: `book` — PK (одна бронь на книгу), `client_token`, `client_ip`, `expires_at`, `created_at`; миграция `0106` |
 | `Subscription` | подписка на письма с витрины |
 
 ### Category
@@ -833,6 +834,9 @@ GET  /api/books/          → каталог: page, page_size (≤60), category,
 GET  /api/books/<id>/     → одна книга, 404 если снята с витрины
 GET  /api/categories/     → жанры с количеством книг (кэш 300 с)
 GET  /api/conditions/     → варианты сохранности с количеством книг
+GET  /api/reservations/   → активные брони книг (no-store; mine по X-Client-Token)
+POST /api/reservations/   → занять книгу на 1 час (X-Client-Token, CSRF)
+DELETE /api/reservations/<id>/ → снять свою бронь (идемпотентно)
 POST /api/orders/         → заказ: сумма и остатки пересчитываются на сервере
 POST /api/subscribe/      → подписка на письма
 ```
@@ -1741,6 +1745,28 @@ python FFFFAILSSSS/manage.py test admin_panel -v2 # Ran 25 tests ... OK (БД н
 - После правок `dist` пересобран (`node scripts/build-site.js`), на проде
   нужны `ban` Varnish для `/`, `/index.html`, `^/api/` и рестарт gunicorn при
   изменении Python-кода; прод выкачен на `90a30e4`.
+- **Бронирование книг в корзине на 1 час** (коммит `126a751`): при добавлении
+  книги в корзину `shop.js` вызывает `POST /api/reservations/` с анонимным
+  токеном браузера (`gory-knig:client:v1`, заголовок `X-Client-Token`), при
+  удалении — `DELETE`; бронь живёт ровно 1 час и не продлевается, истёкшая
+  убирает книгу из корзины с уведомлением. Модель `BookReservation` (миграция
+  `0106`, одна строка на книгу), чужая активная бронь блокирует заказ
+  (`409 book_reserved`), своя списывается при оформлении; лоты с `stock > 1`
+  не бронируются и не блокируются. Лимиты: 30 активных броней на браузер,
+  60 на IP, 60 POST/мин. Другим вместо «Купить» — жёлтая плашка
+  «Зарезервирована», владельцу — «Книга зарезервирована за вами на 1 час»
+  (20px в окне книги, 16px в корзине/избранном, на всю ширину правого
+  контейнера). `/api/reservations/` идёт в Varnish `pass` и отдаётся с
+  `Cache-Control: no-store`; истёкшие строки подчищаются в GET статусов;
+  в админке бронь можно посмотреть и удалить (`BookReservationAdmin`).
+- Прод выкачен на `126a751` 25.12.2026: бэкап
+  `~/backup_shop_admin_db_2026-12-25_1624_126a751.sql.gz` (241M, `gzip -t` OK),
+  `git pull --ff-only`, `manage.py check`, `migrate --noinput` (0106),
+  `collectstatic`, VCL обновлён (`pass ^/api/reservations/`), Varnish и gunicorn
+  перезапущены, `ban` для `^/api/`, `/`, `/index.html`. Проверка прода:
+  главная 200 с новым CSS/JS, `/api/reservations/` — 200 `no-store`, POST без
+  токена — 400 `client_token_required`, `/admin/` 200, ошибок в логах
+  gunicorn нет. Тесты: Django 587 OK, Node 300 pass.
 
 ### Настройки (`shop_admin/settings.py`)
 

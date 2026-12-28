@@ -238,9 +238,11 @@ thumbs, rare, cover {bg, fg, accent, pattern, mark}`.
 checkout, order, lastFocus, user, profileTab, hints {index, steps, lastFocus}`.
 
 Хранение: `localStorage` — `gory-knig:cart:v1`, `gory-knig:favs:v1`,
-`gory-knig:user:v1` (кто вошёл — имя и почта, без пароля) и флаг
-`gory-knig:hints:v1` (ошибки чтения/записи глушатся — приватный режим
-не ломает страницу).
+`gory-knig:user:v1` (кто вошёл — имя и почта, без пароля), флаг
+`gory-knig:hints:v1`, а также брони книг: `gory-knig:reservations:v1`
+(сроки своих броней) и `gory-knig:client:v1` (анонимный токен браузера для
+заголовка `X-Client-Token`); ошибки чтения/записи глушатся — приватный режим
+не ломает страницу.
 
 Режим данных: каталог приходит из `/api/books/` (слой `assets/js/api.js`,
 `window.GORY_KNIG_API`), списки жанров и сохранности — из `/api/categories/`
@@ -391,6 +393,10 @@ checkout, order, lastFocus, user, profileTab, hints {index, steps, lastFocus}`.
 - Порядок подключения важен: `fonts → base → mobile`; `mobile.css`
   переопределяет базовые правила (например, `scroll-margin-top`) и содержит
   настольные правила в `@media (min-width: 960px)`.
+- Брони книг (`§35`): жёлтая плашка `.reserved-badge` (`--reserve`) вместо
+  кнопки «Купить» у чужих броней; текст своей брони `.book-detail__reserved`
+  (20px) / `.cart-item__reserved` (16px) — на всю ширину правого контейнера,
+  с мягкой жёлтой подложкой.
 
 ## 10. Мобильная версия: как устроена
 
@@ -1611,4 +1617,49 @@ admin_panel.tests_deploy_config admin_panel.tests_deploy_nginx` — 87 тест�
   `CACHE_VERSION = 'v3'` и `CACHE_MAX_CHARS = 700 * 1024`; в логах gunicorn
   0 ошибок. Откат: `git revert 90a30e4` → push `main` → на сервере
   `git pull` → рестарт gunicorn → те же `ban` (БД не менялась).
+
+## 35. Журнал работ: бронирование книг на 1 час (25 декабря 2026)
+
+При добавлении книги в корзину она бронируется на сервере ровно на 1 час;
+другим вместо кнопки «Купить» показывается жёлтая плашка «Зарезервирована».
+
+- **Сервер** (`storefront/api.py`, `admin_panel/models.py`, миграция `0106`):
+  модель `BookReservation` (книга — PK, одна строка на книгу; `client_token`,
+  `client_ip`, `expires_at`, `created_at`). API: `GET /api/reservations/`
+  (активные брони, `mine` по заголовку `X-Client-Token`, `Cache-Control:
+  no-store`, ленивая чистка истёкших), `POST /api/reservations/` (занять на
+  час, CSRF; своя активная бронь не продлевается), `DELETE
+  /api/reservations/<id>/` (снять свою, идемпотентно, чужую не трогает).
+  Лимиты: 30 активных броней на браузер, 60 на IP, 60 POST/мин; бронируются
+  только однокопийные лоты (`stock=1`), многоэкземплярные не блокируются.
+  Заказ: чужая активная бронь → `409 book_reserved`, своя списывается вместе
+  с остатком; в админке `BookReservationAdmin` (просмотр/удаление).
+- **Витрина** (`assets/js/api.js`, `assets/js/shop.js`, CSS): анонимный токен
+  браузера в `localStorage` `gory-knig:client:v1`, сроки своих броней —
+  `gory-knig:reservations:v1`. Добавление в корзину вызывает `reserveBook`,
+  удаление — `releaseBook`; статусы обновляются после каталога, открытия
+  корзины/избранного/карточки и при возврате на вкладку. Истёкшая/чужая бронь
+  убирает книгу из корзины с уведомлением; старая корзина без метаданных
+  занимается один раз (`reservationSkip` не даёт повторять POST после отказа).
+  Чужим — `.reserved-badge` «Зарезервирована», владельцу — текст «Книга
+  зарезервирована за вами на 1 час» (`.book-detail__reserved` 20px в окне
+  книги, `.cart-item__reserved` 16px в корзине/избранном, на всю ширину
+  правого контейнера с жёлтой подложкой). Старый текст «придержим… на 24 часа»
+  удалён, список ключей в окне «Куки и память браузера» обновлён.
+- **Varnish**: `/api/reservations/` — только `pass` (`deploy/varnish-ready.vcl`,
+  `deploy/VARNISH.md`), иначе статус брони кэшировался бы до 5 минут.
+- **Тесты**: `storefront/tests_reservations.py` (создание/лимиты/истечение/
+  снятие/чужая бронь/заказ/CSRF/stock>1), `knigi/tests/api.reservations.test.js`
+  и `knigi/tests/shop.reservations.test.js`; Django 587 OK, Node 300 pass.
+- **Коммит и прод** `126a751` (25.12.2026): бэкап БД
+  `~/backup_shop_admin_db_2026-12-25_1624_126a751.sql.gz` (241M, `gzip -t` OK),
+  `git pull --ff-only`, `manage.py check`, `migrate --noinput` (0106),
+  `collectstatic`, обновлён `/etc/varnish/ready.vcl` (проверен `varnishd -C`),
+  Varnish и gunicorn перезапущены, `ban` для `^/api/`, `/`, `/index.html`.
+  Проверка прода: главная 200 с новым CSS/JS, `GET /api/reservations/` — 200
+  `no-store`, `POST` без токена — 400 `client_token_required`, `/admin/` 200,
+  ошибок gunicorn нет. Откат: `git revert 126a751` → push → на сервере
+  `git pull` → рестарт gunicorn и бан кэша; таблицу `bookreservation` можно
+  оставить (не используется старым кодом), при необходимости — восстановить
+  БД из бэкапа.
 
